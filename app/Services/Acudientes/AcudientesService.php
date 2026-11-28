@@ -41,8 +41,7 @@ class AcudientesService extends Service
         private ColegioAdmisionService $colegios,
         private MailService $correo,
         private VinculacionAcudienteService $vinculacion,
-    ) {
-    }
+    ) {}
 
     /** El documento y el correo no se repiten en la base (el login busca por correo). */
     public static function reglas(?int $id = null): array
@@ -141,7 +140,7 @@ class AcudientesService extends Service
             return ['error' => true, 'message' => 'El archivo no tiene filas para importar.', 'data' => null];
         }
         if (count($filas) > self::MAX_FILAS_IMPORTACION) {
-            return ['error' => true, 'message' => 'El archivo supera el máximo de ' . self::MAX_FILAS_IMPORTACION . ' filas.', 'data' => null];
+            return ['error' => true, 'message' => 'El archivo supera el máximo de '.self::MAX_FILAS_IMPORTACION.' filas.', 'data' => null];
         }
 
         $resumen = ['creados' => 0, 'actualizados' => 0, 'vinculados' => 0, 'errores' => []];
@@ -158,12 +157,14 @@ class AcudientesService extends Service
             try {
                 if ($fila['documento'] === '') {
                     $error('Falta el documento del acudiente.');
+
                     continue;
                 }
 
                 $ids = $acudientes[$fila['documento']] ?? [];
                 if (count($ids) > 1) {
                     $error("Hay más de un acudiente con documento {$fila['documento']}; corrígelo a mano.");
+
                     continue;
                 }
 
@@ -181,6 +182,7 @@ class AcudientesService extends Service
                     $validacion = Validator::make($cambios, $reglas, self::mensajes());
                     if ($validacion->fails()) {
                         $error($validacion->errors()->first());
+
                         continue;
                     }
                     if ($cambios) {
@@ -195,6 +197,7 @@ class AcudientesService extends Service
                     $validacion = Validator::make($datos, self::reglas(), self::mensajes());
                     if ($validacion->fails()) {
                         $error($validacion->errors()->first());
+
                         continue;
                     }
                     $acudiente = $this->nuevo($datos, $idUsuarioRegistra);
@@ -209,6 +212,7 @@ class AcudientesService extends Service
                         $error($hijos
                             ? "Hay más de un estudiante con documento {$fila['hijo']}; vincúlalo a mano."
                             : "No existe un estudiante con documento {$fila['hijo']}.");
+
                         continue;
                     }
 
@@ -229,7 +233,7 @@ class AcudientesService extends Service
 
         return [
             'error' => false,
-            'message' => "Carga terminada: {$resumen['creados']} creado(s), {$resumen['actualizados']} actualizado(s), {$resumen['vinculados']} hijo(s) vinculado(s), " . count($resumen['errores']) . ' con error.',
+            'message' => "Carga terminada: {$resumen['creados']} creado(s), {$resumen['actualizados']} actualizado(s), {$resumen['vinculados']} hijo(s) vinculado(s), ".count($resumen['errores']).' con error.',
             'data' => $resumen,
         ];
     }
@@ -247,7 +251,7 @@ class AcudientesService extends Service
             ->whereIn('id_user', array_merge(array_column($nuevos, 'id_acudiente'), array_column($nuevos, 'id_estudiante')))
             ->get(['id_user', 'nombre', 'apellido', 'id_curso'])
             ->keyBy('id_user');
-        $nombre = fn (?Usuario $u) => trim(preg_replace('/\s*\.$/', '', trim(($u?->nombre ?? '') . ' ' . ($u?->apellido ?? ''))));
+        $nombre = fn (?Usuario $u) => trim(preg_replace('/\s*\.$/', '', trim(($u?->nombre ?? '').' '.($u?->apellido ?? ''))));
 
         return array_map(fn (array $v) => [
             'fila' => $v['fila'],
@@ -288,7 +292,7 @@ class AcudientesService extends Service
             ]);
 
             $frontend = rtrim(config('app.frontend_url'), '/');
-            $url = "{$frontend}/password/restore?" . http_build_query(['token' => $token, 'email' => $acudiente->correo, 'colegio' => $colegio->slug]);
+            $url = "{$frontend}/password/restore?".http_build_query(['token' => $token, 'email' => $acudiente->correo, 'colegio' => $colegio->slug]);
             $enviado = $this->correo->send($acudiente->correo, new AccesoPortalPadresMail(
                 $acudiente->nombre,
                 $acudiente->correo,
@@ -411,6 +415,7 @@ class AcudientesService extends Service
             'apellido' => filled($datos['apellido'] ?? null) ? trim($datos['apellido']) : null,
             'correo' => mb_strtolower(trim($datos['correo'])),
             'telefono' => filled($datos['telefono'] ?? null) ? trim($datos['telefono']) : null,
+            'pass' => filled($datos['pass'] ?? null) ? $datos['pass'] : null,
         ];
     }
 }
