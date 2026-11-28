@@ -53,6 +53,7 @@ class AcudientesService extends Service
             'apellido' => ['nullable', 'string', 'max:100'],
             'correo' => ['required', 'email', 'max:140', Rule::unique('usuarios', 'correo')->ignore($id, 'id_user')],
             'telefono' => ['nullable', 'string', 'max:20'],
+            'pass' => ['sometimes', 'nullable', 'string', 'min:8', 'confirmed:repeatPass'],
         ];
     }
 
@@ -65,6 +66,8 @@ class AcudientesService extends Service
             'correo.required' => 'Escribe el correo: con él entra al portal para padres.',
             'correo.email' => 'El correo no tiene un formato válido.',
             'correo.unique' => 'Ya existe una cuenta con este correo.',
+            'pass.confirmed' => 'Las contraseñas no coinciden.',
+            'pass.min' => 'La contraseña debe tener al menos 8 caracteres.',
             'telefono.max' => 'El teléfono admite hasta 20 caracteres.',
         ];
     }

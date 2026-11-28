@@ -61,7 +61,7 @@ class ActualizarUsuarioRequest extends FormRequest
 
             "pass" => [
                 'string',
-                'min:6'
+                'min:8'
             ],
 
             'perfil' => [
