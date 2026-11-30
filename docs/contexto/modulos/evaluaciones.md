@@ -77,7 +77,7 @@ Además del gate hay un alcance por perfil dentro del service:
 
 ## Correo y PDF
 
-`enviarCorreoRespuesta` (TCPDF, `EvaluacionRespuestaPdfService`) corre fuera de la
+`enviarCorreoRespuesta` (PDF pdfmake `evaluacionRespuesta` vía `generarPdfRespuesta`) corre fuera de la
 transacción; un fallo solo se registra en el log. El mismo PDF sirve para
 `GET /respuestas/{id}/pdf`, que devuelve el binario o, ante un error de negocio, un 200
 con JSON (el frontend distingue por `content-type`), y para `reenviar-correo`.

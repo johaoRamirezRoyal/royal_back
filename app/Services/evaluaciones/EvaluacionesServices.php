@@ -22,7 +22,7 @@ use App\Services\AnioEscolar\AnioEscolarServices;
 use App\Services\AnioEscolar\PeriodoServices;
 use App\Services\MailService;
 use App\Mail\EvaluacionRespuestaMail;
-use App\Pdf\Evaluaciones\EvaluacionRespuestaPdfService;
+use App\Services\Documentos\DocumentoPdfService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -1219,7 +1219,7 @@ class EvaluacionesServices
                 return;
             }
 
-            $pdfBinario = app(EvaluacionRespuestaPdfService::class)->generate($respuestaEval);
+            $pdfBinario = $this->generarPdfRespuesta($respuestaEval);
             $nombrePdf = 'evaluacion-' . $respuestaEval->id . '.pdf';
 
             app(MailService::class)->send(
@@ -1426,7 +1426,7 @@ class EvaluacionesServices
                 return ['error' => true, 'message' => 'No tienes acceso a esta respuesta', 'status' => 403];
             }
 
-            $pdfBinario = app(EvaluacionRespuestaPdfService::class)->generate($respuesta);
+            $pdfBinario = $this->generarPdfRespuesta($respuesta);
 
             return ['error' => false, 'message' => 'ok', 'data' => [
                 'contenido' => $pdfBinario,
@@ -1435,6 +1435,95 @@ class EvaluacionesServices
         } catch (\Exception $e) {
             return ['error' => true, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * PDF de una respuesta ya guardada (documento pdfmake `evaluacionRespuesta`). La marca
+     * (logo y nombre) sale del correo del evaluado, igual que el correo que lo adjunta.
+     */
+    private function generarPdfRespuesta(EvaluacionRespuestaEvaluacion $respuesta): string
+    {
+        $respuesta->loadMissing([
+            'evaluacion.servicio',
+            'evaluacion.secciones.preguntas.opciones',
+            'evaluado',
+            'usuario',
+            'nivel',
+            'periodo.anioEscolar',
+            'respuestasPreguntas.pregunta.tipo',
+            'respuestasPreguntas.pregunta.seccion',
+            'respuestasPreguntas.opcion',
+        ]);
+
+        $periodo = $respuesta->periodo;
+        $anio = $periodo?->anioEscolar;
+        $evaluado = $respuesta->evaluado;
+        $nombre = fn ($u) => trim(($u?->nombre ?? '') . ' ' . ($u?->apellido ?? '')) ?: 'N/A';
+
+        $resultado = $this->calcularPuntajeRespuesta($respuesta);
+        [$textosLibres, $observaciones] = $this->extraerTextosLibresYObservaciones($respuesta);
+
+        $datos = [
+            'id' => $respuesta->id,
+            'titulo' => $respuesta->evaluacion?->titulo ?? '',
+            'servicio' => $respuesta->evaluacion?->servicio?->nombre ?? 'N/A',
+            'evaluado' => $nombre($evaluado),
+            'evaluador' => $respuesta->anonima ? 'Anónimo' : $nombre($respuesta->usuario),
+            'periodo' => $periodo
+                ? 'Periodo ' . $periodo->numero . ($anio ? " ({$anio->anio_inicio}/{$anio->anio_fin})" : '')
+                : 'N/A',
+            'nivel' => $respuesta->nivel?->nombre ?? 'N/A',
+            'fecha' => optional($respuesta->completada_en)->format('d/m/Y h:i A') ?? 'N/A',
+            'generado' => now()->format('d/m/Y h:i A'),
+            'promedio_general' => (float) $resultado['promedio_general'],
+            'secciones' => collect($resultado['por_seccion'])->map(fn ($s) => [
+                'titulo' => $s['titulo'],
+                'promedio' => (float) $s['promedio'],
+                'ponderacion' => (float) $s['porcentaje_ponderacion'],
+                'no_aplica' => !empty($s['no_aplica']),
+            ])->values()->all(),
+            'textos_libres' => $textosLibres,
+            'observaciones' => $observaciones,
+        ];
+
+        return app(DocumentoPdfService::class)->generar('evaluacionRespuesta', $datos, $evaluado?->correo);
+    }
+
+    /**
+     * Separa las respuestas de texto libre (siempre se muestran: no cuentan para la nota
+     * pero son retroalimentación cualitativa) de las observaciones opcionales
+     * (`comentario`) de cualquier otra pregunta, cada una con el título de su sección.
+     * Misma lógica que `Ver.tsx` en el frontend.
+     *
+     * @return array{0: array<int, array{seccion: string, pregunta: string, texto: string}>, 1: array<int, array{seccion: string, pregunta: string, texto: string}>}
+     */
+    private function extraerTextosLibresYObservaciones(EvaluacionRespuestaEvaluacion $respuesta): array
+    {
+        $textosLibres = [];
+        $observaciones = [];
+
+        foreach ($respuesta->respuestasPreguntas->groupBy('id_pregunta') as $respuestasPregunta) {
+            $rp = $respuestasPregunta->first();
+            $pregunta = $rp?->pregunta;
+            if (!$pregunta) {
+                continue;
+            }
+
+            $seccionTitulo = $pregunta->seccion?->titulo ?? 'Sin sección';
+
+            if ($pregunta->tipo?->slug === 'texto_libre') {
+                if (!empty($rp->valor_texto)) {
+                    $textosLibres[] = ['seccion' => $seccionTitulo, 'pregunta' => $pregunta->texto, 'texto' => $rp->valor_texto];
+                }
+                continue;
+            }
+
+            if (!empty($rp->comentario)) {
+                $observaciones[] = ['seccion' => $seccionTitulo, 'pregunta' => $pregunta->texto, 'texto' => $rp->comentario];
+            }
+        }
+
+        return [$textosLibres, $observaciones];
     }
 
     // ─── Resultados / Puntaje ──────────────────────────────────
@@ -1467,8 +1556,8 @@ class EvaluacionesServices
      * `seccion.porcentaje`) pero contra las respuestas de una sola fila de
      * `evaluaciones_respuestas_evaluacion`.
      *
-     * Público (no privado) porque `EvaluacionRespuestaPdfService` también lo necesita
-     * para pintar el mismo puntaje por sección en el PDF — evita reimplementar la
+     * Público (no privado) porque el PDF de la respuesta (`generarPdfRespuesta`) también
+     * lo necesita para pintar el mismo puntaje por sección — evita reimplementar la
      * fórmula una segunda vez.
      */
     public function calcularPuntajeRespuesta(EvaluacionRespuestaEvaluacion $respuesta): array
@@ -1631,7 +1720,7 @@ class EvaluacionesServices
         }
     }
 
-    /** Mismos umbrales que `nivelDesempeno` en Ver.tsx (frontend) y `nivel()` en EvaluacionRespuestaPdfService. */
+    /** Mismos umbrales que `nivelDesempeno` en Ver.tsx (frontend) y `nivelDe` en el documento `evaluacionRespuesta.ts` (frontend). */
     private function nivelDesempeno(float $promedio): string
     {
         if ($promedio < 60) return 'Bajo';
