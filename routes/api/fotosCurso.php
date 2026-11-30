@@ -12,5 +12,9 @@ Route::middleware(Permiso::ruta([Permiso::FOTOS_CURSO_GESTIONAR], [TipoPerfil::D
     Route::get('/opciones', [FotosCursoController::class, 'opciones']);
     Route::get('/', [FotosCursoController::class, 'index']);
     Route::post('/', [FotosCursoController::class, 'store']);
+    // Una foto más a una publicación ya hecha (solo el autor), hasta FotosCursoService::MAX_FOTOS.
+    Route::post('/{id}/fotos', [FotosCursoController::class, 'agregarFoto'])->whereNumber('id');
     Route::delete('/{id}', [FotosCursoController::class, 'destroy'])->whereNumber('id');
+    // Una foto de la publicación (el autor o la 174); la última no, para eso se borra la publicación.
+    Route::delete('/{id}/fotos/{idFoto}', [FotosCursoController::class, 'destroyFoto'])->whereNumber(['id', 'idFoto']);
 });

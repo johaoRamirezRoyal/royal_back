@@ -36,10 +36,21 @@ su hijo del portal para padres (`PortalPadresController::semana`). Frontend: pá
 - Las fotos van con `FileStorageService::uploadFile` a `fotos-curso/<uuid>.<ext>`: **privadas**
   (`ArchivosPrivados::PATRON`) y tratadas como **fotos** (`esFoto`: van firmadas al CDN, se ven
   en listas). Al cliente llega la `ruta` y el frontend la abre por `/api/public/{ruta}?w=`.
-- Hasta 10 fotos por publicación, imágenes jpg/png/webp de hasta 10 MB cada una. El frontend
+- **Hasta 10 fotos al publicar y hasta 20 en total** (2026-11-30): `store` acepta hasta
+  `MAX_AL_PUBLICAR` (10) fotos; después el autor le agrega más **de a una** con
+  `POST /fotos-curso/{id}/fotos` (`agregarFoto`, campo `foto`) hasta `MAX_FOTOS` (20), sin
+  importar con cuántas la publicó. Solo el autor (el moderador borra, no publica). El tope se
+  revisa antes de subir el archivo y otra vez con la publicación bloqueada (`lockForUpdate`), así
+  que dos subidas a la vez no pasan de 20; si sobra, el archivo subido se borra. La foto nueva va
+  al final (`orden` máximo + 1). La lista trae `puede_agregar` (autor).
+- **Borrar una foto** (2026-11-30): `DELETE /fotos-curso/{id}/fotos/{idFoto}` (`eliminarFoto`), el
+  autor o la 174, como borrar la publicación. La última no (422: se borra la publicación); se
+  cuenta con la publicación bloqueada. El archivo se borra después de la fila. Devuelve la
+  publicación actualizada. Test de agregar y borrar: `FotosDePublicacionTest`.
+- Imágenes jpg/png/webp de hasta 10 MB cada una. El frontend
   las reduce a 2048 px en el navegador antes de subirlas (`src/utils/comprimirFoto.ts`), así que
-  normalmente llegan de ~0,5 MB. Aun así, el `post_max_size` del servidor debe aguantar varias
-  fotos en una petición.
+  normalmente llegan de ~0,5 MB. Aun así, el `post_max_size` del servidor debe aguantar las 10
+  fotos de una publicación en una sola petición.
 - Los archivos se suben antes de escribir en la BD; si la BD falla, se borran. Al borrar una
   publicación se borran primero las filas y después los archivos (un fallo del disco solo queda
   en el log).
