@@ -171,7 +171,7 @@ qué y qué falta hacer en el despliegue.
 
 ## Despliegue
 
-1. En el servidor: `git pull` de `produccion` (último: `62402eb`; sin migraciones nuevas desde el 23). Si `git` avisa
+1. En el servidor: `git pull` de `produccion` (último: `40dec89`; sin migraciones nuevas desde el 23). Si `git` avisa
    `dubious ownership`, `git config --global --add safe.directory /home/omnia/app`.
 2. Migración `2026_11_18_120000_seed_opcion_acudientes` en **cada base de colegio**. Falla si el
    id 175 ya está ocupado. SQL puro al final de `migraciones_sql.sql`.
@@ -182,7 +182,7 @@ qué y qué falta hacer en el despliegue.
 5. Google: la app de OAuth (`GOOGLE_CLIENT_ID`) debe aceptar cuentas de `playandlearn.edu.co` y
    `colegiohebreounion.edu.co`; si está limitada al dominio de Royal, Google las rechaza antes de
    llegar a OMNIA.
-6. Frontend: se despliega con el push a `main` (último: `b744df0`).
+6. Frontend: se despliega con el push a `main` (último: `e2d7a1e`).
 
 ## Pendientes
 
