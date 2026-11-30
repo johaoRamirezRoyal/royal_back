@@ -981,41 +981,22 @@ class EvaluacionesServices
                     $datos['id_evaluado'] = $solicitante->id_user;
                 }
 
-                $perfilesEvaluables = $evaluacion->perfiles->pluck('id_perfil');
-                $evaluado = null;
-                if ($perfilesEvaluables->isNotEmpty()) {
-                    $evaluado = Usuario::find($datos['id_evaluado']);
-                    if (!$evaluado) return ['error' => true, 'message' => 'Usuario a evaluar no encontrado', 'status' => 404];
+                [$errorEvaluado, $evaluado] = $this->validarEvaluado($evaluacion, $solicitante, $datos);
+                if ($errorEvaluado) return $errorEvaluado;
 
-                    if (!$perfilesEvaluables->contains((int) $evaluado->perfil)) {
-                        return ['error' => true, 'message' => 'El usuario seleccionado no tiene un perfil evaluable en esta evaluación', 'status' => 422];
-                    }
-
-                    $evaluadoSinNivel = in_array((int) $evaluado->perfil, Perfil::idsDeTipo(...self::TIPOS_SIN_NIVEL), true);
-
-                    $nivelesEvaluacion = $evaluacion->niveles->pluck('id');
-                    if ($nivelesEvaluacion->isNotEmpty() && !$evaluadoSinNivel && !$nivelesEvaluacion->contains((int) $evaluado->id_nivel)) {
-                        return ['error' => true, 'message' => 'El usuario seleccionado no pertenece a un nivel evaluable en esta evaluación', 'status' => 422];
-                    }
-
-                    if (!$evaluacion->es_satisfaccion && PermisosPerfil::perfilTiene($solicitante->perfil, Permiso::COORDINACION_NIVEL) && !$evaluadoSinNivel) {
-                        if ((int) $evaluado->id_nivel !== (int) $solicitante->id_nivel) {
-                            return ['error' => true, 'message' => 'Solo puedes evaluar usuarios de tu propio nivel', 'status' => 422];
-                        }
-                    }
-                }
-
-                $yaEvaluado = EvaluacionRespuestaEvaluacion::where('id_evaluacion', $idEvaluacion)
+                // Los borradores (completada_en NULL) quedan ocultos por el global scope del modelo.
+                $existente = EvaluacionRespuestaEvaluacion::withoutGlobalScopes()
+                    ->where('id_evaluacion', $idEvaluacion)
                     ->where('id_evaluado', $datos['id_evaluado'] ?? null)
                     ->where('id_periodo', $periodo->id)
-                    ->exists();
-                if ($yaEvaluado) {
+                    ->first();
+                if ($existente && $existente->completada_en) {
                     return ['error' => true, 'message' => 'Ya se registró una evaluación a este usuario en el periodo actual', 'status' => 422];
                 }
 
                 $anonima = $datos['anonima'] ?? 0;
 
-                $respuestaEval = EvaluacionRespuestaEvaluacion::create([
+                $campos = [
                     'id_evaluacion' => $idEvaluacion,
                     'id_user' => $anonima ? null : $solicitante->id_user,
                     'id_evaluado' => $datos['id_evaluado'] ?? null,
@@ -1027,7 +1008,15 @@ class EvaluacionesServices
                     'id_anio_escolar' => $anioEscolar?->id,
                     'anonima' => $anonima,
                     'completada_en' => now(),
-                ]);
+                ];
+
+                // Si había un borrador de esta evaluación/evaluado/periodo, se finaliza ese mismo registro.
+                if ($existente) {
+                    $existente->update($campos);
+                    $respuestaEval = $existente;
+                } else {
+                    $respuestaEval = EvaluacionRespuestaEvaluacion::create($campos);
+                }
 
                 $this->guardarRespuestasPreguntas($respuestaEval, $datos['respuestas'] ?? []);
 
@@ -1044,11 +1033,138 @@ class EvaluacionesServices
         }
     }
 
+    /** Valida el evaluado según perfiles/niveles de la evaluación. Devuelve [errorOnull, evaluadoOnull]. */
+    private function validarEvaluado(Evaluacion $evaluacion, Usuario $solicitante, array &$datos): array
+    {
+        // Encuesta de satisfacción: el usuario siempre autoresponde sobre sí mismo.
+        if ($evaluacion->es_satisfaccion) {
+            $datos['id_evaluado'] = $solicitante->id_user;
+        }
+
+                $perfilesEvaluables = $evaluacion->perfiles->pluck('id_perfil');
+                $evaluado = null;
+                if ($perfilesEvaluables->isNotEmpty()) {
+                    $evaluado = Usuario::find($datos['id_evaluado']);
+                    if (!$evaluado) return [['error' => true, 'message' => 'Usuario a evaluar no encontrado', 'status' => 404], null];
+
+                    if (!$perfilesEvaluables->contains((int) $evaluado->perfil)) {
+                        return [['error' => true, 'message' => 'El usuario seleccionado no tiene un perfil evaluable en esta evaluación', 'status' => 422], null];
+                    }
+
+                    $evaluadoSinNivel = in_array((int) $evaluado->perfil, Perfil::idsDeTipo(...self::TIPOS_SIN_NIVEL), true);
+
+                    $nivelesEvaluacion = $evaluacion->niveles->pluck('id');
+                    if ($nivelesEvaluacion->isNotEmpty() && !$evaluadoSinNivel && !$nivelesEvaluacion->contains((int) $evaluado->id_nivel)) {
+                        return [['error' => true, 'message' => 'El usuario seleccionado no pertenece a un nivel evaluable en esta evaluación', 'status' => 422], null];
+                    }
+
+                    if (!$evaluacion->es_satisfaccion && PermisosPerfil::perfilTiene($solicitante->perfil, Permiso::COORDINACION_NIVEL) && !$evaluadoSinNivel) {
+                        if ((int) $evaluado->id_nivel !== (int) $solicitante->id_nivel) {
+                            return [['error' => true, 'message' => 'Solo puedes evaluar usuarios de tu propio nivel', 'status' => 422], null];
+                        }
+                    }
+                }
+
+        return [null, $evaluado];
+    }
+
+    /** Guarda (upsert) las respuestas de UNA sección como borrador, sin finalizar la evaluación. */
+    public function guardarBorradorSeccion(int $idEvaluacion, Usuario $solicitante, array $datos): array
+    {
+        try {
+            $periodo = Periodo::find($datos['id_periodo'] ?? null);
+            if (!$periodo || !$periodo->activo) {
+                return ['error' => true, 'message' => 'Selecciona un periodo activo válido', 'status' => 422];
+            }
+            if ($error = $this->validarNoAplica($datos['respuestas'] ?? [])) {
+                return ['error' => true, 'message' => $error, 'status' => 422];
+            }
+            $anioEscolar = !empty($datos['id_anio_escolar'])
+                ? Anio::find($datos['id_anio_escolar'])
+                : ($this->anioEscolarServices->obtenerUltimoAnioEscolar()['data'] ?? null);
+
+            return DB::transaction(function () use ($idEvaluacion, $solicitante, $datos, $periodo, $anioEscolar) {
+                $evaluacion = Evaluacion::with(['perfiles', 'niveles'])->find($idEvaluacion);
+                if (!$evaluacion) return ['error' => true, 'message' => 'Evaluación no encontrada', 'status' => 404];
+                if (!$evaluacion->activo) return ['error' => true, 'message' => 'La evaluación no está activa', 'status' => 422];
+
+                [$errorEvaluado, $evaluado] = $this->validarEvaluado($evaluacion, $solicitante, $datos);
+                if ($errorEvaluado) return $errorEvaluado;
+
+                $idsSeccion = EvaluacionPregunta::where('id_seccion', $datos['id_seccion'])
+                    ->whereHas('seccion', fn ($q) => $q->where('id_evaluacion', $idEvaluacion))
+                    ->pluck('id')->map(fn ($id) => (int) $id)->all();
+                foreach ($datos['respuestas'] ?? [] as $r) {
+                    if (!in_array((int) $r['id_pregunta'], $idsSeccion, true)) {
+                        return ['error' => true, 'message' => 'Hay preguntas que no pertenecen a la sección', 'status' => 422];
+                    }
+                }
+
+                $existente = EvaluacionRespuestaEvaluacion::withoutGlobalScopes()
+                    ->where('id_evaluacion', $idEvaluacion)
+                    ->where('id_evaluado', $datos['id_evaluado'] ?? null)
+                    ->where('id_periodo', $periodo->id)
+                    ->first();
+                if ($existente && $existente->completada_en) {
+                    return ['error' => true, 'message' => 'Ya se registró una evaluación a este usuario en el periodo actual', 'status' => 422];
+                }
+                if ($existente && !$this->puedeEditarRespuesta($solicitante, $existente)) {
+                    return ['error' => true, 'message' => 'No tienes acceso a este borrador', 'status' => 403];
+                }
+
+                $anonima = $datos['anonima'] ?? 0;
+                $borrador = $existente ?? EvaluacionRespuestaEvaluacion::create([
+                    'id_evaluacion' => $idEvaluacion,
+                    'id_user' => $anonima ? null : $solicitante->id_user,
+                    'id_evaluado' => $datos['id_evaluado'] ?? null,
+                    'id_nivel' => $datos['id_nivel'] ?? ($evaluado?->id_nivel ?: null),
+                    'id_periodo' => $periodo->id,
+                    'id_anio_escolar' => $anioEscolar?->id,
+                    'anonima' => $anonima,
+                    'completada_en' => null,
+                ]);
+
+                // Upsert solo de esta sección: se reemplazan sus filas, las demás secciones no se tocan.
+                $borrador->respuestasPreguntas()->whereIn('id_pregunta', $idsSeccion)->delete();
+                $this->crearRespuestasPreguntas($borrador, $datos['respuestas'] ?? []);
+
+                return ['error' => false, 'message' => 'Progreso guardado'];
+            });
+        } catch (\Exception $e) {
+            return ['error' => true, 'message' => $e->getMessage()];
+        }
+    }
+
+    /** Respuestas guardadas como borrador para un evaluado/periodo (vacío si no hay). */
+    public function obtenerBorrador(int $idEvaluacion, Usuario $solicitante, ?int $idEvaluado, int $idPeriodo): array
+    {
+        try {
+            $borrador = EvaluacionRespuestaEvaluacion::withoutGlobalScopes()
+                ->whereNull('completada_en')
+                ->where('id_evaluacion', $idEvaluacion)
+                ->where('id_evaluado', $idEvaluado)
+                ->where('id_periodo', $idPeriodo)
+                ->first();
+
+            if ($borrador && !$this->puedeEditarRespuesta($solicitante, $borrador)) {
+                $borrador = null;
+            }
+
+            return ['error' => false, 'data' => $borrador ? $borrador->respuestasPreguntas()->get() : []];
+        } catch (\Exception $e) {
+            return ['error' => true, 'message' => $e->getMessage()];
+        }
+    }
+
     /** Reemplaza (delete + recreate) las respuestas por pregunta de una respuesta de evaluación. */
     private function guardarRespuestasPreguntas(EvaluacionRespuestaEvaluacion $respuestaEval, array $respuestas): void
     {
         $respuestaEval->respuestasPreguntas()->delete();
+        $this->crearRespuestasPreguntas($respuestaEval, $respuestas);
+    }
 
+    private function crearRespuestasPreguntas(EvaluacionRespuestaEvaluacion $respuestaEval, array $respuestas): void
+    {
         foreach ($respuestas as $respData) {
             $noAplica = !empty($respData['no_aplica']);
             $respuestaEval->respuestasPreguntas()->create([
