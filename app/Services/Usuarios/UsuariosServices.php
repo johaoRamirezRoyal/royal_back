@@ -338,7 +338,7 @@ class UsuariosServices
      * perfil — no se puede simplemente quitar la exclusión de aquel método porque el
      * resto de sus consumidores (el módulo /users) sigue necesitando que se excluya.
      */
-    public function mostrarAcudientesPaginados(int $perPage, ?string $busqueda, ?string $estado, string $sort = 'nombre', string $dir = 'asc', bool $soloAutoregistrados = false, ?string $acceso = null, ?string $conexion = null, ?int $estudiante = null)
+    public function mostrarAcudientesPaginados(int $perPage, ?string $busqueda, ?string $estado, string $sort = 'nombre', string $dir = 'asc', bool $soloAutoregistrados = false, ?string $acceso = null, ?string $conexion = null, bool $buscarPorHijo = false)
     {
         $sortable = ['nombre', 'apellido', 'documento', 'correo', 'estado', 'fechareg', 'ultima_conexion', 'acceso_portal_enviado_at'];
         $sort = in_array($sort, $sortable, true) ? $sort : 'nombre';
@@ -370,16 +370,33 @@ class UsuariosServices
                 ->when($soloAutoregistrados, function ($query) {
                     $query->where('origen_registro', 'admisiones');
                 })
-                ->when($busqueda, function ($query, $search) {
+                ->when($busqueda, function ($query, $search) use ($buscarPorHijo) {
                     $palabras = preg_split('/\s+/', trim($search));
-                    $query->where(function ($q) use ($palabras) {
-                        foreach ($palabras as $palabra) {
-                            $q->where(function ($sub) use ($palabra) {
-                                $sub->where('nombre', 'LIKE', "%$palabra%")
-                                    ->orWhere('apellido', 'LIKE', "%$palabra%")
-                                    ->orWhere('documento', 'LIKE', "%$palabra%")
-                                    ->orWhere('correo', 'LIKE', "%$palabra%");
-                            });
+                    $query->where(function ($q) use ($palabras, $buscarPorHijo) {
+                        $q->where(function ($acudiente) use ($palabras) {
+                            foreach ($palabras as $palabra) {
+                                $acudiente->where(function ($sub) use ($palabra) {
+                                    $sub->where('nombre', 'LIKE', "%$palabra%")
+                                        ->orWhere('apellido', 'LIKE', "%$palabra%")
+                                        ->orWhere('documento', 'LIKE', "%$palabra%")
+                                        ->orWhere('correo', 'LIKE', "%$palabra%");
+                                });
+                            }
+                        });
+                        // O los acudientes de un hijo (vínculo activo) cuyo nombre o documento coincide:
+                        // buscar a un estudiante trae a todos sus acudientes.
+                        if ($buscarPorHijo) {
+                            $hijos = EstudiantesPadre::select('estudiantes_padres.id_acudiente')
+                                ->join('usuarios as hijo', 'hijo.id_user', '=', 'estudiantes_padres.id_estudiante')
+                                ->where('estudiantes_padres.activo', 1);
+                            foreach ($palabras as $palabra) {
+                                $hijos->where(function ($sub) use ($palabra) {
+                                    $sub->where('hijo.nombre', 'LIKE', "%$palabra%")
+                                        ->orWhere('hijo.apellido', 'LIKE', "%$palabra%")
+                                        ->orWhere('hijo.documento', 'LIKE', "%$palabra%");
+                                });
+                            }
+                            $q->orWhereIn('id_user', $hijos);
                         }
                     });
                 })
@@ -390,8 +407,6 @@ class UsuariosServices
                 ->when($acceso === 'sin_enviar', fn ($query) => $query->whereNull('acceso_portal_enviado_at'))
                 ->when($conexion === 'conectados', fn ($query) => $query->whereNotNull('ultima_conexion'))
                 ->when($conexion === 'nunca', fn ($query) => $query->whereNull('ultima_conexion'))
-                // Acudientes de un estudiante (vínculo activo): para actuar sobre todos los de un niño.
-                ->when($estudiante, fn ($query, $id) => $query->whereIn('id_user', EstudiantesPadre::select('id_acudiente')->where('id_estudiante', $id)->where('activo', 1)))
                 // Hijos vinculados (activos): el módulo Acudientes los muestra en la lista.
                 ->addSelect(['hijos_count' => EstudiantesPadre::selectRaw('COUNT(*)')->whereColumn('id_acudiente', 'usuarios.id_user')->where('activo', 1)])
                 ->orderBy($sort, $dir)
