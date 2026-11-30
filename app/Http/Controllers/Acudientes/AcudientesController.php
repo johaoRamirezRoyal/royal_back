@@ -44,6 +44,7 @@ class AcudientesController extends Controller
             $request->boolean('solo_autoregistrados'),
             $request->input('acceso'),
             $request->input('conexion'),
+            $request->integer('estudiante') ?: null,
         );
 
         return $response['error'] ? $this->error($response['message']) : $this->paginatedResponse($response);

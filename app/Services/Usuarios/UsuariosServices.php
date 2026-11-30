@@ -338,7 +338,7 @@ class UsuariosServices
      * perfil — no se puede simplemente quitar la exclusión de aquel método porque el
      * resto de sus consumidores (el módulo /users) sigue necesitando que se excluya.
      */
-    public function mostrarAcudientesPaginados(int $perPage, ?string $busqueda, ?string $estado, string $sort = 'nombre', string $dir = 'asc', bool $soloAutoregistrados = false, ?string $acceso = null, ?string $conexion = null)
+    public function mostrarAcudientesPaginados(int $perPage, ?string $busqueda, ?string $estado, string $sort = 'nombre', string $dir = 'asc', bool $soloAutoregistrados = false, ?string $acceso = null, ?string $conexion = null, ?int $estudiante = null)
     {
         $sortable = ['nombre', 'apellido', 'documento', 'correo', 'estado', 'fechareg', 'ultima_conexion', 'acceso_portal_enviado_at'];
         $sort = in_array($sort, $sortable, true) ? $sort : 'nombre';
@@ -390,6 +390,8 @@ class UsuariosServices
                 ->when($acceso === 'sin_enviar', fn ($query) => $query->whereNull('acceso_portal_enviado_at'))
                 ->when($conexion === 'conectados', fn ($query) => $query->whereNotNull('ultima_conexion'))
                 ->when($conexion === 'nunca', fn ($query) => $query->whereNull('ultima_conexion'))
+                // Acudientes de un estudiante (vínculo activo): para actuar sobre todos los de un niño.
+                ->when($estudiante, fn ($query, $id) => $query->whereIn('id_user', EstudiantesPadre::select('id_acudiente')->where('id_estudiante', $id)->where('activo', 1)))
                 // Hijos vinculados (activos): el módulo Acudientes los muestra en la lista.
                 ->addSelect(['hijos_count' => EstudiantesPadre::selectRaw('COUNT(*)')->whereColumn('id_acudiente', 'usuarios.id_user')->where('activo', 1)])
                 ->orderBy($sort, $dir)
