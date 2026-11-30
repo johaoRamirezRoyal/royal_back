@@ -28,7 +28,10 @@ use Illuminate\Support\Facades\Storage;
 class FotosCursoService extends Service
 {
     public const CARPETA = 'fotos-curso';
+    /** Tope de fotos de una publicación. */
     public const MAX_FOTOS = 20;
+    /** Cuántas se suben al publicar; las demás, hasta MAX_FOTOS, se agregan después de a una (agregarFoto). */
+    public const MAX_AL_PUBLICAR = 10;
     /** Publicaciones por página en la vista del docente. */
     public const POR_PAGINA = 10;
     public const LIMITE_BUSQUEDA = 30;
@@ -163,6 +166,8 @@ class FotosCursoService extends Service
                 ...$this->paraVista($p),
                 // El autor siempre; el moderador, cualquiera.
                 'puede_borrar' => $moderador || $p->id_docente === $idUsuario,
+                // Agregar fotos después (de a una): solo el autor.
+                'puede_agregar' => $p->id_docente === $idUsuario,
             ])->values();
 
             return ['error' => false, 'message' => 'Publicaciones obtenidas correctamente', 'data' => [
@@ -310,12 +315,109 @@ class FotosCursoService extends Service
             return [
                 'error' => false,
                 'message' => count($rutas) === 1 ? 'Foto publicada' : 'Fotos publicadas',
-                'data' => [...$this->paraVista($publicacion->load(self::RELACIONES)), 'puede_borrar' => true],
+                'data' => [...$this->paraVista($publicacion->load(self::RELACIONES)), 'puede_borrar' => true, 'puede_agregar' => true],
             ];
         } catch (Exception $e) {
             $this->borrarArchivos($rutas);
 
             return $this->sendError($e, 'Error al publicar las fotos');
+        }
+    }
+
+    /**
+     * Agrega una foto a una publicación ya hecha (solo el autor), hasta MAX_FOTOS. El conteo se
+     * hace con la publicación bloqueada: dos subidas al mismo tiempo no pasan del tope.
+     */
+    public function agregarFoto(int $id, UploadedFile $foto, int $idUsuario): array
+    {
+        $publicacion = PublicacionFotosCurso::withCount('fotos')->find($id);
+        if (! $publicacion) {
+            return ['error' => true, 'message' => 'La publicación no existe', 'data' => null, 'status' => 404];
+        }
+        if ($publicacion->id_docente !== $idUsuario) {
+            return ['error' => true, 'message' => 'Solo quien la publicó puede agregarle fotos', 'data' => null, 'status' => 403];
+        }
+        $lleno = ['error' => true, 'message' => 'La publicación ya tiene ' . self::MAX_FOTOS . ' fotos, el máximo', 'data' => null, 'status' => 422];
+        if ($publicacion->fotos_count >= self::MAX_FOTOS) {
+            return $lleno; // sin subir el archivo
+        }
+
+        $ruta = null;
+        try {
+            $ruta = $this->archivos->uploadFile($foto, self::CARPETA)['ruta'];
+
+            $agregada = DB::transaction(function () use ($id, $ruta) {
+                PublicacionFotosCurso::whereKey($id)->lockForUpdate()->first();
+                $fotos = FotoCurso::where('id_publicacion', $id);
+                if ($fotos->count() >= self::MAX_FOTOS) {
+                    return false;
+                }
+                FotoCurso::create(['id_publicacion' => $id, 'ruta' => $ruta, 'orden' => (int) $fotos->max('orden') + 1]);
+
+                return true;
+            });
+
+            if (! $agregada) {
+                $this->borrarArchivos([$ruta]);
+
+                return $lleno;
+            }
+
+            return [
+                'error' => false,
+                'message' => 'Foto agregada',
+                'data' => [...$this->paraVista($publicacion->load(self::RELACIONES)), 'puede_borrar' => true, 'puede_agregar' => true],
+            ];
+        } catch (Exception $e) {
+            if ($ruta) {
+                $this->borrarArchivos([$ruta]);
+            }
+
+            return $this->sendError($e, 'Error al agregar la foto');
+        }
+    }
+
+    /**
+     * Borra una foto de una publicación (el autor o la 174). La última no: para eso se borra la
+     * publicación. Devuelve la publicación actualizada.
+     */
+    public function eliminarFoto(int $id, int $idFoto, int $idUsuario, bool $moderador): array
+    {
+        try {
+            $publicacion = PublicacionFotosCurso::find($id);
+            $foto = $publicacion ? FotoCurso::where('id_publicacion', $id)->find($idFoto) : null;
+            if (! $foto) {
+                return ['error' => true, 'message' => 'La foto no existe', 'data' => null, 'status' => 404];
+            }
+            if (! $moderador && $publicacion->id_docente !== $idUsuario) {
+                return ['error' => true, 'message' => 'Solo quien la publicó puede borrar sus fotos', 'data' => null, 'status' => 403];
+            }
+
+            $borrada = DB::transaction(function () use ($id, $foto) {
+                PublicacionFotosCurso::whereKey($id)->lockForUpdate()->first();
+                if (FotoCurso::where('id_publicacion', $id)->count() <= 1) {
+                    return false;
+                }
+                $foto->delete();
+
+                return true;
+            });
+            if (! $borrada) {
+                return ['error' => true, 'message' => 'Es la única foto: para quitarla, borra la publicación', 'data' => null, 'status' => 422];
+            }
+            $this->borrarArchivos([$foto->ruta]);
+
+            return [
+                'error' => false,
+                'message' => 'Foto borrada',
+                'data' => [
+                    ...$this->paraVista($publicacion->load(self::RELACIONES)),
+                    'puede_borrar' => true,
+                    'puede_agregar' => $publicacion->id_docente === $idUsuario,
+                ],
+            ];
+        } catch (Exception $e) {
+            return $this->sendError($e, 'Error al borrar la foto');
         }
     }
 
