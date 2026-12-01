@@ -109,3 +109,17 @@ docente hace el acta en papel y alguien con permiso la registra.
 - `GET /conteo?id_estudiante=&fecha=[&excluir_id=]`.
 - `POST /` es un **lote** (`{ actas: [...] }`, hasta 50, en una transacción: todo o
   nada); `PUT /{id}`; `DELETE /{id}`.
+
+## Hoja de vida — opción 225 (2026-12-01)
+
+`HojaDeVidaController` (`/api/gestion-convivencial/hoja-de-vida`, middleware y controller con
+`Permiso::HOJA_DE_VIDA_CONSULTAR` = 225 «Hoja de vida — Consultar estudiantes», módulo 15, migración
+`2026_12_01_100000_seed_opcion_hoja_de_vida`, sin grants automáticos). Solo lectura; no da
+Observaciones ni Actas.
+- `GET /estudiantes`: todos los estudiantes activos (`id`, `nombre`, `documento`, `id_curso`,
+  `curso`, `foto_carnet`).
+- `GET /estudiantes/{id}`: `estudiante` (con `correo` y `nivel`) y `docentes`: el director de grupo
+  (`curso.id_director`) primero y los de la carga académica activa del curso
+  (`id_docente_efectivo`), con `asignaturas`, `documento`, `correo`, `telefono`, `foto_carnet`,
+  `activo` y `director`. 404 si no es un estudiante activo.
+- Test: `tests/Feature/GestionAcademica/HojaDeVidaDocentesTest`.
