@@ -338,7 +338,7 @@ class UsuariosServices
      * perfil — no se puede simplemente quitar la exclusión de aquel método porque el
      * resto de sus consumidores (el módulo /users) sigue necesitando que se excluya.
      */
-    public function mostrarAcudientesPaginados(int $perPage, ?string $busqueda, ?string $estado, string $sort = 'nombre', string $dir = 'asc', bool $soloAutoregistrados = false, ?string $acceso = null, ?string $conexion = null, bool $buscarPorHijo = false)
+    public function mostrarAcudientesPaginados(int $perPage, ?string $busqueda, ?string $estado, string $sort = 'nombre', string $dir = 'asc', bool $soloAutoregistrados = false, ?string $acceso = null, ?string $conexion = null, bool $buscarPorHijo = false, ?int $idCurso = null, bool $conHijos = false)
     {
         $sortable = ['nombre', 'apellido', 'documento', 'correo', 'estado', 'fechareg', 'ultima_conexion', 'acceso_portal_enviado_at'];
         $sort = in_array($sort, $sortable, true) ? $sort : 'nombre';
@@ -407,10 +407,45 @@ class UsuariosServices
                 ->when($acceso === 'sin_enviar', fn ($query) => $query->whereNull('acceso_portal_enviado_at'))
                 ->when($conexion === 'conectados', fn ($query) => $query->whereNotNull('ultima_conexion'))
                 ->when($conexion === 'nunca', fn ($query) => $query->whereNull('ultima_conexion'))
+                // Acudientes con un hijo (vínculo activo) en ese curso.
+                ->when($idCurso, fn ($query, $idCurso) => $query->whereIn(
+                    'id_user',
+                    EstudiantesPadre::select('estudiantes_padres.id_acudiente')
+                        ->join('usuarios as hijo', 'hijo.id_user', '=', 'estudiantes_padres.id_estudiante')
+                        ->where('estudiantes_padres.activo', 1)
+                        ->where('hijo.id_curso', $idCurso)
+                ))
+
                 // Hijos vinculados (activos): el módulo Acudientes los muestra en la lista.
                 ->addSelect(['hijos_count' => EstudiantesPadre::selectRaw('COUNT(*)')->whereColumn('id_acudiente', 'usuarios.id_user')->where('activo', 1)])
                 ->orderBy($sort, $dir)
                 ->paginate($perPage);
+
+            // Nombre y curso de los hijos (vínculo activo) de la página: la lista de Acudientes
+            // muestra de quién es acudiente cada uno. Una consulta para toda la página.
+            if ($conHijos) {
+                $hijos = EstudiantesPadre::select([
+                    'estudiantes_padres.id_acudiente',
+                    'hijo.id_user',
+                    'hijo.nombre',
+                    'hijo.apellido',
+                    'c.nombre as curso',
+                ])
+                    ->join('usuarios as hijo', 'hijo.id_user', '=', 'estudiantes_padres.id_estudiante')
+                    ->leftJoin('curso as c', 'c.id', '=', 'hijo.id_curso')
+                    ->where('estudiantes_padres.activo', 1)
+                    ->whereIn('estudiantes_padres.id_acudiente', $acudientes->getCollection()->pluck('id_user'))
+                    ->orderBy('hijo.nombre')
+                    ->get()
+                    ->groupBy('id_acudiente');
+
+                $acudientes->getCollection()->each(fn ($a) => $a->setAttribute(
+                    'hijos',
+                    ($hijos[$a->id_user] ?? collect())
+                        ->map(fn ($h) => ['id_user' => $h->id_user, 'nombre' => trim("$h->nombre $h->apellido"), 'curso' => $h->curso])
+                        ->values()
+                ));
+            }
 
             return [
                 'error' => false,
