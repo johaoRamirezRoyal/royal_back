@@ -125,11 +125,12 @@ class BibliotecaController extends Controller implements HasMiddleware
         // Sin $filename el archivo está en la raíz del disco (ej. fotos de perfil)
         $ruta = $filename === null ? $carpeta : "{$carpeta}/{$filename}";
 
-        if (!$disk->exists($ruta)) {
+        // Mismo control que /api/public (AutorizacionDocumentos): no es una ruta alternativa.
+        if (!\App\Services\Documentos\AutorizacionDocumentos::rutaPermitida(request(), $disk, $ruta) || !$disk->exists($ruta)) {
             abort(404);
         }
 
-        return $disk->response($ruta);
+        return $disk->response($ruta, null, ['Cache-Control' => 'private, no-store', 'Pragma' => 'no-cache']);
     }
 
     public function subirImagenBiblioteca(Request $request)

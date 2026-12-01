@@ -34,8 +34,10 @@ su hijo del portal para padres (`PortalPadresController::semana`). Frontend: pá
   `fotos_curso_fotos` (ruta, orden); las dos últimas con FK en cascada a la publicación. Sin FK a
   `curso` ni a `academico_asignatura` (MyISAM en algunas bases) ni a `usuarios`.
 - Las fotos van con `FileStorageService::uploadFile` a `fotos-curso/<uuid>.<ext>`: **privadas**
-  (`ArchivosPrivados::PATRON`) y tratadas como **fotos** (`esFoto`: van firmadas al CDN, se ven
-  en listas). Al cliente llega la `ruta` y el frontend la abre por `/api/public/{ruta}?w=`.
+  (`ArchivosPrivados::PATRON`). Al cliente llega solo la `ruta` y el frontend la abre por
+  `/api/public/{ruta}?w=`, que la autoriza en cada petición (`AutorizacionDocumentos::fotoCurso`:
+  autor, moderador 174, docente del curso o acudiente con un hijo en el curso) y la entrega por
+  Laravel. No van firmadas al navegador (`esFoto` ya no las incluye): son de menores.
 - **Hasta 10 fotos al publicar y hasta 20 en total** (2026-11-30): `store` acepta hasta
   `MAX_AL_PUBLICAR` (10) fotos; después el autor le agrega más **de a una** con
   `POST /fotos-curso/{id}/fotos` (`agregarFoto`, campo `foto`) hasta `MAX_FOTOS` (20), sin
@@ -78,12 +80,17 @@ El portal (PortalPadresController, después de validar el vínculo) **nunca pide
 
 ## Rendimiento (muchas fotos al año)
 
-- **URLs firmadas del CDN en el JSON**: cada foto trae `urls` (`miniatura` 256 cuadrada, `media`
-  512, `grande` 1600; `f_auto,q_auto`) firmadas con `CloudinaryUploadsAdapter::recurso`. El
-  navegador las pide directo a Cloudinary y las guarda en caché: antes, cada miniatura era una
-  petición a Laravel por `/api/public/{ruta}` (JWT, 302 y `no-store`). En un disco local `urls` es
-  null y el frontend usa `/api/public` (`src/utils/fotoUrl.ts`). Son fotos (`esFoto`), con la misma
-  política que las de carnet: una URL firmada no vence.
+- **Por Laravel, con caché corta** (2026-12-01; antes el JSON traía `urls` firmadas del CDN, que
+  no vencen): `/api/public/{ruta}?w=256|512|1600` autoriza, pide a Cloudinary la miniatura
+  (`w_{ancho},c_limit,f_auto,q_auto`) y la transmite con `Cache-Control: private, max-age=300` y
+  `Vary: Cookie` (sin `Vary`, otro usuario en el mismo navegador recibía de la caché las fotos del
+  anterior; verificado en Edge). `w` tiene que ser exactamente `256`, `512` o `1600`: sin él, o con
+  otro valor, 404 antes de consultar la BD o Cloudinary (antes salía el original completo por PHP).
+  Cada foto visible es una petición a PHP (la primera vez; después, 5 minutos de caché del
+  navegador). La autorización busca la foto por `ruta`, con índice
+  (`2026_12_01_130000_add_indice_ruta_fotos_curso_fotos`).
+  shortcut: no se guardan las miniaturas en el servidor; si el portal se pone lento, guardarlas en
+  `storage/app` y repetir la prueba de carga.
 - Por mes y con caché en el frontend (`useFotosHijo`), resumen liviano para el calendario,
   búsqueda en el servidor y paginación en la vista del docente.
 

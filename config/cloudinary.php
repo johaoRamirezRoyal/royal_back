@@ -63,4 +63,11 @@ return [
      * Vacío = endpoint apagado (404).
      */
     'migracion_token' => env('MIGRACION_API_TOKEN'),
+
+    /**
+     * Autorización de archivos privados (AutorizacionDocumentos): `bloquear` (por defecto) niega
+     * lo que no cumple la regla de su carpeta; `registrar` lo deja pasar y lo escribe en el log
+     * (para el primer despliegue).
+     */
+    'autorizacion_documentos' => env('DOCUMENTOS_AUTORIZACION', 'bloquear'),
 ];

@@ -193,3 +193,116 @@ Frontend (`S.A.M.I_frontend`):
   `php artisan cloudinary:privatizar --dry-run` y luego sin `--dry-run`, para pasar a privadas
   las cartas subidas antes del deploy. El 2026-11-12 el `--dry-run` daba 0 archivos (no había
   cartas en Cloudinary).
+
+## Auditoría de acceso (2026-12-01)
+
+Hallazgos verificados en el código y lo que se cambió:
+
+- **Alta: por ruta se abrían documentos ajenos.** `/api/public/{ruta}`, `/api/documentos` y
+  `/api/biblioteca/imagen` solo piden una sesión del personal, sin el permiso del registro, y
+  algunas rutas se adivinan (`Instituciones/CartasRecomendacion/carta-recomendacion-{id}.pdf`,
+  documentos de Admisiones subidos con el nombre original). Ahora las carpetas que sube
+  `CloudinaryService` (`ArchivosPrivados::soloConToken`) dan 404 por ruta: solo se abren con el
+  token de `/api/privado`, que entrega el endpoint que tiene el permiso.
+- **Media: la BD y el log guardaban URLs firmadas.** Cloudinary devuelve `secure_url` firmado al
+  subir un `authenticated` (visto en `firmas.url`) y `uploadFile` lo guardaba y lo escribía
+  entero en `laravel.log`. Ahora se guarda sin firma (`ArchivosPrivados::sinFirma`) y el log
+  solo lleva el `public_id`. `listarMisCartas` (sesión de institución, que el middleware no
+  toca) devuelve `documento_url` sin firma.
+- **Media: el token de `/api/privado` no vencía** y abría con cualquier sesión de cualquier
+  colegio. Ahora vence con el TTL del JWT y lleva el colegio. No va atado al usuario: sin
+  `X-Sistema` (un `<a href>`) el backend prefiere la cookie de admisiones, y alguien con las dos
+  sesiones no abriría sus documentos.
+- **Media (integridad): firmas de historia clínica** con el nombre original y `overwrite`: dos
+  psicólogas con `firma.png` se pisaban. Ahora `public_id` único.
+
+Tests: `tests/Unit/Cloudinary/DocumentosPrivadosTest.php` (sin sesión 401, token vencido o de
+otro colegio, carpetas vetadas por ruta sin consultar a Cloudinary, URL sin firma).
+
+Pendiente: ver la sección siguiente (la autorización por registro cerró el primer punto que
+estaba aquí).
+
+## Autorización por registro (2026-12-01, segunda ronda)
+
+### Lo que se corrigió
+
+| Hallazgo | Antes | Ahora |
+|---|---|---|
+| C1 `GET /admisiones/visualizarDocumento` | armaba la URL con cualquier `public_id` del cliente y el middleware la volvía enlace, también para un acudiente y de otro colegio | busca el `Documento` por `public_id` en la base del colegio y aplica la regla de Admisiones; 404 si no |
+| C2 historia clínica (`/compartido/historia-clinica/*`, 37 rutas) | cualquier sesión del personal leía y editaba cualquier historia cambiando `id_inscripcion` | el personal necesita una opción de `Permiso::ADMISIONES_PERSONAL` (22, 167, 168, 169, 170); el acudiente sigue limitado a sus inscripciones (`InscripcionDelAcudiente`) |
+| A1 documentos varios | `id_usuario`/`id_user` del cliente: listar, cambiar y borrar los de otro | siempre el usuario de la sesión; un `id` ajeno da 404 |
+| A2 rutas por ruta | `/api/noticias/imagen` sin el veto; las demás sin regla del registro | las cuatro llaman a `AutorizacionDocumentos::rutaPermitida` antes de leer |
+| A3 URLs arbitrarias en el JSON | cualquier URL privada en un JSON (aun de un campo libre) se volvía enlace válido | el enlace se reautoriza al canjearlo (sin registro del colegio, no abre); una foto se firma solo si es del colegio de la sesión |
+| Raíz del colegio | `FileStorageService::url()` entregaba firmadas (sin vencer) cotizaciones, facturas y fotos de perfil | `authenticated` cuenta como privado: el documento va por `/api/privado` |
+| Enlaces de `/api/privado` | vencían a las 8 h y abrían en cualquier sesión del colegio, también de un acudiente | atados a usuario, sistema, sesión y colegio; se canjean solo en esa sesión y se reautorizan cada vez |
+
+### Reglas por carpeta (`AutorizacionDocumentos::REGLAS`)
+
+«Personal» = sistema general y perfil ADMINISTRATIVO, DOCENTE u OPERATIVO, o Super Admin (no
+acudientes de admisiones ni del portal, estudiantes, proveedores ni egresados).
+
+| Carpeta | Registro | Quién |
+|---|---|---|
+| `Admisiones/` | `admisiones_documentos.url_archivo`, `admisiones_citas_psicologia.doc_observacion` (o la firma manual de la cita) | acudiente dueño de la inscripción; personal con 22/167–170 |
+| `historia-clinica/` | `hce_observaciones_firmas.firma_padre_url`/`firma_madre_url` | igual que Admisiones |
+| `usuarios/firmas/` | `firmas.url` | el dueño; el personal (institucional: van en boletines, V°B°, historia clínica); el acudiente, la de la psicóloga de su inscripción |
+| `Instituciones/CartasRecomendacion/` | `cartas_recomendacion.documento_url` | personal con 106 o 111 |
+| `gestion-humana/cursos-altura/` | `cursos_altura.ruta_certificado` | el trabajador; personal con 143 |
+| `gestion-humana/seguridad-social/` | `seguridad_social_trabajador.ruta_eps/afp/arl` | el trabajador; personal con 150 |
+| `formacion/certificados/`, `experiencia-laboral/certificados/`, `produccion-intelectual/`, `documentos-varios/` | sus tablas del Perfil | solo el dueño (el Perfil es autoservicio) |
+| `certificados/` | `documentos` → `sol_certificados.id_user` | quien lo pidió; personal con 25 |
+| `permisos-licencias/` | `permiso.evidencia_permiso` | el solicitante; personal con 81, 90 u 83 |
+| `tramites/documentos/` | `tramite_documentos` → `tramite.id_user` | el solicitante; personal con 77 |
+| `recursos/documentos/` | `renovacion_documentos.evidencia` | personal (institucional: `GET /recursos/documentos` no pide opción) |
+| `proveedores/documentos/` | `proveedor_documento.nombre` | personal con 61 o 60 |
+| `carnets/`, raíz (imagen) | `usuarios.foto_carnet`, `foto_perfil.nombre_foto` | personal (institucional: listas de casi todos los módulos); la persona; el acudiente del portal, la de sus hijos |
+| `fotos-curso/` | `fotos_curso_fotos.ruta` → publicación y cursos | autor, moderador (174), docente del curso; acudiente del portal con un hijo en el curso |
+| raíz (no imagen) | `solicitudes.cotizacion_doc`, `solicitud_verificacion.factura_doc` | personal con alguna opción de Compras o Proveedores |
+| cualquier otra privada (p. ej. `royal-school/firma*`) | — | nadie desde el navegador (solo el backend) |
+
+Las carpetas que guardan URL completa se comparan con el archivo completo (con la carpeta del
+colegio); las de ruta relativa exigen que la carpeta del colegio sea la de la sesión. Así un
+`cedula.pdf` de la inscripción 7 de otro colegio no coincide con el de este.
+
+### Fotos
+
+**Fotos del curso: migradas a la opción 1 (2026-12-01).** Ya no llegan firmadas: el JSON trae solo
+la `ruta`, y `/api/public/{ruta}?w=` las autoriza en cada petición y las entrega por Laravel con
+`private, max-age=300` (ver `docs/contexto/modulos/fotos-curso.md`). Las URLs firmadas que se
+entregaron antes de este cambio siguen abriendo (la firma no vence); para cortarlas hay que
+renombrar esos archivos (punto 3).
+
+Carnets y perfil siguen como estaban por rendimiento: firmadas al CDN (el 302 de `/api/public`),
+y esa firma no vence. `/api/public` autoriza antes de redirigir y el middleware no firma fotos de
+otro colegio. Lo que queda: quien vio una foto puede guardar su URL y seguirá abriendo. Opciones
+para migrarlas (decidir antes de hacerlo):
+
+1. Proxy por Laravel con `Cache-Control: private, max-age=300` (el frontend no cambia: ya pide
+   `/api/public`, salvo `urls` de fotos del curso, que pasaría a `null`). Costo: cada miniatura
+   pasa por PHP; medir en el portal de padres y en las listas de carnets.
+2. ~~Token auth de Cloudinary~~: es un complemento de pago y la entidad no lo tiene
+   (2026-12-01). Descartado mientras no cambie el plan.
+3. Para cortar las URLs ya emitidas, en cualquiera de las dos: renombrar los recursos con un
+   sufijo nuevo (comando tipo `cloudinary:privatizar`) y actualizar las rutas en la BD.
+
+### Despliegue
+
+1. Backend y frontend sin cambios de contrato (el frontend no cambia).
+2. Primer despliegue con `DOCUMENTOS_AUTORIZACION=registrar` unos días: revisar en el log
+   «Documento privado denegado» qué pantalla real choca con una regla; ajustar; pasar a
+   `bloquear` (el valor por defecto).
+3. Los enlaces de `/api/privado` ya emitidos dejan de abrir (formato nuevo): basta recargar.
+
+### Pendiente
+
+- Fotos: ver arriba.
+- Psicólogas por nivel (167–169) ven todas las historias, no solo las de su nivel: es la regla
+  de la página Reportes (opción 22); restringirlo es una decisión de negocio.
+- El resto de `/compartido/*` (inscripciones, estados) no pide opción al personal: fuera de esta
+  ronda; sus documentos ya se reautorizan al abrirlos.
+- Filas que ya guardan la URL firmada (`firmas.url` y otras de `CloudinaryService`): funcionan
+  igual, pero conviene limpiarlas con `sinFirma`.
+- Las firmas viejas de historia clínica que ya se pisaron no se recuperan.
+- Los tests con base de datos del repo corren contra el MySQL y la caché de archivos locales
+  (`.env` gana a `phpunit.xml`); `tests/Feature/Documentos` fuerza SQLite en memoria y caché
+  `array`. Arreglarlo para toda la suite es aparte.

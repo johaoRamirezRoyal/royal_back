@@ -112,6 +112,10 @@ final class Permiso
     public const ADMISIONES_PSICOLOGA_PRIMARIA = 168;   // "Admisiones — Psicóloga de primaria" (antes 24)
     public const ADMISIONES_PSICOLOGA_BACHILLERATO = 169; // "Admisiones — Psicóloga de bachillerato" (antes 25)
     public const ADMISIONES_GESTION_PERSONAL = 170;     // "Admisiones — Gestionar inscripciones como personal" (antes nombres "administrador"/"admisiones")
+    public const ADMISIONES = 22;                       // "Admisiones" (Reportes, Citas y Registro de admisiones)
+
+    /** El personal que trabaja inscripciones: historias clínicas y documentos de Admisiones. */
+    public const ADMISIONES_PERSONAL = [self::ADMISIONES, self::ADMISIONES_PSICOLOGA_PREESCOLAR, self::ADMISIONES_PSICOLOGA_PRIMARIA, self::ADMISIONES_PSICOLOGA_BACHILLERATO, self::ADMISIONES_GESTION_PERSONAL];
     public const HIKVISION_GRUPO_PROFESORES = 171;      // "Asistencia — Grupo Profesores en las terminales" (antes perfiles 3, 13, 14 y 20 en GROUP_ID_POR_PERFIL)
     public const FOTOS_CURSO_GESTIONAR = 174;           // "Fotos del curso — Ver y borrar las de todos los cursos" (publicar es autoservicio del docente)
     public const ACUDIENTES = 175;                      // "Acudientes — Crear y gestionar" (crear, editar, vincular hijos, acceso al portal; reemplaza la 112 y la 131)
