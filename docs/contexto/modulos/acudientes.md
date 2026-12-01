@@ -55,3 +55,14 @@ eliminado) y, en el menú, «Vinculación Estudiante - Padre» (131).
 - `hijos` en cada fila (`conHijos`, solo desde `AcudientesController`): `[{id_user, nombre, curso}]`
   de los hijos con vínculo activo, en una consulta para toda la página.
 - Test: `BuscarAcudientesPorHijoTest`.
+
+## Índices (2026-12-01)
+
+`estudiantes_padres` solo tenía la clave primaria y `usuarios` no tenía índice por perfil/estado
+ni por curso: el conteo de hijos de cada acudiente, los hijos de la página, el filtro por curso,
+la búsqueda por hijo y la Hoja de vida recorrían las tablas completas. Migración
+`2026_12_01_120000_add_indices_vinculos_acudientes_y_usuarios`: `(id_acudiente, activo)` y
+`(id_estudiante, activo)` en `estudiantes_padres`; `(perfil, estado)` e `id_curso` en `usuarios`.
+Medido en local (972 estudiantes, 1904 vínculos, caché caliente): lista de 50 acudientes 69 → 10 ms,
+búsqueda por hijo 50 → 17 ms, exportar la Hoja de vida de todos 145 → 80 ms. La Hoja de vida lee
+estudiantes y acudientes con `toBase()` (filas planas, sin hidratar modelos).

@@ -140,6 +140,8 @@ class HojaDeVidaController extends Controller
             ->when($ids !== null, fn ($q) => $q->whereIn('usuarios.id_user', $ids))
             ->orderBy('usuarios.nombre')
             ->orderBy('usuarios.apellido')
+            // Filas planas: sin hidratar un modelo Usuario por estudiante (todos, al listar o exportar).
+            ->toBase()
             ->get()
             ->map(fn ($e) => [
                 'id' => $e->id_user,
@@ -250,7 +252,9 @@ class HojaDeVidaController extends Controller
             ->whereIn('estudiantes_padres.id_estudiante', $idsEstudiantes)
             ->where('estudiantes_padres.activo', 1)
             ->orderBy('a.nombre')
+            ->toBase()
             ->get()
+
             ->groupBy('id_estudiante')
             ->map(fn ($filas) => $filas->unique('id_user')->map(fn ($a) => [
                 'id_user' => $a->id_user,
