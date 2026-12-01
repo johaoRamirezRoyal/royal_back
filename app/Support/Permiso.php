@@ -117,6 +117,8 @@ final class Permiso
     public const ACUDIENTES = 175;                      // "Acudientes — Crear y gestionar" (crear, editar, vincular hijos, acceso al portal; reemplaza la 112 y la 131)
     public const CATALOGOS_USUARIOS = 224;               // "Catálogos de usuarios — Perfiles y Niveles" (CRUD de perfiles y nivel; otorgada manualmente, sin grants automáticos)
     public const HOJA_DE_VIDA_CONSULTAR = 225;          // "Hoja de vida — Consultar estudiantes" (ver la hoja de vida de cualquier estudiante y sus docentes; solo lectura)
+    public const HOJA_DE_VIDA_ACUDIENTES = 226;         // "Hoja de vida — Consultar acudientes" (con la 225: los acudientes del estudiante con todos sus datos)
+    public const HOJA_DE_VIDA_EXPORTAR = 227;           // "Hoja de vida — Exportar a Excel" (con la 225; la hoja de acudientes pide también la 226)
 
     /**
      * Opciones que QUITAN capacidades en vez de darlas. Super Admin tiene todas las demás
