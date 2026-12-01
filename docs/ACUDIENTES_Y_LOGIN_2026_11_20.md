@@ -140,6 +140,18 @@ qué y qué falta hacer en el despliegue.
 - Con este filtro y el de acceso se ve el embudo completo: a quién no se le ha enviado el acceso,
   a quién se le envió y quién ya entró.
 
+### Filtro por curso (2026-12-01)
+
+- `id_curso` en `GET /acudientes`: los acudientes con un hijo (vínculo activo) en ese curso
+  (`usuarios.id_curso` del hijo). Backend: `idCurso` en
+  `UsuariosServices::mostrarAcudientesPaginados`, desde `AcudientesController`. Test:
+  `BuscarAcudientesPorHijoTest::test_filtrar_por_curso_…`. En el frontend, junto con la ficha del
+  estudiante al buscar por nombre (ver `docs/contexto/modulos/acudientes.md` del frontend).
+- `hijos` en cada fila (`conHijos`, solo desde `AcudientesController`): `[{id_user, nombre, curso}]`
+  de los hijos con vínculo activo, en una consulta para toda la página. La lista los muestra en la
+  columna «Acudiente de». Probado en el mismo test.
+
+
 ### Buscar acudientes por estudiante y bandeja (2026-11-30)
 
 - **Buscar por estudiante en el buscador de siempre**: la búsqueda de Acudientes encuentra al

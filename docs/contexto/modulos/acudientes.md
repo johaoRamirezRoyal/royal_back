@@ -47,3 +47,11 @@ eliminado) y, en el menú, «Vinculación Estudiante - Padre» (131).
 - Hijos: `/vinculacion-acudientes` (ver `gestion-academica.md`) acepta la 131 **o** la 175.
 - Migración `2026_11_18_120000_seed_opcion_acudientes`: crea la 175 y la otorga a los perfiles con
   la 112 o la 131.
+
+## Filtro por curso e hijos en la lista (2026-12-01)
+
+- `id_curso` en `GET /api/acudientes`: acudientes con un hijo (vínculo activo) en ese curso
+  (`usuarios.id_curso` del hijo).
+- `hijos` en cada fila (`conHijos`, solo desde `AcudientesController`): `[{id_user, nombre, curso}]`
+  de los hijos con vínculo activo, en una consulta para toda la página.
+- Test: `BuscarAcudientesPorHijoTest`.

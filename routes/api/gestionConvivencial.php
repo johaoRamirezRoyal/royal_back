@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\TipoPerfil;
+use App\Http\Controllers\GestionAcademica\HojaDeVidaController;
 use App\Http\Controllers\GestionAcademica\ObservacionEstudianteController;
 use Illuminate\Support\Facades\Route;
 use App\Support\Permiso;
@@ -26,4 +27,10 @@ Route::prefix('/observaciones')->middleware(Permiso::ruta([Permiso::OBSERVACIONE
     Route::post('/', [ObservacionEstudianteController::class, 'store']);
     Route::put('/{id}', [ObservacionEstudianteController::class, 'update'])->whereNumber('id');
     Route::delete('/{id}', [ObservacionEstudianteController::class, 'destroy'])->whereNumber('id');
+});
+
+// Hoja de vida con la opción 225: todos los estudiantes activos, su ficha y sus docentes (solo lectura).
+Route::prefix('/hoja-de-vida')->middleware(Permiso::ruta([Permiso::HOJA_DE_VIDA_CONSULTAR]))->group(function () {
+    Route::get('/estudiantes', [HojaDeVidaController::class, 'estudiantes']);
+    Route::get('/estudiantes/{idEstudiante}', [HojaDeVidaController::class, 'estudiante'])->whereNumber('idEstudiante');
 });

@@ -62,4 +62,46 @@ class BuscarAcudientesPorHijoTest extends TestCase
         // Lo del acudiente se sigue encontrando.
         $this->assertSame([$papa->id_user], $ids('9999000302', true));
     }
+
+    public function test_filtrar_por_curso_trae_a_los_acudientes_con_un_hijo_activo_en_el_curso(): void
+    {
+        $cursos = DB::table('curso')->orderBy('id')->limit(2)->pluck('id');
+        if ($cursos->count() < 2) {
+            $this->markTestSkipped('La base no tiene dos cursos.');
+        }
+        [$curso, $otroCurso] = $cursos->all();
+
+        $crear = fn (string $doc, TipoPerfil $tipo) => Usuario::create([
+            'documento' => $doc, 'nombre' => 'Acu', 'apellido' => 'Zqxprueba', 'correo' => "$doc@prueba.test",
+            'perfil' => Perfil::idParaCrear($tipo), 'estado' => 'activo', 'pass' => 'x',
+        ]);
+        $hijo = $crear('9999000310', TipoPerfil::ESTUDIANTE);
+        $otroHijo = $crear('9999000311', TipoPerfil::ESTUDIANTE);
+        DB::table('usuarios')->where('id_user', $hijo->id_user)->update(['id_curso' => $curso]);
+        DB::table('usuarios')->where('id_user', $otroHijo->id_user)->update(['id_curso' => $otroCurso]);
+        $mama = $crear('9999000312', TipoPerfil::ACUDIENTE);
+        $deOtroCurso = $crear('9999000313', TipoPerfil::ACUDIENTE);
+        $exVinculo = $crear('9999000314', TipoPerfil::ACUDIENTE);
+
+        EstudiantesPadre::create(['id_estudiante' => $hijo->id_user, 'id_acudiente' => $mama->id_user]);
+        EstudiantesPadre::create(['id_estudiante' => $otroHijo->id_user, 'id_acudiente' => $deOtroCurso->id_user]);
+        EstudiantesPadre::create(['id_estudiante' => $hijo->id_user, 'id_acudiente' => $exVinculo->id_user, 'activo' => 0]);
+
+        // Acotado a los acudientes de prueba con la búsqueda por apellido.
+        $ids = collect(app(UsuariosServices::class)
+            ->mostrarAcudientesPaginados(50, 'Zqxprueba', null, idCurso: (int) $curso)['data']->items())->pluck('id_user')->all();
+
+        $this->assertSame([$mama->id_user], $ids);
+
+        // Con `conHijos`, cada acudiente trae el nombre y curso de sus hijos con vínculo activo.
+        $filas = collect(app(UsuariosServices::class)
+            ->mostrarAcudientesPaginados(50, 'Zqxprueba', null, conHijos: true)['data']->items())->keyBy('id_user');
+        $this->assertSame(
+            [['id_user' => $hijo->id_user, 'nombre' => 'Acu Zqxprueba', 'curso' => DB::table('curso')->where('id', $curso)->value('nombre')]],
+            $filas[$mama->id_user]->hijos->all(),
+        );
+        $this->assertSame([], $filas[$exVinculo->id_user]->hijos->all());
+    }
+
 }
+

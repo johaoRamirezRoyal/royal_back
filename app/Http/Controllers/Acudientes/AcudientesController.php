@@ -28,7 +28,7 @@ class AcudientesController extends Controller
     ) {
     }
 
-    /** GET /api/acudientes?s=&estado=&solo_autoregistrados=&acceso=enviado|sin_enviar&conexion=conectados|nunca&page=&per-page=&sort=&dir= */
+    /** GET /api/acudientes?s=&estado=&solo_autoregistrados=&acceso=enviado|sin_enviar&conexion=conectados|nunca&id_curso=&page=&per-page=&sort=&dir= */
     public function index(Request $request): JsonResponse
     {
         if ($rechazo = $this->sinAcceso($request, Permiso::ACUDIENTES)) {
@@ -45,7 +45,11 @@ class AcudientesController extends Controller
             $request->input('acceso'),
             $request->input('conexion'),
             buscarPorHijo: true,
+            idCurso: $request->integer('id_curso') ?: null,
+            conHijos: true,
+
         );
+
 
         return $response['error'] ? $this->error($response['message']) : $this->paginatedResponse($response);
     }
