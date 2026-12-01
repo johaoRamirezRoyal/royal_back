@@ -108,7 +108,6 @@ class HojaDeVidaDocentesTest extends TestCase
             $exportado['acudientes'],
         ));
 
-
         // Sin la 225 no entra, aunque tenga otras opciones de Gestión convivencial.
         $this->assertSame(403, $controller->estudiante($this->peticion([Permiso::OBSERVACIONES]), $estudiante->id_user)->getStatusCode());
         // Un id que no es de un estudiante activo: 404.

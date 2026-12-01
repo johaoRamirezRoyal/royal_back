@@ -4,8 +4,9 @@
 `/gestion-academica/acudientes`. Reemplaza `AcudientesAdminController` (`/acudientes-admin`, 112,
 eliminado) y, en el menú, «Vinculación Estudiante - Padre» (131).
 
-- `GET /` — `UsuariosServices::mostrarAcudientesPaginados` (tipo ACUDIENTE, con `hijos_count` de
-  `estudiantes_padres` activos). `solo_autoregistrados=1` filtra `origen_registro='admisiones'`;
+- `GET /` — `UsuariosServices::mostrarAcudientesPaginados` (tipo ACUDIENTE; con `conHijos`, los
+  `hijos` activos —estudiante y vínculo— de cada fila; `hijos_count` se quitó el 2026-12-01).
+  `solo_autoregistrados=1` filtra `origen_registro='admisiones'`;
   `acceso=enviado|sin_enviar` filtra por `usuarios.acceso_portal_enviado_at` (cuándo se le envió el
   correo de acceso; también ordenable); `conexion=conectados|nunca` filtra por `ultima_conexion`
   (si ya entró alguna vez al sistema general o a Admisiones). La búsqueda `s` también trae a los
@@ -50,8 +51,8 @@ eliminado) y, en el menú, «Vinculación Estudiante - Padre» (131).
 
 ## Filtro por curso e hijos en la lista (2026-12-01)
 
-- `id_curso` en `GET /api/acudientes`: acudientes con un hijo (vínculo activo) en ese curso
-  (`usuarios.id_curso` del hijo).
+- `id_curso` en `GET /api/acudientes`: acudientes con un hijo activo (estudiante y vínculo) en ese
+  curso (`usuarios.id_curso` del hijo). Un retirado conserva su curso: por eso se mira su estado.
 - `hijos` en cada fila (`conHijos`, solo desde `AcudientesController`): `[{id_user, nombre, curso}]`
   de los hijos con vínculo activo, en una consulta para toda la página.
 - Test: `BuscarAcudientesPorHijoTest`.
