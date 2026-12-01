@@ -33,4 +33,7 @@ Route::prefix('/observaciones')->middleware(Permiso::ruta([Permiso::OBSERVACIONE
 Route::prefix('/hoja-de-vida')->middleware(Permiso::ruta([Permiso::HOJA_DE_VIDA_CONSULTAR]))->group(function () {
     Route::get('/estudiantes', [HojaDeVidaController::class, 'estudiantes']);
     Route::get('/estudiantes/{idEstudiante}', [HojaDeVidaController::class, 'estudiante'])->whereNumber('idEstudiante');
+    // Exportar pide además la 227 (el controller exige 225 y 227; la hoja de acudientes, también la 226).
+    Route::post('/exportar', [HojaDeVidaController::class, 'exportar'])->middleware(Permiso::ruta([Permiso::HOJA_DE_VIDA_EXPORTAR]));
+
 });

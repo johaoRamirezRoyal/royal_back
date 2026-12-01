@@ -121,5 +121,16 @@ Observaciones ni Actas.
 - `GET /estudiantes/{id}`: `estudiante` (con `correo` y `nivel`) y `docentes`: el director de grupo
   (`curso.id_director`) primero y los de la carga académica activa del curso
   (`id_docente_efectivo`), con `asignaturas`, `documento`, `correo`, `telefono`, `foto_carnet`,
-  `activo` y `director`. 404 si no es un estudiante activo.
+  `activo` y `director`; y `acudientes` (vínculo activo): `documento`, `lugar_expedicion`,
+  `correo`, `telefono`, `celular`, `direccion`, `ciudad`, `responsable` y `activo`. 404 si no es
+  un estudiante activo.
+- **226 «Hoja de vida — Consultar acudientes»** (`HOJA_DE_VIDA_ACUDIENTES`): sin ella, la ficha no
+  trae `acudientes`. **227 «Hoja de vida — Exportar a Excel»** (`HOJA_DE_VIDA_EXPORTAR`): exigida
+  por `/exportar` (junto con la 225; la hoja de acudientes pide también la 226). Migración
+  `2026_12_01_110000_seed_opciones_hoja_de_vida_acudientes_exportar`, sin grants.
+- `POST /exportar { ids, incluir: ["estudiantes"|"docentes"|"acudientes"] }` (máximo 5000 ids):
+
+  las filas de cada hoja del Excel, solo de las secciones pedidas; docentes y acudientes van una
+  fila por estudiante–persona, con el estudiante, su documento y su curso al inicio.
+
 - Test: `tests/Feature/GestionAcademica/HojaDeVidaDocentesTest`.
