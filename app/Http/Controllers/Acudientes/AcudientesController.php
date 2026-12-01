@@ -50,7 +50,6 @@ class AcudientesController extends Controller
 
         );
 
-
         return $response['error'] ? $this->error($response['message']) : $this->paginatedResponse($response);
     }
 

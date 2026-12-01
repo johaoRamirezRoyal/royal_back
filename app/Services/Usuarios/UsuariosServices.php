@@ -407,22 +407,21 @@ class UsuariosServices
                 ->when($acceso === 'sin_enviar', fn ($query) => $query->whereNull('acceso_portal_enviado_at'))
                 ->when($conexion === 'conectados', fn ($query) => $query->whereNotNull('ultima_conexion'))
                 ->when($conexion === 'nunca', fn ($query) => $query->whereNull('ultima_conexion'))
-                // Acudientes con un hijo (vínculo activo) en ese curso.
+                // Acudientes con un hijo activo (estudiante y vínculo) en ese curso: un retirado o
+                // egresado conserva su id_curso y su vínculo, y traería a sus padres al filtro.
                 ->when($idCurso, fn ($query, $idCurso) => $query->whereIn(
                     'id_user',
                     EstudiantesPadre::select('estudiantes_padres.id_acudiente')
                         ->join('usuarios as hijo', 'hijo.id_user', '=', 'estudiantes_padres.id_estudiante')
                         ->where('estudiantes_padres.activo', 1)
+                        ->where('hijo.estado', 'activo')
                         ->where('hijo.id_curso', $idCurso)
                 ))
-
-                // Hijos vinculados (activos): el módulo Acudientes los muestra en la lista.
-                ->addSelect(['hijos_count' => EstudiantesPadre::selectRaw('COUNT(*)')->whereColumn('id_acudiente', 'usuarios.id_user')->where('activo', 1)])
                 ->orderBy($sort, $dir)
                 ->paginate($perPage);
 
-            // Nombre y curso de los hijos (vínculo activo) de la página: la lista de Acudientes
-            // muestra de quién es acudiente cada uno. Una consulta para toda la página.
+            // Nombre y curso de los hijos activos (estudiante y vínculo) de la página: la lista de
+            // Acudientes muestra de quién es acudiente cada uno. Una consulta para toda la página.
             if ($conHijos) {
                 $hijos = EstudiantesPadre::select([
                     'estudiantes_padres.id_acudiente',
@@ -434,7 +433,10 @@ class UsuariosServices
                     ->join('usuarios as hijo', 'hijo.id_user', '=', 'estudiantes_padres.id_estudiante')
                     ->leftJoin('curso as c', 'c.id', '=', 'hijo.id_curso')
                     ->where('estudiantes_padres.activo', 1)
+                    ->where('hijo.estado', 'activo')
                     ->whereIn('estudiantes_padres.id_acudiente', $acudientes->getCollection()->pluck('id_user'))
+                    // Con filtro de curso, primero el hijo de ese curso: la lista muestra 2 y «y N más».
+                    ->when($idCurso, fn ($q, $idCurso) => $q->orderByRaw('hijo.id_curso = ? desc', [$idCurso]))
                     ->orderBy('hijo.nombre')
                     ->get()
                     ->groupBy('id_acudiente');

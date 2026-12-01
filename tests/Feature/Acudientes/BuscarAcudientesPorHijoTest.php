@@ -86,6 +86,12 @@ class BuscarAcudientesPorHijoTest extends TestCase
         EstudiantesPadre::create(['id_estudiante' => $hijo->id_user, 'id_acudiente' => $mama->id_user]);
         EstudiantesPadre::create(['id_estudiante' => $otroHijo->id_user, 'id_acudiente' => $deOtroCurso->id_user]);
         EstudiantesPadre::create(['id_estudiante' => $hijo->id_user, 'id_acudiente' => $exVinculo->id_user, 'activo' => 0]);
+        // Un retirado conserva su curso y su vínculo: ni él ni su acudiente cuentan.
+        $retirado = $crear('9999000315', TipoPerfil::ESTUDIANTE);
+        DB::table('usuarios')->where('id_user', $retirado->id_user)->update(['id_curso' => $curso, 'estado' => 'inactivo']);
+        $deRetirado = $crear('9999000316', TipoPerfil::ACUDIENTE);
+        EstudiantesPadre::create(['id_estudiante' => $retirado->id_user, 'id_acudiente' => $deRetirado->id_user]);
+        EstudiantesPadre::create(['id_estudiante' => $retirado->id_user, 'id_acudiente' => $mama->id_user]);
 
         // Acotado a los acudientes de prueba con la búsqueda por apellido.
         $ids = collect(app(UsuariosServices::class)
@@ -101,6 +107,20 @@ class BuscarAcudientesPorHijoTest extends TestCase
             $filas[$mama->id_user]->hijos->all(),
         );
         $this->assertSame([], $filas[$exVinculo->id_user]->hijos->all());
+        $this->assertSame([], $filas[$deRetirado->id_user]->hijos->all());
+        $this->assertArrayNotHasKey('hijos_count', $filas[$mama->id_user]->toArray());
+
+        // Con filtro de curso, el hijo de ese curso va primero aunque por nombre fuera después.
+        $hermano = Usuario::create([
+            'documento' => '9999000317', 'nombre' => 'Aaa', 'apellido' => 'Zqxprueba', 'correo' => '9999000317@prueba.test',
+            'perfil' => Perfil::idParaCrear(TipoPerfil::ESTUDIANTE), 'estado' => 'activo', 'pass' => 'x',
+        ]);
+        DB::table('usuarios')->where('id_user', $hermano->id_user)->update(['id_curso' => $otroCurso]);
+        EstudiantesPadre::create(['id_estudiante' => $hermano->id_user, 'id_acudiente' => $mama->id_user]);
+        $conCurso = collect(app(UsuariosServices::class)
+            ->mostrarAcudientesPaginados(50, 'Zqxprueba', null, idCurso: (int) $curso, conHijos: true)['data']->items())->keyBy('id_user');
+        $this->assertSame([$hijo->id_user, $hermano->id_user], $conCurso[$mama->id_user]->hijos->pluck('id_user')->all());
+
     }
 
 }
