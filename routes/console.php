@@ -74,6 +74,12 @@ Schedule::command('hikvision:sincronizar-reloj')->hourly()->withoutOverlapping()
 // en Cloudinary no queda para siempre. Solo archivos de esa caché; no frena las peticiones.
 Schedule::command('fotos-curso:limpiar-cache')->dailyAt('03:30')->withoutOverlapping();
 
+// Rota laravel.log (canal single: sin esto crece para siempre) a laravel-AAAA-MM-DD.log y borra los
+// logs rotados más viejos que su retención: LOG_DAILY_DAYS (14) en general, la `days` de su canal
+// para los diarios (cron: 30). A las 23:55, así cada archivo rotado tiene el día de su fecha.
+// Solo storage/logs y solo archivos con fecha en el nombre (ver LogsLaravelLimpiarCommand).
+Schedule::command('logs-laravel:limpiar')->dailyAt('23:55')->withoutOverlapping();
+
 // A las 5 pm envía a cada responsable de una reserva de hoy el PDF consolidado de las
 // encuestas respondidas en ella (ver EncuestasServices::enviarConsolidadosDelDia). Las
 // reservas sin respuestas no reciben correo, y lo respondido después solo aparece en la
