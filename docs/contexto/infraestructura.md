@@ -142,7 +142,10 @@ por Laravel con sesión, sin caché: al cerrar sesión dejan de abrir.
   sesión, aun del mismo usuario, no lo canjea; `JwtFromCookie` usa la cookie del sistema del
   token) y `DocumentoController::privado` vuelve a autorizar con `AutorizacionDocumentos` en cada
   canje: perder el permiso, cerrar sesión o revocarla lo corta. Todo rechazo es 404 (o 401 sin
-  sesión) sin consultar a Cloudinary. También es privado lo `authenticated` fuera de PATRON (la
+  sesión) sin consultar a Cloudinary. El token es largo (~400 caracteres): `logs_dominio` y
+  `logs_actividad` guardan la ruta como `api/privado/{token}/<nombre>` (`App\Support\RutaParaLog`,
+  que además recorta a 255; con la ruta entera el insert fallaba y el error copiaba el token en
+  `laravel.log`). También es privado lo `authenticated` fuera de PATRON (la
   raíz del colegio: cotizaciones, facturas, fotos de perfil que `FileStorageService::url()`
   entrega firmadas). Una foto se firma solo si es de la carpeta del colegio de la sesión. La BD
   guarda la URL sin firma (`ArchivosPrivados::sinFirma` al subir); filas viejas pueden tenerla y
