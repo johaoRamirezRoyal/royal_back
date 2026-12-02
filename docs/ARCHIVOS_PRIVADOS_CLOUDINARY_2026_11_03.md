@@ -395,7 +395,10 @@ Verificaciones después del despliegue (al momento de unir, sin confirmar):
 1. El workflow «Deploy producción» en verde, con «Migrar todas las bases».
 2. `DOCUMENTOS_AUTORIZACION` en el `.env` de producción: sin definir es `bloquear`. Para empezar
    en `registrar`, cambiarlo y regenerar la caché de configuración si se usa.
-3. Cron de cPanel con `php artisan schedule:run` cada minuto (limpieza de la caché).
+3. Que algo llame a `php artisan schedule:run` cada minuto (timer de systemd de
+   `deploy/SCHEDULER.md`, o el cron del hosting) para la limpieza de la caché. Se comprueba
+   en `storage/logs/cron-AAAA-MM-DD.log` (agregado el mismo día): «Empieza/Termina
+   fotos-curso:limpiar-cache» a las 03:30.
 4. `CACHE_STORE`: el mismo de siempre (ya usa `Cache::lock` en el login); si es `database`,
    que existan las tablas `cache` y `cache_locks` (no están en las migraciones del repo).
 5. `max_execution_time` de al menos 45 s (espera del bloqueo + descarga).
