@@ -81,6 +81,11 @@ class HojaDeVidaDocentesTest extends TestCase
         // Sin la 226 la ficha no trae acudientes.
         $sinAcudientes = $controller->estudiante($this->peticion([Permiso::HOJA_DE_VIDA_CONSULTAR]), $estudiante->id_user)->getData(true)['data'];
         $this->assertArrayNotHasKey('acudientes', $sinAcudientes);
+        // Con la 226 sola: la ficha y sus acudientes, sin los docentes; y la lista.
+        $soloAcudientes = $controller->estudiante($this->peticion([Permiso::HOJA_DE_VIDA_ACUDIENTES]), $estudiante->id_user)->getData(true)['data'];
+        $this->assertArrayNotHasKey('docentes', $soloAcudientes);
+        $this->assertSame([$mama->id_user], array_column($soloAcudientes['acudientes'], 'id_user'));
+        $this->assertContains($estudiante->id_user, array_column($controller->estudiantes($this->peticion([Permiso::HOJA_DE_VIDA_ACUDIENTES]))->getData(true)['data'], 'id'));
 
         $this->assertSame('Est Zqxprueba', $datos['estudiante']['nombre']);
         $this->assertSame($curso->nombre, $datos['estudiante']['curso']);
@@ -108,7 +113,7 @@ class HojaDeVidaDocentesTest extends TestCase
             $exportado['acudientes'],
         ));
 
-        // Sin la 225 no entra, aunque tenga otras opciones de Gestión convivencial.
+        // Sin la 225 ni la 226 no entra, aunque tenga otras opciones de Gestión convivencial.
         $this->assertSame(403, $controller->estudiante($this->peticion([Permiso::OBSERVACIONES]), $estudiante->id_user)->getStatusCode());
         // Un id que no es de un estudiante activo: 404.
         $this->assertSame(404, $controller->estudiante($this->peticion([Permiso::HOJA_DE_VIDA_CONSULTAR]), $curso->id_director)->getStatusCode());

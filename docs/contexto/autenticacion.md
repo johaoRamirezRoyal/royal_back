@@ -57,6 +57,10 @@
     el token lleva esa base. Un dominio fuera del mapa → `?error=dominio_invalido`. **Solo entra
     quien ya existe** → si no, `?error=usuario_no_registrado` (desde 2026-11-20; antes se creaba
     solo con perfil Operativo y un estudiante con correo del colegio entraba como personal).
+    Socialite va `stateless()`, así que el `state` anti-CSRF lo pone `redirectToGoogle` en la
+    cookie cifrada `google_oauth_state` (10 min, `SameSite=Lax`) y `callbackGoogle` lo compara
+    con `hash_equals`; si no coincide → `?error=google_auth_failed` (desde 2026-12-02). Prueba:
+    `tests/Feature/Auth/GoogleStateTest.php`. El frontend abre todo esto en una ventana emergente.
   - Crear/editar usuarios (`RegistrarUsuarioRequest`, `ActualizarUsuarioRequest`,
     `AuthController::register`) y recuperar contraseña sin slug: `ends_with` con los dominios del
     colegio de la sesión (`arrobasDeLaSesion`).

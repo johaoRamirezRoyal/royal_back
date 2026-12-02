@@ -17,6 +17,7 @@ use App\Services\JwtService;
 use App\Services\MailService;
 use App\Services\Sami\SamiSsoService;
 use App\Services\Usuarios\UsuariosServices;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -95,21 +96,51 @@ class AuthController extends Controller
     }
 
     // ===== GOOGLE OAUTH CONFIG (BEGIN) =====
+    /**
+     * Socialite va `stateless()` (no hay sesión de Laravel), así que el `state` anti-CSRF lo
+     * guardamos nosotros en una cookie cifrada y corta, y el callback lo compara. Sin esto,
+     * un enlace al callback con el código de otra cuenta dejaba a la víctima dentro de ella.
+     */
+    private const GOOGLE_STATE_COOKIE = 'google_oauth_state';
+
     public function redirectToGoogle()
     {
         /** @var GoogleProvider $provider */
         $provider = Socialite::driver('google');
+        $state = Str::random(40);
 
-        return $provider->stateless()->redirect();
+        return $provider->stateless()->with(['state' => $state])->redirect()->withCookie(cookie(
+            name: self::GOOGLE_STATE_COOKIE,
+            value: $state,
+            minutes: 10,
+            path: '/', // no '/auth/google': falla si la API se sirve bajo una subruta
+            secure: config('session.secure'),
+            httpOnly: true,
+            // Lax: el navegador la manda en la vuelta desde Google (navegación GET de primer nivel).
+            sameSite: 'lax',
+        ));
     }
 
-    public function callbackGoogle()
+    public function callbackGoogle(Request $request)
+    {
+        $frontendUrl = config('app.frontend_url');
+        $sinState = cookie()->forget(self::GOOGLE_STATE_COOKIE);
+
+        $esperado = $request->cookie(self::GOOGLE_STATE_COOKIE);
+        $recibido = $request->query('state');
+        if (! is_string($esperado) || ! is_string($recibido) || ! hash_equals($esperado, $recibido)) {
+            return redirect("{$frontendUrl}/?error=google_auth_failed")->withCookie($sinState);
+        }
+
+        return $this->completarLoginGoogle($frontendUrl)->withCookie($sinState);
+    }
+
+    private function completarLoginGoogle(string $frontendUrl): RedirectResponse
     {
         try {
             /** @var GoogleProvider $provider */
             $provider = Socialite::driver('google');
             $googleUser = $provider->stateless()->user();
-            $frontendUrl = config('app.frontend_url');
 
             // El dominio institucional decide el colegio: su base es donde se busca.
             $connection = BasesDatosService::connectionDeCorreo($googleUser->getEmail());
@@ -136,8 +167,6 @@ class AuthController extends Controller
             return redirect("{$frontendUrl}/home")->withCookie('token', $this->jwt->generateToken($userModel, $connection));
 
         } catch (\Exception $e) {
-            $frontendUrl = config('app.frontend_url');
-
             return redirect("{$frontendUrl}/?error=google_auth_failed");
         }
     }
@@ -148,7 +177,7 @@ class AuthController extends Controller
             'documento' => 'required|numeric|unique:usuarios,documento',
             'nombre' => 'required|string',
             'apellido' => 'nullable|string',
-            'correo' => 'required|email|ends_with:' . BasesDatosService::arrobasDeLaSesion() . '|unique:usuarios,correo',
+            'correo' => 'required|email|ends_with:'.BasesDatosService::arrobasDeLaSesion().'|unique:usuarios,correo',
             'user' => 'required|string|unique:usuarios,user',
             'pass' => 'required|string|min:6',
             'perfil' => 'required|integer',

@@ -18,9 +18,11 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /**
- * Hoja de vida del estudiante con la opción 225 «Hoja de vida — Consultar estudiantes»: solo
- * lectura de cualquier estudiante activo y de sus docentes. Con la 226 también sus acudientes
- * (todos sus datos) y con la 227, la exportación a Excel. Observaciones y actas siguen saliendo
+ * Hoja de vida del estudiante, solo lectura de cualquier estudiante activo: con la opción 225
+ * «Hoja de vida — Consultar estudiantes», sus docentes; con la 226 «Consultar acudientes» (sola o
+ * con la 225), sus acudientes con todos sus datos; con la 225 y la 227, la exportación a Excel.
+ * La lista y la ficha se abren con cualquiera de Permiso::HOJA_DE_VIDA_ENTRADA (también la 228
+ * y la 229, cuyas observaciones y actas salen de sus controllers). Observaciones y actas siguen saliendo
  * de sus propios endpoints, con sus propios permisos.
  */
 class HojaDeVidaController extends Controller
@@ -33,7 +35,7 @@ class HojaDeVidaController extends Controller
     /** GET /api/gestion-convivencial/hoja-de-vida/estudiantes: todos los estudiantes activos. */
     public function estudiantes(Request $request): JsonResponse
     {
-        if ($rechazo = $this->sinAcceso($request, Permiso::HOJA_DE_VIDA_CONSULTAR)) {
+        if ($rechazo = $this->sinAcceso($request, ...Permiso::HOJA_DE_VIDA_ENTRADA)) {
             return $rechazo;
         }
 
@@ -43,13 +45,13 @@ class HojaDeVidaController extends Controller
     }
 
     /**
-     * GET /api/gestion-convivencial/hoja-de-vida/estudiantes/{id}: ficha del estudiante, sus
-     * docentes (director de grupo y carga académica activa de su curso) y, solo con la 226, sus
-     * acudientes (vínculo activo, con todos sus datos; sin la 226 la clave no va).
+     * GET /api/gestion-convivencial/hoja-de-vida/estudiantes/{id}: ficha del estudiante; solo con
+     * la 225, sus docentes (director de grupo y carga académica activa de su curso), y solo con la
+     * 226, sus acudientes (vínculo activo, con todos sus datos). Sin la opción, su clave no va.
      */
     public function estudiante(Request $request, int $idEstudiante): JsonResponse
     {
-        if ($rechazo = $this->sinAcceso($request, Permiso::HOJA_DE_VIDA_CONSULTAR)) {
+        if ($rechazo = $this->sinAcceso($request, ...Permiso::HOJA_DE_VIDA_ENTRADA)) {
             return $rechazo;
         }
 
@@ -60,7 +62,9 @@ class HojaDeVidaController extends Controller
 
         return $this->success('Hoja de vida', [
             'estudiante' => $ficha,
-            'docentes' => $ficha['id_curso'] ? ($this->docentesPorCurso([$ficha['id_curso']])[$ficha['id_curso']] ?? []) : [],
+            ...(PermisosPerfil::tiene($request, Permiso::HOJA_DE_VIDA_CONSULTAR)
+                ? ['docentes' => $ficha['id_curso'] ? ($this->docentesPorCurso([$ficha['id_curso']])[$ficha['id_curso']] ?? []) : []]
+                : []),
             ...(PermisosPerfil::tiene($request, Permiso::HOJA_DE_VIDA_ACUDIENTES)
                 ? ['acudientes' => $this->acudientesPorEstudiante([$idEstudiante])[$idEstudiante] ?? []]
                 : []),
