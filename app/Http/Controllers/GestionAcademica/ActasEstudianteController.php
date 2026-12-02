@@ -18,7 +18,8 @@ use App\Services\Usuarios\PermisosPerfil;
 /**
  * Registro de actas de estudiantes. Lectura (listado, conteo, gráficas): opción 136 o 137
  * (todas); un docente (perfil 3/14) sin ellas, solo las que él solicitó; u opción 138 (las de
- * los estudiantes de los cursos del docente).
+ * los estudiantes de los cursos del docente); o la 229, todas las de un estudiante (`id_estudiante`)
+ * y los filtros, para la pestaña de la hoja de vida.
  * Escritura (crear/editar/eliminar): opción 137. Ver ActasEstudianteService.
  */
 class ActasEstudianteController extends Controller
@@ -44,7 +45,12 @@ class ActasEstudianteController extends Controller
      */
     private function sinLectura(Request $request): ?JsonResponse
     {
-        if (PermisosPerfil::tiene($request, self::OPCION_VER) || PermisosPerfil::tiene($request, self::OPCION_GESTIONAR)) {
+        // La 229 «Hoja de vida — Consultar actas» ve todas, pero solo las de un estudiante y el
+        // catálogo de filtros (pestaña de la hoja de vida); no abre el registro de actas.
+        $hojaDeVida = PermisosPerfil::tiene($request, Permiso::HOJA_DE_VIDA_ACTAS) && $request->isMethod('GET')
+            && ($request->filled('id_estudiante') || $request->route()?->getActionMethod() === 'filtros');
+
+        if ($hojaDeVida || PermisosPerfil::tiene($request, self::OPCION_VER) || PermisosPerfil::tiene($request, self::OPCION_GESTIONAR)) {
             $this->service->limitarACursos(null);
 
             return null;

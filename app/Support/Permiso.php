@@ -121,8 +121,13 @@ final class Permiso
     public const ACUDIENTES = 175;                      // "Acudientes — Crear y gestionar" (crear, editar, vincular hijos, acceso al portal; reemplaza la 112 y la 131)
     public const CATALOGOS_USUARIOS = 224;               // "Catálogos de usuarios — Perfiles y Niveles" (CRUD de perfiles y nivel; otorgada manualmente, sin grants automáticos)
     public const HOJA_DE_VIDA_CONSULTAR = 225;          // "Hoja de vida — Consultar estudiantes" (ver la hoja de vida de cualquier estudiante y sus docentes; solo lectura)
-    public const HOJA_DE_VIDA_ACUDIENTES = 226;         // "Hoja de vida — Consultar acudientes" (con la 225: los acudientes del estudiante con todos sus datos)
+    public const HOJA_DE_VIDA_ACUDIENTES = 226;         // "Hoja de vida — Consultar acudientes" (sola o con la 225: lista de estudiantes y sus acudientes con todos sus datos; los docentes, solo con la 225)
     public const HOJA_DE_VIDA_EXPORTAR = 227;           // "Hoja de vida — Exportar a Excel" (con la 225; la hoja de acudientes pide también la 226)
+    public const HOJA_DE_VIDA_OBSERVACIONES = 228;      // "Hoja de vida — Consultar observaciones" (lista de estudiantes y todas las observaciones de uno, solo lectura; no abre Observaciones)
+    public const HOJA_DE_VIDA_ACTAS = 229;              // "Hoja de vida — Consultar actas" (lista de estudiantes y todas las actas de uno, solo lectura; no abre Registro de actas)
+
+    /** Cualquiera de estas abre la lista de estudiantes de la hoja de vida y su ficha. */
+    public const HOJA_DE_VIDA_ENTRADA = [self::HOJA_DE_VIDA_CONSULTAR, self::HOJA_DE_VIDA_ACUDIENTES, self::HOJA_DE_VIDA_OBSERVACIONES, self::HOJA_DE_VIDA_ACTAS];
 
     /**
      * Opciones que QUITAN capacidades en vez de darlas. Super Admin tiene todas las demás

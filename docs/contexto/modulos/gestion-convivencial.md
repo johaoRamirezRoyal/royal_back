@@ -125,7 +125,18 @@ Observaciones ni Actas.
   `correo`, `telefono`, `celular`, `direccion`, `ciudad`, `responsable` y `activo`. 404 si no es
   un estudiante activo.
 - **226 «Hoja de vida — Consultar acudientes»** (`HOJA_DE_VIDA_ACUDIENTES`): sin ella, la ficha no
-  trae `acudientes`. **227 «Hoja de vida — Exportar a Excel»** (`HOJA_DE_VIDA_EXPORTAR`): exigida
+  trae `acudientes`. Sola también entra al grupo (`GET /estudiantes` y `/estudiantes/{id}`), pero
+  sin la 225 la ficha no trae `docentes` (desde 2026-12-02; antes pedía la 225).
+- **228 «Hoja de vida — Consultar observaciones»** (`HOJA_DE_VIDA_OBSERVACIONES`) y **229 «Hoja de
+  vida — Consultar actas»** (`HOJA_DE_VIDA_ACTAS`), 2026-12-02, migración
+  `2026_12_02_100000_seed_opciones_hoja_de_vida_observaciones_actas`, sin grants. Las cuatro
+  (`Permiso::HOJA_DE_VIDA_ENTRADA` = 225, 226, 228, 229) abren `/estudiantes` y `/estudiantes/{id}`.
+  La 228 entra a `/observaciones` y da `verTodas` solo en `GET` de un estudiante (`{idEstudiante}`
+  o `?id_estudiante=`); no da registrar (`ObservacionEstudianteController::acceso`). La 229 da
+  lectura de todas en `GET /gestion-academica/actas?id_estudiante=` (y `conteo`) y en `/actas/filtros`;
+  sin `id_estudiante`, rechaza (`ActasEstudianteController::sinLectura`). Ojo: a un docente con la
+  228/229 también le muestra todas las del estudiante si filtra por él en esas páginas.
+  Prueba: `HojaDeVidaObservacionesActasTest`. **227 «Hoja de vida — Exportar a Excel»** (`HOJA_DE_VIDA_EXPORTAR`): exigida
   por `/exportar` (junto con la 225; la hoja de acudientes pide también la 226). Migración
   `2026_12_01_110000_seed_opciones_hoja_de_vida_acudientes_exportar`, sin grants.
 - `POST /exportar { ids, incluir: ["estudiantes"|"docentes"|"acudientes"] }` (máximo 5000 ids):

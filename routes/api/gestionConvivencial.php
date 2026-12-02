@@ -17,8 +17,8 @@ use App\Support\Permiso;
  *             "motivo": "texto", "id_asignatura": 3 | null }
  * Periodo cerrado (fecha_fin pasada) = solo lectura; solo el autor edita/elimina.
  */
-// Entra quien tenga 133/134/135/99 o sea docente (3/14); qué puede hacer adentro lo decide el controller.
-Route::prefix('/observaciones')->middleware(Permiso::ruta([Permiso::OBSERVACIONES, Permiso::OBSERVACIONES_VER_TODAS, Permiso::OBSERVACIONES_SOLO_CONSULTA, Permiso::GESTION_ACADEMICA], [TipoPerfil::DOCENTE]))->group(function () {
+// Entra quien tenga 133/134/135/99 o sea docente (3/14), o la 228 (solo para consultar un estudiante); qué puede hacer adentro lo decide el controller.
+Route::prefix('/observaciones')->middleware(Permiso::ruta([Permiso::OBSERVACIONES, Permiso::OBSERVACIONES_VER_TODAS, Permiso::OBSERVACIONES_SOLO_CONSULTA, Permiso::GESTION_ACADEMICA, Permiso::HOJA_DE_VIDA_OBSERVACIONES], [TipoPerfil::DOCENTE]))->group(function () {
     Route::get('/catalogos', [ObservacionEstudianteController::class, 'catalogos']);
     Route::get('/estudiantes', [ObservacionEstudianteController::class, 'estudiantes']);
     Route::get('/estudiantes/{idEstudiante}/acta', [ObservacionEstudianteController::class, 'acta'])->whereNumber('idEstudiante');
@@ -29,8 +29,10 @@ Route::prefix('/observaciones')->middleware(Permiso::ruta([Permiso::OBSERVACIONE
     Route::delete('/{id}', [ObservacionEstudianteController::class, 'destroy'])->whereNumber('id');
 });
 
-// Hoja de vida con la opción 225: todos los estudiantes activos, su ficha y sus docentes (solo lectura).
-Route::prefix('/hoja-de-vida')->middleware(Permiso::ruta([Permiso::HOJA_DE_VIDA_CONSULTAR]))->group(function () {
+// Hoja de vida con la opción 225, 226, 228 o 229: todos los estudiantes activos y su ficha; los
+// docentes solo con la 225 y los acudientes solo con la 226 (solo lectura). Las observaciones (228)
+// y las actas (229) salen de sus propios endpoints.
+Route::prefix('/hoja-de-vida')->middleware(Permiso::ruta(Permiso::HOJA_DE_VIDA_ENTRADA))->group(function () {
     Route::get('/estudiantes', [HojaDeVidaController::class, 'estudiantes']);
     Route::get('/estudiantes/{idEstudiante}', [HojaDeVidaController::class, 'estudiante'])->whereNumber('idEstudiante');
     // Exportar pide además la 227 (el controller exige 225 y 227; la hoja de acudientes, también la 226).

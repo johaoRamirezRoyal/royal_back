@@ -36,7 +36,7 @@ class ObservacionEstudianteController extends Controller implements HasMiddlewar
     /** Entra quien registra o consulta; qué puede hacer adentro lo decide acceso(). Mismo permiso que su ruta: el controller no depende de que la ruta lo tenga. */
     public static function middleware(): array
     {
-        return [new Middleware(Permiso::ruta([self::OPCION_OBSERVACIONES, self::OPCION_VER_TODAS, self::OPCION_SOLO_CONSULTA, self::OPCION_GESTION_ACADEMICA], self::TIPOS_DOCENTE))];
+        return [new Middleware(Permiso::ruta([self::OPCION_OBSERVACIONES, self::OPCION_VER_TODAS, self::OPCION_SOLO_CONSULTA, self::OPCION_GESTION_ACADEMICA, self::OPCION_HOJA_DE_VIDA], self::TIPOS_DOCENTE))];
     }
 
     private const OPCION_OBSERVACIONES = Permiso::OBSERVACIONES;
@@ -50,6 +50,9 @@ class ObservacionEstudianteController extends Controller implements HasMiddlewar
     // "Elegir docente": al registrar, elige a qué docente corresponde la observación. Sin
     // ella queda a nombre de quien la registra, aunque tenga la 133/99.
     private const OPCION_ELEGIR_DOCENTE = Permiso::OBSERVACIONES_ELEGIR_DOCENTE;
+
+    // 228 "Hoja de vida — Consultar observaciones": todas las de un estudiante, solo lectura.
+    private const OPCION_HOJA_DE_VIDA = Permiso::HOJA_DE_VIDA_OBSERVACIONES;
 
     private const TIPOS_DOCENTE = [TipoPerfil::DOCENTE];
 
@@ -79,10 +82,14 @@ class ObservacionEstudianteController extends Controller implements HasMiddlewar
         $soloConsulta = $tiene(self::OPCION_SOLO_CONSULTA);
         $registraTodos = ! $soloConsulta && ($tiene(self::OPCION_OBSERVACIONES) || $tiene(self::OPCION_GESTION_ACADEMICA));
         $esDocente = ! $soloConsulta && $usuario->esTipo(TipoPerfil::DOCENTE);
+        // Con la 228 ve todas, pero solo al consultar un estudiante (pestaña de la hoja de vida):
+        // el listado general y el registro siguen con el alcance de las demás opciones.
+        $hojaDeVida = $tiene(self::OPCION_HOJA_DE_VIDA) && $request->isMethod('GET')
+            && ($request->route('idEstudiante') !== null || $request->filled('id_estudiante'));
 
         return $this->acceso = new AccesoObservaciones(
             idUsuario: $usuario->id_user,
-            verTodas: $soloConsulta || $tiene(self::OPCION_VER_TODAS),
+            verTodas: $soloConsulta || $hojaDeVida || $tiene(self::OPCION_VER_TODAS),
             puedeRegistrar: $registraTodos || $esDocente,
             idsCursosRegistro: $registraTodos
                 ? null
