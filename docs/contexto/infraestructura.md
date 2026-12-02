@@ -377,6 +377,13 @@ Qué se cambió, el deploy y los pendientes:
   es que el cron de cPanel no está llamando a `php artisan schedule:run`. Las tareas con
   `withoutOverlapping()` que siguen corriendo de antes no se registran en ese minuto (Laravel
   no las dispara). No toca `routes/console.php`: una tarea nueva queda registrada sola.
+- **Limpieza de logs** (`logs-laravel:limpiar`, diario a las 23:55): con `LOG_STACK=single`,
+  `laravel.log` es un único archivo que crece para siempre. El comando lo **rota** (lo renombra a
+  `laravel-AAAA-MM-DD.log`; Laravel crea otro al escribir; uno vacío no se rota) y **borra** los
+  `<nombre>-AAAA-MM-DD.log` de `storage/logs` más viejos que su retención: la `days` de su canal
+  `daily` (cron: 30 con `LOG_CRON_DAYS`, mail: 14) o, sin canal, `LOG_DAILY_DAYS` (14). Qué rotar
+  y cuánto guardar sale de `config/logging.php`. Nunca toca un log en uso (sin fecha en el nombre),
+  otro archivo ni nada fuera de `storage/logs`. El log de hoy sigue siendo `laravel.log`.
 
 ## Laravel Boost (solo desarrollo)
 
