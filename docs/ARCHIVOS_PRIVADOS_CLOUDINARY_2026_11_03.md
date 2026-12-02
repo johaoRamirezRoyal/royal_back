@@ -140,7 +140,12 @@ frontend pide ahí los privados del disco en vez de armar la URL de Cloudinary.
   psicóloga cambia su firma, esas historias muestran la nueva.
 - Las firmas de historia clínica anteriores siguen en `historia-clinica/firmas`, sin separar por
   colegio.
-- No se probó contra el Cloudinary real (solo tests con el SDK y `Http::fake`).
+- Contra el Cloudinary real: `tests/Feature/Documentos/CloudinaryRealTest.php`, que solo corre con
+  `CLOUDINARY_PRUEBAS_REALES=1` (2026-12-02: pasa). Sube una imagen y dos PDF generados a
+  `omnia-pruebas-claude/<fecha>-<azar>` y los borra al final (lo confirma con la Admin API). Comprueba
+  que sin firma Cloudinary no los entrega, que la foto del curso sale por Laravel en 256/512/1600
+  con sus cabeceras, que los documentos salen por `/api/public` y `/api/privado`, y que un rechazo
+  no consulta Cloudinary.
 - Ya estaba mal antes de este cambio: `composer.lock` no tiene `laravel/boost`, que sí está en
   `require-dev` (`composer validate` lo avisa). Se arregla con `composer update laravel/boost`.
 

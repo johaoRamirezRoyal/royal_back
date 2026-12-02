@@ -89,10 +89,46 @@ El portal (PortalPadresController, después de validar el vínculo) **nunca pide
   Cada foto visible es una petición a PHP (la primera vez; después, 5 minutos de caché del
   navegador). La autorización busca la foto por `ruta`, con índice
   (`2026_12_01_130000_add_indice_ruta_fotos_curso_fotos`).
-  shortcut: no se guardan las miniaturas en el servidor; si el portal se pone lento, guardarlas en
-  `storage/app` y repetir la prueba de carga.
+- **Caché del servidor (256 y 512) y ETag** (2026-12-02, `App\Services\FotosCurso\CacheFotosCurso`):
+  - Después de autorizar, las miniaturas de 256 y 512 salen de `storage/app/cache-fotos-curso`
+    (no se sirve por la web) y solo la primera vez se bajan de Cloudinary. La de 1600 va siempre
+    a Cloudinary. Estructura: `<sha1(colegio)>/<sha256(versión|public_id)>/<ancho>-<sha1(Accept)>.<formato real>`;
+    todo es hash. Lo bajado se valida (200, formato esperado, bytes que coinciden con el
+    Content-Type, hasta 5 MB); si no, 404/502 y no se guarda. Escritura a un temporal y renombrado.
+  - Bloqueo por variante (`Cache::lock`, 30 s, espera `cloudinary.cache_fotos_curso.espera`):
+    peticiones simultáneas de la misma miniatura la bajan una vez. Si el store no tiene bloqueos o
+    la espera se agota, se baja igual (a lo sumo una descarga de más).
+  - `ETag` **débil** (`W/"fc-<hash>"`, por colegio + public_id + ancho + **formato real** +
+    versión) en los tres tamaños. Débil porque dos descargas de la misma foto, ancho y formato son
+    la misma imagen pero Cloudinary no garantiza bytes idénticos. Con `If-None-Match` igual
+    (comparación débil: con o sin `W/`, en lista, o `*`) responde 304, **siempre después de
+    autorizar** (sin permiso, 404, nunca 304). 256/512: el formato es el del archivo guardado, así
+    que el 304 no consulta Cloudinary ni lee el archivo. 1600: el formato es el que devuelve
+    Cloudinary, así que el 304 le pregunta (sin mandar el cuerpo al navegador); si Cloudinary
+    cambia de formato, el ETag cambia.
+  - Invalidación: `FotosCursoService::borrarArchivos` borra las variantes de esa foto;
+    `fotos-curso:limpiar-cache` (diario 03:30, `CACHE_FOTOS_CURSO_DIAS`, 30) borra lo guardado
+    hace más días y los temporales de más de una hora; cambiar `VERSION` invalida todo.
+  - Medido contra Cloudinary real: 256 de ~280 ms a ~4 ms, 512 de ~290 ms a ~13 ms desde la
+    caché; 14 pedidos de la misma miniatura = 1 descarga; 304 en ~3 ms. Unos 55 KB por foto en
+    disco (256 + 512, por cada formato negociado).
 - Por mes y con caché en el frontend (`useFotosHijo`), resumen liviano para el calendario,
   búsqueda en el servidor y paginación en la vista del docente.
+
+Medido contra Cloudinary real desde un equipo de desarrollo (`CloudinaryRealTest`, 2026-12-02):
+la primera vez que se pide un tamaño, ~1,2 s (Cloudinary genera la miniatura); después, ~280–300 ms
+por foto (autorizar + traerla de Cloudinary + transmitirla). Desde el servidor de producción puede
+variar.
+
+**Formato (2026-12-02):** `DocumentoController::acceptImagen` arma el `Accept` que va a Cloudinary
+(solo `image/avif` e `image/webp` con q > 0 y el respaldo `image/*`; nunca el del cliente tal cual) y
+la respuesta lleva `Vary: Cookie, Accept`. Forma canónica, que también es la clave de la caché: por
+q descendente y, a igual q, AVIF antes que WebP; el q se conserva (se escribe si no es 1). Chrome,
+Firefox y Safari (mismos formatos, otro orden) dan la misma variante; otras preferencias, otra. Los PDF no lo usan. Medido contra Cloudinary real con una
+imagen con textura: en 256 y 512 `f_auto` entrega **JPEG** aunque se acepte WebP (decisión de
+Cloudinary en tamaños chicos, no de la caché ni del User-Agent: se probó con el de Chrome); en 1600
+entrega **WebP** (~104–109 KB frente a ~130 KB en JPEG, ~16–20 % menos). **AVIF no lo entrega** con
+esta cuenta: depende de la configuración de la cuenta de Cloudinary, que no se cambió.
 
 ## Pruebas de carga
 

@@ -70,4 +70,16 @@ return [
      * (para el primer despliegue).
      */
     'autorizacion_documentos' => env('DOCUMENTOS_AUTORIZACION', 'bloquear'),
+
+    /**
+     * Caché en el servidor de las miniaturas (256/512) de las fotos del curso (CacheFotosCurso).
+     * `ruta` fuera de storage/app/public (no se sirve por la web); `dias`: el comando
+     * fotos-curso:limpiar-cache borra lo más viejo; `espera`: segundos que una petición espera a
+     * otra que está bajando la misma miniatura antes de bajarla ella.
+     */
+    'cache_fotos_curso' => [
+        'ruta' => storage_path('app/cache-fotos-curso'),
+        'dias' => (int) env('CACHE_FOTOS_CURSO_DIAS', 30),
+        'espera' => 10,
+    ],
 ];

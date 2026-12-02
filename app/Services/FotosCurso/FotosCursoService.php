@@ -5,6 +5,7 @@ namespace App\Services\FotosCurso;
 use App\Models\FotosCurso\FotoCurso;
 use App\Models\FotosCurso\PublicacionFotosCurso;
 use App\Services\AnioEscolar\AnioEscolarServices;
+use App\Services\Cloudinary\CloudinaryUploadsAdapter;
 use App\Services\FileStorageService;
 use App\Services\GestionAcademica\CargaAcademicaService;
 use App\Services\Service;
@@ -15,6 +16,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Fotos del curso (portal para padres). Publica un docente del curso (carga académica activa o
@@ -473,10 +475,20 @@ class FotosCursoService extends Service
         ];
     }
 
-    /** Fuera de la transacción: si el disco falla, solo se registra (la BD ya quedó bien). */
+    /**
+     * Fuera de la transacción: si el disco falla, solo se registra (la BD ya quedó bien). También
+     * borra sus miniaturas de la caché del servidor (CacheFotosCurso), con la misma clave con que
+     * se guardaron; sin la fila la autorización ya las negaba, esto libera el disco.
+     */
     private function borrarArchivos(array $rutas): void
     {
+        $adapter = Storage::disk(config('filesystems.uploads_disk', 'public'))->getAdapter();
+
         foreach ($rutas as $ruta) {
+            if ($adapter instanceof CloudinaryUploadsAdapter) {
+                CacheFotosCurso::olvidar($adapter->recurso($ruta)[0]);
+            }
+
             try {
                 $this->archivos->eliminar($ruta);
             } catch (Exception $e) {

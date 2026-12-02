@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Cloudinary\ArchivosPrivados;
 use App\Services\Cloudinary\CloudinaryUploadsAdapter;
 use App\Services\Documentos\AutorizacionDocumentos;
+use App\Services\FotosCurso\CacheFotosCurso;
 use Illuminate\Http\Request;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Http;
@@ -27,9 +28,10 @@ class DocumentoController extends Controller
 
     /**
      * Foto del curso: el navegador la guarda 5 minutos (la grilla y el visor la piden varias
-     * veces); si se pierde el permiso, deja de verse a lo sumo en ese tiempo.
+     * veces); si se pierde el permiso, deja de verse a lo sumo en ese tiempo. Varía con `Accept`:
+     * el formato (AVIF, WebP, JPEG) depende de lo que acepte el navegador (acceptImagen).
      */
-    private const CACHE_FOTO_CURSO = ['Cache-Control' => 'private, max-age=300', 'Vary' => 'Cookie'];
+    private const CACHE_FOTO_CURSO = ['Cache-Control' => 'private, max-age=300', 'Vary' => 'Cookie, Accept'];
 
     private const EXTENSIONES_IMAGEN = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
 
@@ -89,12 +91,50 @@ class DocumentoController extends Controller
     }
 
     /**
+     * `Accept` para que `f_auto` de Cloudinary elija AVIF o WebP si el navegador los acepta: sin él,
+     * Cloudinary respondía JPEG/PNG. No se reenvía el del cliente tal cual: solo image/avif e
+     * image/webp que tengan q > 0, con su q, y `image/*` como respaldo (JPEG/PNG para los
+     * navegadores que no aceptan ninguno de los dos). Forma canónica (también es la clave de la
+     * caché del servidor): por q descendente y, a igual q, AVIF antes que WebP; el q se escribe solo
+     * si no es 1. Así Chrome y Safari (mismos formatos, otro orden) dan la misma variante, y
+     * preferencias distintas dan variantes distintas.
+     */
+    public static function acceptImagen(string $accept): string
+    {
+        $formatos = [];
+        foreach (explode(',', $accept) as $parte) {
+            $partes = explode(';', $parte);
+            $tipo = strtolower(trim($partes[0]));
+            $q = 1.0;
+            foreach (array_slice($partes, 1) as $parametro) {
+                if (preg_match('/^\s*q\s*=\s*([0-9.]+)\s*$/i', $parametro, $m)) {
+                    $q = min(1.0, round((float) $m[1], 3)); // q tiene a lo sumo 3 decimales (RFC 9110)
+                }
+            }
+            if (in_array($tipo, ['image/avif', 'image/webp'], true) && $q > 0 && $q > ($formatos[$tipo] ?? -1)) {
+                $formatos[$tipo] = $q;
+            }
+        }
+
+        $orden = ['image/avif' => 0, 'image/webp' => 1];
+        uksort($formatos, fn ($a, $b) => [$formatos[$b], $orden[$a]] <=> [$formatos[$a], $orden[$b]]);
+        $valores = array_map(
+            fn ($tipo) => $formatos[$tipo] < 1 ? $tipo . ';q=' . rtrim(rtrim(number_format($formatos[$tipo], 3, '.', ''), '0'), '.') : $tipo,
+            array_keys($formatos),
+        );
+
+        return implode(',', [...$valores, 'image/*;q=0.8']);
+    }
+
+    /**
      * Pasa por Laravel un archivo privado de Cloudinary (su URL firmada nunca llega al
      * navegador). Por defecto sin caché: al cerrar sesión o perder el permiso deja de abrir.
      */
-    private function transmitir(string $url, string $nombre, bool $descargar, array $cache = self::SIN_CACHE)
+    private function transmitir(string $url, string $nombre, bool $descargar, array $cache = self::SIN_CACHE, ?string $accept = null, ?\Closure $segunTipo = null)
     {
-        $origen = Http::withOptions(['stream' => true])->timeout(30)->get($url);
+        $origen = Http::withOptions(['stream' => true])->timeout(30)
+            ->when($accept !== null, fn ($http) => $http->withHeaders(['Accept' => $accept]))
+            ->get($url);
         if (!$origen->successful()) {
             abort($origen->status() === 404 ? 404 : 502);
         }
@@ -103,6 +143,18 @@ class DocumentoController extends Controller
         if ($tipo === '' || str_starts_with($tipo, 'application/octet-stream')) {
             // Los `raw` (Word, Excel…) llegan como octet-stream: el tipo sale de la extensión.
             $tipo = (new ExtensionMimeTypeDetector)->detectMimeTypeFromPath($nombre) ?? 'application/octet-stream';
+        }
+
+        // Foto del curso en 1600: el ETag depende del formato que devolvió Cloudinary; con
+        // If-None-Match igual, 304 sin enviar el cuerpo (la conexión se cierra sin leerlo).
+        if ($segunTipo) {
+            $extra = $segunTipo($tipo);
+            if ($extra instanceof \Symfony\Component\HttpFoundation\Response) {
+                $origen->toPsrResponse()->getBody()->close();
+
+                return $extra;
+            }
+            $cache = $extra + $cache;
         }
         $cuerpo = $origen->toPsrResponse()->getBody();
 
@@ -115,6 +167,68 @@ class DocumentoController extends Controller
             'Content-Disposition' => HeaderUtils::makeDisposition($descargar ? 'attachment' : 'inline', $nombre, str_replace('%', '', Str::ascii($nombre))),
             'X-Content-Type-Options' => 'nosniff',
         ] + $cache);
+    }
+
+    /**
+     * Foto del curso, ya autorizada (verPublico: sin permiso nunca llega aquí, así que ni la caché
+     * ni un 304 se saltan la autorización). Formato negociado por Accept (acceptImagen). El ETag
+     * (CacheFotosCurso::etag) lleva el formato REAL de lo que se entrega:
+     * - 256/512: el del archivo guardado; si está y coincide con If-None-Match, 304 sin consultar
+     *   Cloudinary ni leer el archivo. Si no está, se baja, se guarda y se compara con el que llegó.
+     * - 1600: el que devolvió Cloudinary (sin caché del servidor): se le pide, y si coincide se
+     *   responde 304 sin mandar el cuerpo al navegador.
+     */
+    private function fotoCurso(Request $request, CloudinaryUploadsAdapter $adapter, string $ruta, int $ancho, ?string $miniatura, string $publicId)
+    {
+        $accept = self::acceptImagen((string) $request->header('Accept'));
+        $siNoCoincide = (string) $request->header('If-None-Match');
+        $conEtag = fn (string $tipo) => ['ETag' => CacheFotosCurso::etag($publicId, $ancho, $tipo)] + self::CACHE_FOTO_CURSO;
+        $noModificada = fn (string $tipo) => $siNoCoincide !== '' && CacheFotosCurso::coincide($siNoCoincide, CacheFotosCurso::etag($publicId, $ancho, $tipo))
+            ? response('', 304, $conEtag($tipo))
+            : null;
+
+        $url = $adapter->recurso($ruta, $miniatura)[2];
+        $nombre = basename($ruta);
+        if (!in_array($ancho, CacheFotosCurso::ANCHOS, true)) {
+            return $this->transmitir($url, $nombre, $request->boolean('descargar'), self::CACHE_FOTO_CURSO, $accept,
+                fn (string $tipo) => $noModificada(strtolower(trim(explode(';', $tipo)[0]))) ?? $conEtag(strtolower(trim(explode(';', $tipo)[0]))));
+        }
+
+        if (($guardado = CacheFotosCurso::formatoGuardado($publicId, $ancho, $accept)) && ($respuesta = $noModificada($guardado))) {
+            return $respuesta;
+        }
+
+        [$bytes, $tipo] = app(CacheFotosCurso::class)->obtener($publicId, $ancho, $accept, fn () => $this->bajarImagen($url, $accept));
+
+        return $noModificada($tipo) ?? response($bytes, 200, [
+            'Content-Type' => $tipo,
+            'Content-Disposition' => HeaderUtils::makeDisposition($request->boolean('descargar') ? 'attachment' : 'inline', $nombre, str_replace('%', '', Str::ascii($nombre))),
+            'X-Content-Type-Options' => 'nosniff',
+        ] + $conEtag($tipo));
+    }
+
+    /**
+     * La miniatura entera desde Cloudinary, validada antes de guardarla: 200, una imagen de un
+     * formato esperado cuyos bytes coinciden con su Content-Type, y de tamaño razonable. Si no,
+     * 404 (no existe) o 502, y no se guarda nada.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function bajarImagen(string $url, string $accept): array
+    {
+        $origen = Http::timeout(30)->withHeaders(['Accept' => $accept])->get($url);
+        if (!$origen->successful()) {
+            abort($origen->status() === 404 ? 404 : 502);
+        }
+
+        $bytes = $origen->body();
+        $tipo = strtolower(trim(explode(';', (string) $origen->header('Content-Type'))[0]));
+        if ($bytes === '' || strlen($bytes) > CacheFotosCurso::MAX_BYTES || CacheFotosCurso::formatoDe($bytes) !== $tipo) {
+            \Illuminate\Support\Facades\Log::warning('Foto del curso: Cloudinary devolvió algo que no es la imagen esperada', ['tipo' => $tipo, 'bytes' => strlen($bytes)]);
+            abort(502);
+        }
+
+        return [$bytes, $tipo];
     }
 
     /**
@@ -164,11 +278,11 @@ class DocumentoController extends Controller
             [$id, , , $entrega] = $adapter->recurso($limpia);
 
             // Documento privado y foto del curso: pasan por Laravel, así solo los abre quien tiene
-            // sesión y permiso en ese momento (una URL firmada no vence). La foto del curso, con la
-            // miniatura que hace Cloudinary y 5 minutos de caché del navegador. Las fotos de carnet
-            // y las imágenes de la raíz (perfil, carnets de SAMI) van firmadas al CDN.
-            // shortcut: la foto del curso se baja de Cloudinary en cada petición sin caché del
-            // navegador; si el portal se pone lento, guardar las miniaturas en storage/app.
+            // sesión y permiso en ese momento (una URL firmada no vence). Las fotos de carnet y las
+            // imágenes de la raíz (perfil, carnets de SAMI) van firmadas al CDN.
+            if ($entrega === 'authenticated' && ArchivosPrivados::esFotoCurso($limpia)) {
+                return $this->fotoCurso($request, $adapter, $limpia, $ancho, $miniatura, $id);
+            }
             if ($entrega === 'authenticated' && !ArchivosPrivados::esFoto($id) && !($esImagen && !str_contains($limpia, '/'))) {
                 return $this->transmitir($adapter->recurso($limpia, $miniatura)[2], basename($limpia), $request->boolean('descargar'), $cache);
             }
