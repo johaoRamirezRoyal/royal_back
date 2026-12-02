@@ -5,6 +5,16 @@ Cambio en `royal_back` y en el frontend (`S.A.M.I_frontend`). Las reglas vigente
 Cloudinary») y, del lado del frontend, en `docs/contexto/componentes.md` (`fileUrl.ts`). Este
 documento explica qué se cambió, por qué y qué falta hacer en el deploy.
 
+Rondas (cada una tiene su sección, en orden):
+
+| Fecha | Qué | Sección |
+|---|---|---|
+| 2026-11-03 | Carpetas privadas en Cloudinary (`authenticated`), firma solo en el backend | desde «Por qué» |
+| 2026-11-12 | Cartas de recomendación privadas | «Cartas de recomendación privadas» |
+| 2026-12-01 | Auditoría: rutas adivinables, URLs firmadas en la BD y el log, token de `/api/privado` | «Auditoría de acceso» |
+| 2026-12-01 | Autorización por registro (`AutorizacionDocumentos`), enlaces atados a la sesión, historia clínica, documentos varios | «Autorización por registro» |
+| 2026-12-02 | Fotos del curso por Laravel, formato WebP/AVIF, caché del servidor, ETag; despliegue | «Fotos del curso por Laravel, caché y ETag» |
+
 ## Por qué
 
 Todo se subía a Cloudinary como `type: upload`, es decir, público. Las URLs se podían armar
@@ -292,7 +302,8 @@ para migrarlas (decidir antes de hacerlo):
 
 ### Despliegue
 
-1. Backend y frontend sin cambios de contrato (el frontend no cambia).
+1. Backend y frontend sin cambios de contrato (el frontend no cambia en esta ronda; en la
+   tercera sí, por las fotos del curso: ver esa sección).
 2. Primer despliegue con `DOCUMENTOS_AUTORIZACION=registrar` unos días: revisar en el log
    «Documento privado denegado» qué pantalla real choca con una regla; ajustar; pasar a
    `bloquear` (el valor por defecto).
@@ -311,3 +322,107 @@ para migrarlas (decidir antes de hacerlo):
 - Los tests con base de datos del repo corren contra el MySQL y la caché de archivos locales
   (`.env` gana a `phpunit.xml`); `tests/Feature/Documentos` fuerza SQLite en memoria y caché
   `array`. Arreglarlo para toda la suite es aparte.
+
+## Fotos del curso por Laravel, caché y ETag (2026-12-02, tercera ronda)
+
+Las fotos del curso son de menores y llegaban al navegador como URLs firmadas del CDN, que no
+vencen. Desde esta ronda pasan siempre por Laravel, con la regla de `AutorizacionDocumentos` en
+cada petición. El detalle de funcionamiento está en `docs/contexto/modulos/fotos-curso.md`
+(«Rendimiento»); aquí, qué se cambió y cómo quedó el despliegue.
+
+### Qué cambió
+
+| Tema | Antes | Ahora |
+|---|---|---|
+| Entrega | `FotosCursoService::urls()` mandaba en el JSON URLs firmadas por tamaño | El JSON trae solo la `ruta`; el frontend (`urlFoto`) pide `/api/public/{ruta}?w=`, que autoriza y entrega por Laravel |
+| Tamaños | Sin `w` (o con otro) salía el original por PHP | `w` exactamente `256`, `512` o `1600`; si no, 404 antes de consultar la BD o Cloudinary |
+| Caché del navegador | — | `private, max-age=300` y `Vary: Cookie, Accept` (sin `Vary: Cookie`, otro usuario del mismo navegador recibía las fotos del anterior) |
+| Formato | Cloudinary respondía JPEG/PNG (Laravel no le pasaba el `Accept`) | `acceptImagen` arma el `Accept` (AVIF y WebP con su q, respaldo `image/*`; forma canónica: Chrome, Firefox y Safari comparten variante). Los PDF no cambian |
+| Caché del servidor | Cada miniatura, de Cloudinary en cada petición de cada usuario | 256 y 512 en `storage/app/cache-fotos-curso` (`CacheFotosCurso`), siempre después de autorizar; 1600 siempre de Cloudinary |
+| Revalidación | Descarga completa cada 5 minutos | `ETag` débil (colegio, recurso, ancho, formato real, versión) y 304 después de autorizar |
+| Búsqueda por ruta | Sin índice: cada miniatura recorría `fotos_curso_fotos` | Índice en `ruta` (migración `2026_12_01_130000`) |
+| Invalidación | — | Al borrar la foto (`borrarArchivos`) y `fotos-curso:limpiar-cache` diario a las 03:30 (30 días, `CACHE_FOTOS_CURSO_DIAS`) |
+
+### Seguridad que se mantiene
+
+- Orden en `DocumentoController::verPublico`: `..` y tamaño → `AutorizacionDocumentos` → recién
+  entonces caché o 304. Sin permiso: 404, nunca 304 ni la miniatura guardada.
+- La caché no se sirve por la web (fuera de `storage/app/public`), los nombres son hashes y no
+  entra nada que no se haya validado (200, formato esperado, bytes que coinciden con el
+  Content-Type, hasta 5 MB). Escritura atómica (temporal + renombrado) y bloqueo por variante.
+- El `Accept` del cliente nunca se reenvía tal cual a Cloudinary.
+
+### Medido
+
+- Contra Cloudinary real (`CloudinaryRealTest`, archivos generados en
+  `omnia-pruebas-claude/`, borrados y confirmados con la Admin API):
+  - Sin caché del servidor: ~1,2 s la primera vez de cada tamaño, ~280–300 ms después.
+  - Con caché del servidor: 256 en ~4 ms y 512 en ~13 ms; 14 pedidos de la misma miniatura = 1
+    descarga; 304 en ~3 ms.
+  - Formato: en 256 y 512 `f_auto` entrega JPEG aunque se acepte WebP; en 1600, WebP
+    (~16–20 % menos). AVIF no lo entrega esta cuenta.
+- Navegador (local, disco local): 14 fotos, primera carga 14 peticiones; al navegar o recargar
+  dentro de los 5 minutos, 14 desde la caché del navegador y 0 bytes.
+
+### Pruebas
+
+`tests/Feature/Documentos/` (SQLite en memoria, caché `array`, carpeta temporal; nunca la BD,
+la caché ni `storage/app` reales):
+
+- `AutorizacionDocumentosTest`: autorización por registro, enlaces, historia clínica,
+  documentos varios, rutas alternativas, tamaños y rutas manipuladas, negociación de formato.
+- `CacheFotosCursoTest`: caché (primera y siguientes, colegios, tamaños y formatos, variantes de
+  `Accept`, concurrencia, errores de Cloudinary, archivos dañados, invalidación, limpieza, que
+  no sea pública) y ETag/304 (identidad, débil, revocación antes del 304, 1600 que sigue al
+  formato real).
+- `CloudinaryRealTest`: contra Cloudinary real; solo con `CLOUDINARY_PRUEBAS_REALES=1`.
+- `ColegioDePrueba`: el colegio de prueba compartido (usuarios, permisos, registros, JWT en
+  cookie).
+
+Al cierre: 68 pruebas pasan; la suite completa sin fallas nuevas frente a la base (las que
+fallan son de otros módulos y ya fallaban). Pruebas de mutación: sin autorización, sin caché,
+`ETag` sin formato o `Accept` sin normalizar, fallan las pruebas que corresponden.
+
+### Despliegue (2026-12-02)
+
+| Repo | Commits | Rama |
+|---|---|---|
+| `royal_back` | `a948c2c` (autorización por registro, fotos por Laravel, índice) y `f9c9ecb` (formato, caché, ETag) | `main` → `produccion` (`b918b00`): `deploy.yml` sube por FTP y corre `migrate:colegios` |
+| frontend | `e8040479` (`urlFoto` por `/api/public`, ancho 1600, sin `urls`) | `main` (se despliega al hacer push) |
+
+Verificaciones después del despliegue (al momento de unir, sin confirmar):
+
+1. El workflow «Deploy producción» en verde, con «Migrar todas las bases».
+2. `DOCUMENTOS_AUTORIZACION` en el `.env` de producción: sin definir es `bloquear`. Para empezar
+   en `registrar`, cambiarlo y regenerar la caché de configuración si se usa.
+3. Cron de cPanel con `php artisan schedule:run` cada minuto (limpieza de la caché).
+4. `CACHE_STORE`: el mismo de siempre (ya usa `Cache::lock` en el login); si es `database`,
+   que existan las tablas `cache` y `cache_locks` (no están en las migraciones del repo).
+5. `max_execution_time` de al menos 45 s (espera del bloqueo + descarga).
+6. Prueba de uso: un padre ve las fotos del curso de su hijo; un docente abre un documento de
+   gestión humana o trámites; revisar «Documento privado denegado» en el log.
+
+### Pendiente
+
+- Las URLs firmadas de fotos del curso entregadas antes de este cambio siguen abriendo (la firma
+  no vence): cortarlas es renombrar esos recursos (migración aparte, sin aprobar).
+- Carnets y fotos de perfil siguen firmadas al CDN (rendimiento; misma estrategia si se migran).
+- Cada 304 de la foto de 1600 consulta a Cloudinary (para conocer el formato real), sin mandar
+  el cuerpo al navegador.
+- La prueba real con Cloudinary en un entorno de pruebas, el portal contra Cloudinary real,
+  una prueba de carga con imágenes (`portal-padres.js` no pide imágenes) y `Vary` en Safari y
+  Firefox.
+
+### Archivos
+
+| Archivo | Cambio |
+|---|---|
+| `app/Http/Controllers/Documentos/DocumentoController.php` | `fotoCurso`, `bajarImagen`, `acceptImagen`; `transmitir` con `Accept` y callback de formato; anchos permitidos y cabeceras |
+| `app/Services/FotosCurso/CacheFotosCurso.php` | nuevo: caché, ETag, bloqueo, invalidación y limpieza |
+| `app/Services/FotosCurso/FotosCursoService.php` | sin `urls()` firmadas; `borrarArchivos` invalida la caché |
+| `app/Services/Cloudinary/ArchivosPrivados.php` | `esFotoCurso`; `esFoto` ya no incluye las fotos del curso |
+| `app/Console/Commands/FotosCursoLimpiarCacheCommand.php`, `routes/console.php` | comando y programación diaria |
+| `config/cloudinary.php`, `.env.example` | `cache_fotos_curso` y `CACHE_FOTOS_CURSO_DIAS` |
+| `database/migrations/2026_12_01_130000_add_indice_ruta_fotos_curso_fotos.php` | índice en `fotos_curso_fotos.ruta` |
+| `tests/Feature/Documentos/*` | ver «Pruebas» |
+| Frontend: `src/utils/fotoUrl.ts`, `src/utils/fileUrl.ts`, `src/pages/PortalPadres/parts/{Carrusel,Semana}.parts.tsx` | fotos siempre por `/api/public`, ancho 1600, sin `urls` |
