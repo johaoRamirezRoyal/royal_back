@@ -368,6 +368,15 @@ Qué se cambió, el deploy y los pendientes:
 - **Scheduler**: en local no lo corre `composer run dev`; usa `php artisan
   schedule:work`. `schedule:run` solo dispara las tareas del minuto exacto en que se
   invoca; para probar un comando, córrelo directo.
+- **Log de cron** (`storage/logs/cron-AAAA-MM-DD.log`, canal `cron`, 30 días con
+  `LOG_CRON_DAYS`): `App\Listeners\RegistrarTareaProgramada` escucha los eventos de
+  `schedule:run` y deja una línea por tarea: `Empieza <comando>`, `Termina <comando> en N s
+  (código 0)`, `Termina CON ERROR …` (código distinto de 0), `FALLA …` (excepción: clase y
+  comienzo del mensaje) y `Se omite …`. Para revisar que el cron del servidor corre: con él
+  andando hay líneas al menos cada 15 minutos (`asistencia:cerrar-vencidas`); un hueco mayor
+  es que el cron de cPanel no está llamando a `php artisan schedule:run`. Las tareas con
+  `withoutOverlapping()` que siguen corriendo de antes no se registran en ese minuto (Laravel
+  no las dispara). No toca `routes/console.php`: una tarea nueva queda registrada sola.
 
 ## Laravel Boost (solo desarrollo)
 
