@@ -73,6 +73,17 @@ return [
             'replace_placeholders' => true,
         ],
 
+        // Tareas programadas (RegistrarTareaProgramada): una línea al empezar y otra al terminar
+        // (o fallar) cada tarea de routes/console.php. storage/logs/cron-AAAA-MM-DD.log; si un día
+        // no tiene líneas, el cron de schedule:run no está corriendo.
+        'cron' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/cron.log'),
+            'level' => 'info',
+            'days' => env('LOG_CRON_DAYS', 30),
+            'replace_placeholders' => true,
+        ],
+
         'slack' => [
             'driver' => 'slack',
             'url' => env('LOG_SLACK_WEBHOOK_URL'),
