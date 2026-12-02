@@ -119,6 +119,11 @@ contraseña (para soporte).
   `via_llave_maestra: true` y `generado_por`, que `AuthController::check()` devuelve para
   que el frontend muestre su aviso.
 - `revocar()` no borra la fila: pone `expira_en = now()` para conservar la auditoría.
+- **Una sola llave vigente por cuenta**: `generar()` devuelve `LLAVE_VIGENTE` (el
+  controller responde 409) si la cuenta destino ya tiene una llave sin usar y sin vencer;
+  hay que usarla, esperar los 10 minutos o revocarla. El chequeo y el insert van dentro de
+  `Cache::lock("llave_maestra_generar:{connection}:{id_user}")` para que dos peticiones
+  simultáneas no generen dos.
 - **Una sola sesión por llave a la vez por cuenta**: `redimir()` marca en caché
   `llave_maestra_sesion:{connection}:{id_user}` (`Cache::add`, dura `jwt.ttl`). Si ya existe,
   devuelve `SESION_ABIERTA`, no consume la llave y el canje responde 409. `logout` la libera

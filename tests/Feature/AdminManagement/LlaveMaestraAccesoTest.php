@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\AdminManagement;
 
+use App\Models\LlaveMaestra;
 use App\Models\Usuarios\Usuario;
 use App\Services\AdminManagement\LlaveMaestraService;
 use App\Services\JwtService;
@@ -64,6 +65,23 @@ class LlaveMaestraAccesoTest extends TestCase
         Config::set('adminmanagement.emails', [mb_strtolower(trim($this->admin->correo))]);
 
         $this->getJson('/api/admin-management/llaves-maestras', $this->auth())->assertOk();
+    }
+
+    public function test_solo_una_llave_vigente_por_cuenta(): void
+    {
+        Config::set('adminmanagement.emails', [mb_strtolower(trim($this->admin->correo))]);
+        $url = '/api/admin-management/llaves-maestras';
+        $body = ['id_user' => $this->admin->id_user];
+
+        $primera = $this->postJson($url, $body, $this->auth())->assertOk();
+        $this->nuevaPeticion();
+        $this->postJson($url, $body, $this->auth())->assertStatus(409);
+
+        // Revocada la vigente, se puede generar otra.
+        $id = LlaveMaestra::where('token_hash', hash('sha256', $primera->json('data.key')))->value('id');
+        $this->assertTrue(app(LlaveMaestraService::class)->revocar($id));
+        $this->nuevaPeticion();
+        $this->postJson($url, $body, $this->auth())->assertOk();
     }
 
     public function test_sesiones_lista_la_sesion_canjeada_hasta_que_se_cierra(): void

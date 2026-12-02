@@ -22,11 +22,17 @@ class LlaveMaestraService
     /** Lo devuelve redimir() cuando la cuenta destino ya tiene una sesión abierta por llave. */
     public const SESION_ABIERTA = 'sesion_abierta';
 
+    /** Lo devuelve generar() cuando la cuenta destino ya tiene una llave sin usar y sin vencer. */
+    public const LLAVE_VIGENTE = 'llave_vigente';
+
     /**
-     * @return array{key: string, expira_en: \Illuminate\Support\Carbon}|null null si el
-     * usuario destino no existe o no está activo.
+     * Una sola llave vigente por cuenta: para generar otra hay que usarla, esperar a que venza
+     * o revocarla. El candado evita que dos peticiones simultáneas pasen las dos el chequeo.
+     *
+     * @return array{key: string, expira_en: \Illuminate\Support\Carbon}|string|null null si el
+     * usuario destino no existe o no está activo; LLAVE_VIGENTE si ya tiene una llave vigente.
      */
-    public function generar(int $idUserObjetivo, string $connectionObjetivo, int $generadoPor): ?array
+    public function generar(int $idUserObjetivo, string $connectionObjetivo, int $generadoPor): array|string|null
     {
         $usuario = Usuario::on($connectionObjetivo)->find($idUserObjetivo);
 
@@ -34,19 +40,31 @@ class LlaveMaestraService
             return null;
         }
 
-        $rawKey = Str::random(32);
-        $expiraEn = now()->addMinutes(self::MINUTOS_VIGENCIA);
+        return Cache::lock("llave_maestra_generar:{$connectionObjetivo}:{$idUserObjetivo}", 5)->block(3, function () use ($idUserObjetivo, $connectionObjetivo, $generadoPor) {
+            $vigente = LlaveMaestra::where('id_user_objetivo', $idUserObjetivo)
+                ->where('connection_objetivo', $connectionObjetivo)
+                ->whereNull('usado_en')
+                ->where('expira_en', '>', now())
+                ->exists();
 
-        LlaveMaestra::create([
-            'id_user_objetivo' => $idUserObjetivo,
-            'connection_objetivo' => $connectionObjetivo,
-            'generado_por' => $generadoPor,
-            'token_hash' => hash('sha256', $rawKey),
-            'expira_en' => $expiraEn,
-            'created_at' => now(),
-        ]);
+            if ($vigente) {
+                return self::LLAVE_VIGENTE;
+            }
 
-        return ['key' => $rawKey, 'expira_en' => $expiraEn];
+            $rawKey = Str::random(32);
+            $expiraEn = now()->addMinutes(self::MINUTOS_VIGENCIA);
+
+            LlaveMaestra::create([
+                'id_user_objetivo' => $idUserObjetivo,
+                'connection_objetivo' => $connectionObjetivo,
+                'generado_por' => $generadoPor,
+                'token_hash' => hash('sha256', $rawKey),
+                'expira_en' => $expiraEn,
+                'created_at' => now(),
+            ]);
+
+            return ['key' => $rawKey, 'expira_en' => $expiraEn];
+        });
     }
 
     /**
