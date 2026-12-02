@@ -56,6 +56,58 @@ se puede ejecutar manualmente en cualquier momento:
 php artisan asistencia:cerrar-vencidas
 ```
 
+### Sin acceso al servidor: el log de cron (2026-12-02)
+
+Cada tarea que corre `schedule:run` deja líneas en `storage/logs/cron-AAAA-MM-DD.log` (canal
+`cron`, 30 días con `LOG_CRON_DAYS`; `App\Listeners\RegistrarTareaProgramada`, que escucha los
+eventos del scheduler, así que una tarea nueva queda registrada sola):
+
+```
+[2026-12-03 03:30:00] production.INFO: Empieza fotos-curso:limpiar-cache
+[2026-12-03 03:30:01] production.INFO: Termina fotos-curso:limpiar-cache en 0.42 s (código 0)
+[2026-12-03 04:00:00] production.WARNING: Termina CON ERROR … en 1.10 s (código 1)
+[2026-12-03 04:15:00] production.ERROR: FALLA asistencia:cerrar-vencidas: QueryException: …
+```
+
+Con el scheduler andando hay líneas al menos cada 15 minutos (`asistencia:cerrar-vencidas`). Si
+el archivo del día no existe o tiene un hueco mayor, nada está llamando a `php artisan
+schedule:run` (este timer, o el cron del hosting si es uno compartido sin systemd). Se lee con
+cualquier acceso a los archivos (FTP, administrador de archivos). Las tareas con
+`withoutOverlapping()` que siguen corriendo de antes no dejan línea en ese minuto. De un fallo
+solo queda la clase y el comienzo del mensaje.
+
+## Tareas programadas (2026-12-02)
+
+| Cuándo | Comando | Qué hace |
+|---|---|---|
+| cada 15 min | `asistencia:cerrar-vencidas` | Cierra asistencias con entrada sin salida cuya hora de salida ya pasó |
+| 00:00 | `periodos:desactivar-vencidos` | Desactiva periodos académicos vencidos |
+| 00:00 | `anio-escolar:cerrar-abrir` | Cierra el año escolar terminado y abre el que corresponde |
+| 00:05 | `periodos-administrativos:sincronizar-en-curso` | Marca en curso el periodo administrativo de hoy |
+| 02:00 cada 3 días | `logs-actividad:purgar-antiguos` | Borra logs de actividad de más de 90 días |
+| 02:15 cada 3 días | `logs-dominio:purgar-antiguos` | Ídem en `admin_management` |
+| cada hora | `noticias:enviar-diarias` | Envía el mensaje general y las noticias del día |
+| cada hora | `hikvision:sincronizar-reloj` | Pone en hora las terminales Hikvision |
+| 03:30 | `fotos-curso:limpiar-cache` | Borra miniaturas de fotos del curso guardadas hace más de 30 días (`storage/app/cache-fotos-curso`) |
+| 17:00 | `encuestas:enviar-consolidado` | Envía el consolidado de encuestas de las reservas del día |
+| 23:55 | `logs-laravel:limpiar` | Rota `laravel.log` y borra los logs vencidos (ver abajo) |
+
+La fuente es `routes/console.php`; `php artisan schedule:list` muestra la lista vigente.
+
+### Limpieza de logs (`logs-laravel:limpiar`)
+
+Con `LOG_STACK=single`, `laravel.log` es un único archivo que crecía para siempre. Cada noche el
+comando lo **rota** (lo renombra a `laravel-AAAA-MM-DD.log`; Laravel crea otro al escribir; uno
+vacío no se rota) y **borra** los `<nombre>-AAAA-MM-DD.log` de `storage/logs` más viejos que su
+retención: la `days` de su canal `daily` (cron: 30, mail: 14) o, sin canal, `LOG_DAILY_DAYS`
+(14). Lo saca de `config/logging.php`. Nunca toca un log en uso (sin fecha en el nombre), otro
+archivo ni nada fuera de `storage/logs`. Para correrlo a mano: `php artisan logs-laravel:limpiar`
+(`--dias=N` cambia la retención por defecto).
+
+El servicio corre como `www-data`, el mismo usuario que escribe `storage/` desde la web: puede
+rotar y borrar esos archivos. En un hosting compartido, el cron de la cuenta corre con el mismo
+usuario que PHP.
+
 ## Archivos relacionados
 
 - `routes/console.php` — declaración `Schedule::command('asistencia:cerrar-vencidas')->everyFifteenMinutes()`.
@@ -76,4 +128,6 @@ que corre el paso una vez por base e imprime `colegio: mensaje`. Un comando nuev
 tipo tiene que usarlo. No lo necesitan `logs-dominio:purgar-antiguos` (`admin_management`
 es transversal) ni `hikvision:sincronizar-reloj` (ya recorre los colegios por su cuenta).
 `noticias:enviar-diarias` todavía corre solo en `mysql`: pasarlo a todos los colegios
-empieza a mandar correos en los demás, así que se decide aparte.
+empieza a mandar correos en los demás, así que se decide aparte. Tampoco lo necesitan
+`fotos-curso:limpiar-cache` ni `logs-laravel:limpiar`: trabajan sobre archivos, en una sola
+carpeta para todos los colegios.

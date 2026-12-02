@@ -146,7 +146,7 @@ esta tabla.
 |---|---|
 | [`permisos.md`](docs/contexto/permisos.md) | `cron_opciones`/`cron_permisos`, middleware `permiso`, `Permiso`, `/permisos` |
 | [`autenticacion.md`](docs/contexto/autenticacion.md) | JWT, cookies, middlewares de sistema, OTP de dispositivo, llave maestra |
-| [`infraestructura.md`](docs/contexto/infraestructura.md) | mapa de rutas, archivos y miniaturas, Cloudinary, FileStorage, logo de PDFs, documentos pdfmake (`DocumentoPdfService`, requiere Node), correo, config, Boost |
+| [`infraestructura.md`](docs/contexto/infraestructura.md) | mapa de rutas, archivos y miniaturas, Cloudinary, FileStorage, logo de PDFs, documentos pdfmake (`DocumentoPdfService`, requiere Node), correo, config, Boost, scheduler (log de cron y limpieza de logs; tareas y verificación en `deploy/SCHEDULER.md`) |
 | [`convenciones.md`](docs/contexto/convenciones.md) | plantillas de código y cómo crear un módulo nuevo |
 | [`claude-code.md`](docs/contexto/claude-code.md) | agentes, skills, MCP de Boost y plugins de Claude Code: qué es compartido, qué es personal y qué instalar |
 | [`modulos/asistencia-hikvision.md`](docs/contexto/modulos/asistencia-hikvision.md) | terminales Hikvision, webhook de marcaciones, asistencia de trabajadores, QR de portería, escaneo de carnets |
