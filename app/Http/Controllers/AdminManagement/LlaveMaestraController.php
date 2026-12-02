@@ -108,6 +108,10 @@ class LlaveMaestraController extends Controller implements HasMiddleware
             return $this->error('El usuario destino no existe o no está activo.', 404);
         }
 
+        if ($resultado === LlaveMaestraService::LLAVE_VIGENTE) {
+            return $this->error('Este usuario ya tiene una llave vigente. Úsala, espera a que venza (10 minutos) o revócala en Llaves maestras.', 409);
+        }
+
         return $this->success('Llave generada correctamente', [
             'key' => $resultado['key'],
             'expira_en' => $resultado['expira_en'],
