@@ -448,6 +448,45 @@ class AutorizacionDocumentosTest extends TestCase
         $this->assertStringNotContainsString('Accept', (string) $pdf->headers->get('Vary'));
     }
 
+    /**
+     * Documentos en la raíz del colegio (los de SAMI, sin carpeta: así está la mayoría). Caso de
+     * producción del 2026-12-02: /api/public/519e…_experiencia.pdf daba 404 a su dueño porque la
+     * raíz solo reconocía fotos y compras. Ahora se busca en cada tabla y decide la regla del módulo.
+     */
+    public function test_documentos_de_la_raiz_del_colegio(): void
+    {
+        $experiencia = '519e53237550a0228ee491e1f3efe3e4_experiencia.pdf';
+        DB::table('experiencia_laboral')->insert(['id_user' => 2, 'certificado_trabajo' => $experiencia]);
+        DB::table('documentos_varios')->insert(['id' => 3, 'id_user' => 2, 'tipo_doc' => 'cv', 'nombre_doc' => 'abc_vario.pdf']);
+        DB::table('permiso')->insert(['id_user' => 2, 'evidencia_permiso' => 'beca_Salud.jpg']);
+        DB::table('tramite')->insert(['id' => 1, 'id_user' => 2]);
+        DB::table('tramite_documentos')->insert(['id_tramite' => 1, 'archivo' => 'tramite123.pdf']);
+
+        $duenio = $this->jwt(2);
+        $otro = $this->jwt(1); // personal con la opción 22, sin relación con esos documentos
+
+        // El dueño: el caso reportado (con ?c=2&descargar=1, como lo pide el frontend) y los demás.
+        $respuesta = $this->como($duenio)->get("/api/public/{$experiencia}?c=2&descargar=1")->assertOk();
+        $this->assertSame('CONTENIDO', $respuesta->streamedContent());
+        $this->assertStringStartsWith('attachment', $respuesta->headers->get('Content-Disposition'));
+        $this->como($duenio)->get('/api/public/abc_vario.pdf')->assertOk();
+        $this->como($duenio)->get('/api/public/tramite123.pdf')->assertOk();
+        $this->como($duenio)->get('/api/public/beca_Salud.jpg')->assertRedirect(); // imagen de la raíz: firmada al CDN
+
+        // Otro usuario, y un archivo de la raíz que no está en ninguna tabla: 404 sin Cloudinary.
+        $antes = count(Http::recorded());
+        foreach (["/api/public/{$experiencia}", '/api/public/abc_vario.pdf', '/api/public/tramite123.pdf', '/api/public/beca_Salud.jpg', '/api/public/no-esta-en-ninguna.pdf'] as $ruta) {
+            $this->assertSame(404, $this->como($otro)->get($ruta)->getStatusCode(), $ruta);
+        }
+        $this->como($duenio)->get('/api/public/no-esta-en-ninguna.pdf')->assertNotFound();
+        $this->assertCount($antes, Http::recorded());
+
+        // Con la opción del módulo, el personal sí ve el trámite ajeno (TRAMITES_LISTADO = 77).
+        DB::table('cron_opciones')->insert(['id' => 77, 'id_modulo' => 1]);
+        DB::table('cron_permisos')->insert(['id_perfil' => 10, 'id_opcion' => 77, 'activo' => 1]);
+        $this->como($this->jwt(1))->get('/api/public/tramite123.pdf')->assertOk();
+    }
+
     /** El JSON de fotos del curso ya no trae URLs firmadas. */
     public function test_el_json_de_fotos_del_curso_no_trae_urls_firmadas(): void
     {
