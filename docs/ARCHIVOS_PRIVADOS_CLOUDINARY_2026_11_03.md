@@ -270,9 +270,17 @@ acudientes de admisiones ni del portal, estudiantes, proveedores ni egresados).
 | `tramites/documentos/` | `tramite_documentos` → `tramite.id_user` | el solicitante; personal con 77 |
 | `recursos/documentos/` | `renovacion_documentos.evidencia` | personal (institucional: `GET /recursos/documentos` no pide opción) |
 | `proveedores/documentos/` | `proveedor_documento.nombre` | personal con 61 o 60 |
-| `carnets/`, raíz (imagen) | `usuarios.foto_carnet`, `foto_perfil.nombre_foto` | personal (institucional: listas de casi todos los módulos); la persona; el acudiente del portal, la de sus hijos |
+| `carnets/` | `usuarios.foto_carnet`, `foto_perfil.nombre_foto` | personal (institucional: listas de casi todos los módulos); la persona; el acudiente del portal, la de sus hijos |
 | `fotos-curso/` | `fotos_curso_fotos.ruta` → publicación y cursos | autor, moderador (174), docente del curso; acudiente del portal con un hijo en el curso |
-| raíz (no imagen) | `solicitudes.cotizacion_doc`, `solicitud_verificacion.factura_doc` | personal con alguna opción de Compras o Proveedores |
+| raíz del colegio (sin carpeta) | cualquiera de las tablas de arriba que guardan ruta, más `solicitudes.cotizacion_doc` y `solicitud_verificacion.factura_doc` | la regla del módulo dueño del registro (`REGLAS_RAIZ`: fotos primero); basta que una lo permita. Compras: personal con alguna opción de Compras o Proveedores |
+
+**La raíz del colegio (corregido 2026-12-02):** casi todos los archivos de antes de las carpetas
+(los de SAMI) están en la raíz y la BD los guarda sin carpeta: en una copia local, 524 de 524
+certificados de formación, 169 de 169 de experiencia, 314 de 316 evidencias de permisos, todos los
+de trámites, proveedores, listado maestro, documentos varios, cotizaciones y facturas (estas
+también en `.png`). La primera versión solo reconocía en la raíz fotos de personas y compras: en
+modo `bloquear`, el resto daba 404 (p. ej. `/api/public/<hash>_experiencia.pdf` a su dueño).
+Ahora la raíz prueba cada regla con el nombre tal cual (`AutorizacionDocumentos::raiz`).
 | cualquier otra privada (p. ej. `royal-school/firma*`) | — | nadie desde el navegador (solo el backend) |
 
 Las carpetas que guardan URL completa se comparan con el archivo completo (con la carpeta del

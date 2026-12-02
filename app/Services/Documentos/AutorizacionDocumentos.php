@@ -78,8 +78,6 @@ final class AutorizacionDocumentos
         'fotos-curso' => ['ruta', 'fotoCurso'],
     ];
 
-    private const EXTENSIONES_IMAGEN = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'jfif', 'avif'];
-
     /**
      * `$archivo`: public_id con extensión, con la carpeta del colegio delante (como va en la URL
      * de Cloudinary) o sin ella (disco local).
@@ -160,7 +158,7 @@ final class AutorizacionDocumentos
             return self::$regla($request, $guarda === 'url' ? $archivo : $m[1]);
         }
 
-        // Raíz del colegio: fotos de perfil (y de carnet de SAMI), cotizaciones y facturas.
+        // Raíz del colegio: los archivos de antes de las carpetas (SAMI) y fotos de perfil; ver raiz().
         $corte = strrpos($archivo, '/');
         $prefijo = $corte === false ? '' : substr($archivo, 0, $corte + 1);
         $nombre = $corte === false ? $archivo : substr($archivo, $corte + 1);
@@ -408,15 +406,34 @@ final class AutorizacionDocumentos
         return $hijos !== [] && Usuario::whereIn('id_user', $hijos)->whereIn('id_curso', $cursos)->exists();
     }
 
-    /** Raíz del colegio: una imagen es foto de persona; el resto, cotización o factura de compras. */
+    /**
+     * Raíz del colegio. Ahí están casi todos los archivos de antes de las carpetas (los de SAMI):
+     * la BD los guarda sin carpeta (`<hash>_experiencia.pdf`, evidencias de permisos, trámites,
+     * proveedores, facturas en .png…). No se sabe de qué módulo es por la ruta, así que se prueba
+     * cada regla de las que guardan ruta, con el nombre tal cual; basta que una lo permita. Las
+     * fotos primero: son las más pedidas (listas). Sin registro en ninguna tabla, no.
+     */
+    private const REGLAS_RAIZ = [
+        'fotoPersona', 'documentoVario', 'formacion', 'experiencia', 'produccion', 'permisoLicencia',
+        'tramite', 'certificado', 'recurso', 'proveedor', 'cursoAltura', 'seguridadSocial', 'compra',
+    ];
+
     private static function raiz(Request $request, string $nombre): bool
     {
-        if (in_array(strtolower(pathinfo($nombre, PATHINFO_EXTENSION)), self::EXTENSIONES_IMAGEN, true)) {
-            return self::fotoPersona($request, $nombre);
+        foreach (self::REGLAS_RAIZ as $regla) {
+            if (self::$regla($request, $nombre)) {
+                return true;
+            }
         }
 
-        $esCompra = Solicitud::where('cotizacion_doc', $nombre)->exists()
-            || SolicitudVerificacion::where('factura_doc', $nombre)->exists();
+        return false;
+    }
+
+    /** Cotización o factura de una solicitud de compras (hoy todas en la raíz del colegio). */
+    private static function compra(Request $request, string $ruta): bool
+    {
+        $esCompra = Solicitud::where('cotizacion_doc', $ruta)->exists()
+            || SolicitudVerificacion::where('factura_doc', $ruta)->exists();
 
         return $esCompra && self::personalCon(
             $request,

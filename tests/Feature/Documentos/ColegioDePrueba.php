@@ -79,6 +79,20 @@ trait ColegioDePrueba
             'fotos_curso_fotos' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_publicacion'), $t->string('ruta'), $t->integer('orden')->default(0), $t->timestamps()],
             'fotos_curso_publicacion_curso' => fn (Blueprint $t) => [$t->integer('id_publicacion'), $t->integer('id_curso')],
             'curso' => fn (Blueprint $t) => [$t->integer('id')->primary(), $t->string('nombre')],
+            // Tablas con rutas de archivos (las que prueba AutorizacionDocumentos para la raíz).
+            'certificado_formacion' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_user'), $t->string('nombre_archivo')],
+            'experiencia_laboral' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_user'), $t->string('certificado_trabajo')->nullable()],
+            'produccion_intelectual' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_user'), $t->string('evidencia_pdf')->nullable()],
+            'permiso' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_user'), $t->string('evidencia_permiso')->nullable()],
+            'tramite' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_user')],
+            'tramite_documentos' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_tramite'), $t->string('archivo')],
+            'sol_certificados' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_user')],
+            'documentos' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_sol'), $t->string('nombre')],
+            'renovacion_documentos' => fn (Blueprint $t) => [$t->increments('id'), $t->string('evidencia')->nullable()],
+            'proveedor_documento' => fn (Blueprint $t) => [$t->increments('id'), $t->string('nombre')],
+            'seguridad_social_trabajador' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_user'), $t->string('ruta_eps')->nullable(), $t->string('ruta_afp')->nullable(), $t->string('ruta_arl')->nullable()],
+            'solicitudes' => fn (Blueprint $t) => [$t->increments('id'), $t->string('cotizacion_doc')->nullable()],
+            'solicitud_verificacion' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_solicitud'), $t->string('factura_doc')->nullable()],
         ];
 
         foreach ($tablas as $tabla => $columnas) {
