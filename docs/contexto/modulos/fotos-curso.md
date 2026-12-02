@@ -34,8 +34,10 @@ su hijo del portal para padres (`PortalPadresController::semana`). Frontend: pá
   `fotos_curso_fotos` (ruta, orden); las dos últimas con FK en cascada a la publicación. Sin FK a
   `curso` ni a `academico_asignatura` (MyISAM en algunas bases) ni a `usuarios`.
 - Las fotos van con `FileStorageService::uploadFile` a `fotos-curso/<uuid>.<ext>`: **privadas**
-  (`ArchivosPrivados::PATRON`) y tratadas como **fotos** (`esFoto`: van firmadas al CDN, se ven
-  en listas). Al cliente llega la `ruta` y el frontend la abre por `/api/public/{ruta}?w=`.
+  (`ArchivosPrivados::PATRON`). Al cliente llega solo la `ruta` y el frontend la abre por
+  `/api/public/{ruta}?w=`, que la autoriza en cada petición (`AutorizacionDocumentos::fotoCurso`:
+  autor, moderador 174, docente del curso o acudiente con un hijo en el curso) y la entrega por
+  Laravel. No van firmadas al navegador (`esFoto` ya no las incluye): son de menores.
 - **Hasta 10 fotos al publicar y hasta 20 en total** (2026-11-30): `store` acepta hasta
   `MAX_AL_PUBLICAR` (10) fotos; después el autor le agrega más **de a una** con
   `POST /fotos-curso/{id}/fotos` (`agregarFoto`, campo `foto`) hasta `MAX_FOTOS` (20), sin
@@ -78,14 +80,55 @@ El portal (PortalPadresController, después de validar el vínculo) **nunca pide
 
 ## Rendimiento (muchas fotos al año)
 
-- **URLs firmadas del CDN en el JSON**: cada foto trae `urls` (`miniatura` 256 cuadrada, `media`
-  512, `grande` 1600; `f_auto,q_auto`) firmadas con `CloudinaryUploadsAdapter::recurso`. El
-  navegador las pide directo a Cloudinary y las guarda en caché: antes, cada miniatura era una
-  petición a Laravel por `/api/public/{ruta}` (JWT, 302 y `no-store`). En un disco local `urls` es
-  null y el frontend usa `/api/public` (`src/utils/fotoUrl.ts`). Son fotos (`esFoto`), con la misma
-  política que las de carnet: una URL firmada no vence.
+- **Por Laravel, con caché corta** (2026-12-01; antes el JSON traía `urls` firmadas del CDN, que
+  no vencen): `/api/public/{ruta}?w=256|512|1600` autoriza, pide a Cloudinary la miniatura
+  (`w_{ancho},c_limit,f_auto,q_auto`) y la transmite con `Cache-Control: private, max-age=300` y
+  `Vary: Cookie` (sin `Vary`, otro usuario en el mismo navegador recibía de la caché las fotos del
+  anterior; verificado en Edge). `w` tiene que ser exactamente `256`, `512` o `1600`: sin él, o con
+  otro valor, 404 antes de consultar la BD o Cloudinary (antes salía el original completo por PHP).
+  Cada foto visible es una petición a PHP (la primera vez; después, 5 minutos de caché del
+  navegador). La autorización busca la foto por `ruta`, con índice
+  (`2026_12_01_130000_add_indice_ruta_fotos_curso_fotos`).
+- **Caché del servidor (256 y 512) y ETag** (2026-12-02, `App\Services\FotosCurso\CacheFotosCurso`):
+  - Después de autorizar, las miniaturas de 256 y 512 salen de `storage/app/cache-fotos-curso`
+    (no se sirve por la web) y solo la primera vez se bajan de Cloudinary. La de 1600 va siempre
+    a Cloudinary. Estructura: `<sha1(colegio)>/<sha256(versión|public_id)>/<ancho>-<sha1(Accept)>.<formato real>`;
+    todo es hash. Lo bajado se valida (200, formato esperado, bytes que coinciden con el
+    Content-Type, hasta 5 MB); si no, 404/502 y no se guarda. Escritura a un temporal y renombrado.
+  - Bloqueo por variante (`Cache::lock`, 30 s, espera `cloudinary.cache_fotos_curso.espera`):
+    peticiones simultáneas de la misma miniatura la bajan una vez. Si el store no tiene bloqueos o
+    la espera se agota, se baja igual (a lo sumo una descarga de más).
+  - `ETag` **débil** (`W/"fc-<hash>"`, por colegio + public_id + ancho + **formato real** +
+    versión) en los tres tamaños. Débil porque dos descargas de la misma foto, ancho y formato son
+    la misma imagen pero Cloudinary no garantiza bytes idénticos. Con `If-None-Match` igual
+    (comparación débil: con o sin `W/`, en lista, o `*`) responde 304, **siempre después de
+    autorizar** (sin permiso, 404, nunca 304). 256/512: el formato es el del archivo guardado, así
+    que el 304 no consulta Cloudinary ni lee el archivo. 1600: el formato es el que devuelve
+    Cloudinary, así que el 304 le pregunta (sin mandar el cuerpo al navegador); si Cloudinary
+    cambia de formato, el ETag cambia.
+  - Invalidación: `FotosCursoService::borrarArchivos` borra las variantes de esa foto;
+    `fotos-curso:limpiar-cache` (diario 03:30, `CACHE_FOTOS_CURSO_DIAS`, 30) borra lo guardado
+    hace más días y los temporales de más de una hora; cambiar `VERSION` invalida todo.
+  - Medido contra Cloudinary real: 256 de ~280 ms a ~4 ms, 512 de ~290 ms a ~13 ms desde la
+    caché; 14 pedidos de la misma miniatura = 1 descarga; 304 en ~3 ms. Unos 55 KB por foto en
+    disco (256 + 512, por cada formato negociado).
 - Por mes y con caché en el frontend (`useFotosHijo`), resumen liviano para el calendario,
   búsqueda en el servidor y paginación en la vista del docente.
+
+Medido contra Cloudinary real desde un equipo de desarrollo (`CloudinaryRealTest`, 2026-12-02):
+la primera vez que se pide un tamaño, ~1,2 s (Cloudinary genera la miniatura); después, ~280–300 ms
+por foto (autorizar + traerla de Cloudinary + transmitirla). Desde el servidor de producción puede
+variar.
+
+**Formato (2026-12-02):** `DocumentoController::acceptImagen` arma el `Accept` que va a Cloudinary
+(solo `image/avif` e `image/webp` con q > 0 y el respaldo `image/*`; nunca el del cliente tal cual) y
+la respuesta lleva `Vary: Cookie, Accept`. Forma canónica, que también es la clave de la caché: por
+q descendente y, a igual q, AVIF antes que WebP; el q se conserva (se escribe si no es 1). Chrome,
+Firefox y Safari (mismos formatos, otro orden) dan la misma variante; otras preferencias, otra. Los PDF no lo usan. Medido contra Cloudinary real con una
+imagen con textura: en 256 y 512 `f_auto` entrega **JPEG** aunque se acepte WebP (decisión de
+Cloudinary en tamaños chicos, no de la caché ni del User-Agent: se probó con el de Chrome); en 1600
+entrega **WebP** (~104–109 KB frente a ~130 KB en JPEG, ~16–20 % menos). **AVIF no lo entrega** con
+esta cuenta: depende de la configuración de la cuenta de Cloudinary, que no se cambió.
 
 ## Pruebas de carga
 

@@ -194,6 +194,11 @@ textos están en `AVISOS` del middleware.
   - Una ruta que no esté en `REGLAS` queda **prohibida** para el acudiente (citas,
     listados de psicología, correo informativo...). Una ruta nueva que use la página del
     acudiente debe agregarse ahí, o le responderá 403.
+  - Este middleware no limita al personal. En historia clínica lo hace
+    `HistoriaClinicaController::middleware()`: el personal necesita una opción de
+    `Permiso::ADMISIONES_PERSONAL` (22, 167–170); antes cualquier sesión del personal leía y
+    editaba cualquier historia. `PermisosPerfil::esAcudiente()` distingue al acudiente de
+    admisiones del personal que entró por el puente (`source = token_exchange`).
   - El estado solo puede pasar a PENDIENTE (enviar la admisión).
   - Las escrituras (POST/PUT/DELETE) dependen del **estado actual** de la inscripción
     (`estadosDe`): datos generales solo en BORRADOR o PENDIENTE; historia clínica

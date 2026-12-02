@@ -69,6 +69,11 @@ Schedule::command('noticias:enviar-diarias')->hourly()->withoutOverlapping();
 // la hora de cada marcación es la que manda la terminal. Misma nota operativa que arriba.
 Schedule::command('hikvision:sincronizar-reloj')->hourly()->withoutOverlapping();
 
+// Borra de storage/app/cache-fotos-curso las miniaturas de fotos del curso guardadas hace más de
+// 30 días (cloudinary.cache_fotos_curso.dias; ver CacheFotosCurso): así una foto borrada directo
+// en Cloudinary no queda para siempre. Solo archivos de esa caché; no frena las peticiones.
+Schedule::command('fotos-curso:limpiar-cache')->dailyAt('03:30')->withoutOverlapping();
+
 // A las 5 pm envía a cada responsable de una reserva de hoy el PDF consolidado de las
 // encuestas respondidas en ella (ver EncuestasServices::enviarConsolidadosDelDia). Las
 // reservas sin respuestas no reciben correo, y lo respondido después solo aparece en la

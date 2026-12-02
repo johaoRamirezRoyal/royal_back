@@ -54,11 +54,12 @@ class ArchivosPrivadosTest extends TestCase
         }
     }
 
-    /** Las fotos de carnet y del curso van firmadas al CDN (se ven en listas); el resto privado, por el proxy. */
+    /** Solo las fotos de carnet van firmadas al CDN; las del curso y el resto privado, por el proxy. */
     public function test_fotos_firmadas_y_documentos_por_proxy(): void
     {
         $this->assertTrue(ArchivosPrivados::esFoto('royal/carnets/uuid'));
-        $this->assertTrue(ArchivosPrivados::esFoto('royal/fotos-curso/uuid'));
+        $this->assertFalse(ArchivosPrivados::esFoto('royal/fotos-curso/uuid'));
+        $this->assertTrue(ArchivosPrivados::esFotoCurso('royal/fotos-curso/uuid'));
         $this->assertFalse(ArchivosPrivados::esFoto('royal/certificados/uuid'));
         $this->assertFalse(ArchivosPrivados::esFoto('royal/Admisiones/documentos/1/cedula'));
     }

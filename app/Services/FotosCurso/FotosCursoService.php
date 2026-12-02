@@ -5,12 +5,12 @@ namespace App\Services\FotosCurso;
 use App\Models\FotosCurso\FotoCurso;
 use App\Models\FotosCurso\PublicacionFotosCurso;
 use App\Services\AnioEscolar\AnioEscolarServices;
+use App\Services\Cloudinary\CloudinaryUploadsAdapter;
 use App\Services\FileStorageService;
 use App\Services\GestionAcademica\CargaAcademicaService;
 use App\Services\Service;
 use Carbon\Carbon;
 use Exception;
-use App\Services\Cloudinary\CloudinaryUploadsAdapter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -38,16 +38,6 @@ class FotosCursoService extends Service
 
     /** Lo que trae cada publicación al listarla. */
     private const RELACIONES = ['fotos', 'cursos:id,nombre', 'asignatura:id,nombre', 'docente:id_user,nombre,apellido'];
-
-    /**
-     * Transformaciones de Cloudinary por uso: miniatura cuadrada (listas, calendario y novedad),
-     * media (carrusel, 232px al doble) y grande (visor). f_auto/q_auto: WebP/AVIF y peso justo.
-     */
-    private const TAMANOS = [
-        'miniatura' => 'w_256,h_256,c_fill,f_auto,q_auto',
-        'media' => 'w_512,c_limit,f_auto,q_auto',
-        'grande' => 'w_1600,c_limit,f_auto,q_auto',
-    ];
 
     private const MESES = [
         'enero' => 1, 'febrero' => 2, 'marzo' => 3, 'abril' => 4, 'mayo' => 5, 'junio' => 6, 'julio' => 7,
@@ -261,7 +251,7 @@ class FotosCursoService extends Service
             'dias' => $dias->map(fn ($d) => [
                 'fecha' => (string) $d->fecha,
                 'total' => (int) $d->total,
-                'portada' => ($r = $portadas->get($d->ultima)?->ruta) ? ['ruta' => $r, 'urls' => $this->urls($r, ['miniatura'])] : null,
+                'portada' => ($r = $portadas->get($d->ultima)?->ruta) ? ['ruta' => $r] : null,
             ])->values(),
             'total' => (int) $dias->sum('total'),
         ];
@@ -481,38 +471,24 @@ class FotosCursoService extends Service
             'cursos' => $p->cursos->sortBy('nombre')->map(fn ($c) => ['id' => (int) $c->id, 'nombre' => $c->nombre])->values(),
             // Separados: el frontend los formatea con nombrePersona (mayúsculas, apellido ".").
             'docente' => $p->docente ? ['nombre' => $p->docente->nombre, 'apellido' => $p->docente->apellido] : null,
-            'fotos' => $p->fotos->map(fn (FotoCurso $f) => ['id' => $f->id, 'ruta' => $f->ruta, 'urls' => $this->urls($f->ruta)])->values(),
+            'fotos' => $p->fotos->map(fn (FotoCurso $f) => ['id' => $f->id, 'ruta' => $f->ruta])->values(),
         ];
     }
 
     /**
-     * URLs firmadas del CDN para cada tamaño (TAMANOS), si el disco es Cloudinary: el navegador
-     * las pide directo a Cloudinary y las guarda en caché, sin pasar por Laravel (con
-     * /api/public/{ruta} cada miniatura era una petición a PHP con 302 y sin caché). Son fotos
-     * (ArchivosPrivados::esFoto), que ya van firmadas en las listas. null en un disco local: el
-     * frontend usa /api/public/{ruta}?w= (publicFileUrl).
-     *
-     * @param  string[]|null  $solo  tamaños a firmar (todos si es null)
+     * Fuera de la transacción: si el disco falla, solo se registra (la BD ya quedó bien). También
+     * borra sus miniaturas de la caché del servidor (CacheFotosCurso), con la misma clave con que
+     * se guardaron; sin la fila la autorización ya las negaba, esto libera el disco.
      */
-    private function urls(string $ruta, ?array $solo = null): ?array
-    {
-        $adapter = Storage::disk(config('filesystems.uploads_disk', 'public'))->getAdapter();
-        if (! $adapter instanceof CloudinaryUploadsAdapter) {
-            return null;
-        }
-
-        $urls = [];
-        foreach ($solo ? array_intersect_key(self::TAMANOS, array_flip($solo)) : self::TAMANOS as $tamano => $transformacion) {
-            $urls[$tamano] = $adapter->recurso($ruta, $transformacion)[2];
-        }
-
-        return $urls;
-    }
-
-    /** Fuera de la transacción: si el disco falla, solo se registra (la BD ya quedó bien). */
     private function borrarArchivos(array $rutas): void
     {
+        $adapter = Storage::disk(config('filesystems.uploads_disk', 'public'))->getAdapter();
+
         foreach ($rutas as $ruta) {
+            if ($adapter instanceof CloudinaryUploadsAdapter) {
+                CacheFotosCurso::olvidar($adapter->recurso($ruta)[0]);
+            }
+
             try {
                 $this->archivos->eliminar($ruta);
             } catch (Exception $e) {

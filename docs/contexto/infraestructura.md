@@ -120,11 +120,12 @@ Cloudinary responde 401. La regla está en `App\Services\Cloudinary\ArchivosPriv
 
 Quién pone la firma (nunca el frontend). **Una URL firmada no vence**: quien la tenga la abre,
 con sesión o sin ella. Por eso al navegador solo llegan firmadas las **fotos**
-(`ArchivosPrivados::esFoto`: `carnets/<archivo>` y `fotos-curso/<archivo>`; en `/api/public`,
-también las imágenes de la raíz, que son fotos de perfil y carnets de SAMI), que se ven de a
-decenas en listas. Las fotos del curso además llegan en el JSON ya firmadas por tamaño (con la
-transformación de Cloudinary): el navegador no pasa por Laravel ni por el 302 de `/api/public`
-(ver `modulos/fotos-curso.md`, «Rendimiento»). Los
+(`ArchivosPrivados::esFoto`: `carnets/<archivo>`; en `/api/public`, también las imágenes de la
+raíz, que son fotos de perfil y carnets de SAMI), que se ven de a decenas en listas. **Las fotos
+del curso ya no** (2026-12-01): son de menores y `/api/public` las autoriza en cada petición
+(`AutorizacionDocumentos`) y las entrega por Laravel con la miniatura de Cloudinary y
+`Cache-Control: private, max-age=300` (`ArchivosPrivados::esFotoCurso`); el JSON ya no trae `urls`
+firmadas (ver `modulos/fotos-curso.md`, «Rendimiento»). Los
 **documentos** (todo lo demás privado: Admisiones, firmas, certificados, cotizaciones…) pasan
 por Laravel con sesión, sin caché: al cerrar sesión dejan de abrir.
 
@@ -135,10 +136,31 @@ por Laravel con sesión, sin caché: al cerrar sesión dejan de abrir.
   reemplaza las URLs de Cloudinary de archivos privados (`ArchivosPrivados::paraCliente`): una
   foto por la firmada, un documento por **`GET /api/privado/{token}/{nombre}`** (token cifrado
   con `APP_KEY`, así no se puede armar a mano; el nombre con su extensión va al final porque
-  el frontend decide imagen o PDF por cómo termina la URL). La BD sigue guardando la URL sin
-  firma (con `/upload/` si es de antes). Así el permiso para ver el archivo es el del endpoint
-  que lo lista. Sin sesión no toca nada (fail-closed). Solo reconoce strings que son
+  el frontend decide imagen o PDF por cómo termina la URL). **El token es una referencia, no un
+  permiso**: lleva el archivo, el usuario, el sistema, la sesión (`sid`, o el `jti` en admisiones),
+  el colegio y el vencimiento del JWT. `ArchivosPrivados::canjear` exige esa misma sesión (otra
+  sesión, aun del mismo usuario, no lo canjea; `JwtFromCookie` usa la cookie del sistema del
+  token) y `DocumentoController::privado` vuelve a autorizar con `AutorizacionDocumentos` en cada
+  canje: perder el permiso, cerrar sesión o revocarla lo corta. Todo rechazo es 404 (o 401 sin
+  sesión) sin consultar a Cloudinary. También es privado lo `authenticated` fuera de PATRON (la
+  raíz del colegio: cotizaciones, facturas, fotos de perfil que `FileStorageService::url()`
+  entrega firmadas). Una foto se firma solo si es de la carpeta del colegio de la sesión. La BD
+  guarda la URL sin firma (`ArchivosPrivados::sinFirma` al subir); filas viejas pueden tenerla y
+  `recursoDe` la acepta. Sin sesión no toca nada (fail-closed). Solo reconoce strings que son
   exactamente la URL, sin transformaciones.
+- **`AutorizacionDocumentos`** (`app/Services/Documentos`): la regla de cada carpeta privada busca
+  el registro dueño en la base del colegio y aplica el permiso del endpoint que lo lista (tabla
+  en `docs/ARCHIVOS_PRIVADOS_CLOUDINARY_2026_11_03.md`, «Autorización por registro»). Sin regla o
+  sin registro, no. La usan `/api/privado` al canjear y `rutaPermitida` en todo endpoint que
+  recibe una ruta (`/api/public`, `/api/documentos`, `/api/biblioteca/imagen`,
+  `/api/noticias/imagen`): **un endpoint nuevo que lea del disco de uploads por ruta tiene que
+  llamarla**. Una carpeta privada nueva lleva su regla, o nadie la abre.
+  `DOCUMENTOS_AUTORIZACION=registrar` deja pasar lo que negaría y lo anota en el log
+  («Documento privado denegado»), para el primer despliegue.
+- **Carpetas que solo abren con token** (`ArchivosPrivados::soloConToken`: `Admisiones/`,
+  `Instituciones/CartasRecomendacion/`, `historia-clinica/`, `usuarios/firmas/`, las que sube
+  `CloudinaryService` y guarda como URL completa): por ruta responden 404. Por ruta, cualquier
+  sesión del personal las abría y los nombres se adivinaban (`carta-recomendacion-{id}.pdf`).
 - **`GET /api/public/{ruta}?w=&descargar=`** (disco `cloudinary`): un documento lo transmite
   (`DocumentoController::transmitir`, con la miniatura de Cloudinary si es imagen); una foto,
   redirige (302) a la URL firmada con la miniatura y `fl_attachment` hechos por Cloudinary.

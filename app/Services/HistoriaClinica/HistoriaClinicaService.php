@@ -15,6 +15,7 @@ use App\Services\Cloudinary\CloudinaryService;
 use App\Services\Service;
 use Exception;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
 
 class HistoriaClinicaService extends Service
 {
@@ -889,7 +890,13 @@ class HistoriaClinicaService extends Service
             $publicIdAnterior = $registro->{$campo};
 
             // Bajo la carpeta del colegio, como el resto: antes iban todas a historia-clinica/firmas.
-            $resultado = $this->cloudinaryService->uploadFile($file, CloudinaryService::carpetaColegio('historia-clinica/firmas'));
+            // public_id único: con el nombre original (overwrite) dos psicólogas que subían
+            // "firma.png" se pisaban la firma, como pasaba en usuarios/firmas.
+            $resultado = $this->cloudinaryService->uploadFile(
+                $file,
+                CloudinaryService::carpetaColegio('historia-clinica/firmas'),
+                'firma_' . Str::lower(Str::random(12))
+            );
 
             if ($resultado['error']) {
                 return [

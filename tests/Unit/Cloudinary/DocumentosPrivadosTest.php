@@ -28,51 +28,61 @@ class DocumentosPrivadosTest extends TestCase
         Storage::set('prueba', new FilesystemAdapter(new Filesystem($adapter), $adapter));
     }
 
-    /** Mismo resultado que streamedContent(), sin depender de la versión de Laravel. */
-    private function contenido($respuesta): string
+    public function test_un_token_alterado_o_de_formato_viejo_no_se_lee(): void
     {
-        ob_start();
-        $respuesta->sendContent();
-
-        return (string) ob_get_clean();
+        $this->assertNull(ArchivosPrivados::leerToken('nada'));
+        $this->assertNull(ArchivosPrivados::leerToken(''));
+        $viejo = rtrim(strtr(\Illuminate\Support\Facades\Crypt::encryptString('raw|royal/Admisiones/documentos/1/acta.docx'), '+/', '-_'), '=');
+        $this->assertNull(ArchivosPrivados::leerToken($viejo));
+        // Sin sesión no hay con qué canjearlo.
+        $this->assertNull(ArchivosPrivados::canjear($viejo));
     }
 
-    public function test_un_token_alterado_no_abre(): void
+    /** Sin sesión, un documento del JSON no se vuelve enlace: sale sin firmar (Cloudinary da 401). */
+    public function test_sin_sesion_paraCliente_no_emite_enlace(): void
     {
-        $this->assertNull(ArchivosPrivados::deToken('nada'));
-        $this->assertNull(ArchivosPrivados::deToken(''));
+        $url = 'https://res.cloudinary.com/nube/raw/upload/royal/Admisiones/documentos/1/acta.docx';
+        $this->assertSame($url, ArchivosPrivados::paraCliente($url));
     }
 
-    public function test_el_proxy_transmite_el_documento_sin_cache(): void
+    /** La raíz del colegio entregada firmada por FileStorageService::url() también es privada. */
+    public function test_una_url_authenticated_de_la_raiz_es_privada(): void
     {
-        Http::fake([ArchivosPrivados::url('nube', 's', 'raw', 'royal/Admisiones/documentos/1/acta.docx') => Http::response('bytes', 200, ['Content-Type' => 'application/octet-stream'])]);
-        $token = explode('/', ArchivosPrivados::paraCliente('https://res.cloudinary.com/nube/raw/upload/v9/royal/Admisiones/documentos/1/acta.docx'))[5];
-
-        $respuesta = app(DocumentoController::class)->privado(new Request, $token);
-
-        $this->assertSame('bytes', $this->contenido($respuesta));
-        // El tipo de un `raw` sale de la extensión.
-        $this->assertSame('application/vnd.openxmlformats-officedocument.wordprocessingml.document', $respuesta->headers->get('Content-Type'));
-        $this->assertStringContainsString('no-store', $respuesta->headers->get('Cache-Control'));
-        $this->assertStringStartsWith('inline; filename=', $respuesta->headers->get('Content-Disposition'));
+        $this->assertSame(['image', 'royal/cotizacion.pdf', 'royal/cotizacion'], ArchivosPrivados::recursoDe('https://res.cloudinary.com/nube/image/authenticated/s--abc12345--/royal/cotizacion.pdf'));
+        $this->assertNull(ArchivosPrivados::recursoDe('https://res.cloudinary.com/nube/image/upload/royal/logo.png'));
     }
 
-    public function test_api_public_transmite_un_certificado_y_redirige_una_foto_sin_cache(): void
+    public function test_por_ruta_no_abren_las_carpetas_que_solo_van_con_token(): void
     {
-        $certificado = ArchivosPrivados::url('nube', 's', 'image', 'royal/certificados/c.pdf');
-        Http::fake([$certificado => Http::response('pdf', 200, ['Content-Type' => 'application/pdf'])]);
+        Http::fake(); // Ni siquiera se consulta a Cloudinary.
         $controlador = app(DocumentoController::class);
 
-        $documento = $controlador->verPublico(new Request(['descargar' => '1']), 'certificados/c.pdf');
-        $this->assertSame('pdf', $this->contenido($documento));
-        $this->assertStringStartsWith('attachment; filename=', $documento->headers->get('Content-Disposition'));
+        foreach ([
+            'Instituciones/CartasRecomendacion/carta-recomendacion-1.pdf',
+            'Admisiones/documentos/7/cedula.pdf',
+            'Adm.isiones/documentos/7/cedula.pdf', // el adaptador quita el punto: misma carpeta
+            'historia-clinica/firmas/firma.png',
+            'usuarios/firmas/firma_1_abc.jpg',
+        ] as $ruta) {
+            try {
+                $controlador->verPublico(new Request, $ruta);
+                $this->fail("{$ruta} abrió");
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                $this->assertSame(404, $e->getStatusCode(), $ruta);
+            }
 
-        // Foto de carnet y foto de la raíz (perfil): redirección a la firmada, sin guardar el 302.
-        foreach (['carnets/a.jpg' => 'royal/carnets/a.jpg', 'perfil.jpg' => 'royal/perfil.jpg'] as $ruta => $archivo) {
-            $foto = $controlador->verPublico(new Request(['w' => 128]), $ruta);
-            $this->assertSame(302, $foto->getStatusCode(), $ruta);
-            $this->assertSame(ArchivosPrivados::url('nube', 's', 'image', $archivo, 'w_128,c_limit,f_auto,q_auto'), $foto->headers->get('Location'));
-            $this->assertStringContainsString('no-store', $foto->headers->get('Cache-Control'));
+            $respuesta = $controlador->descargar(new Request(['directorio' => dirname($ruta), 'nombre_documento' => basename($ruta)]));
+            $this->assertSame(404, $respuesta->getStatusCode(), $ruta);
         }
+        Http::assertNothingSent();
     }
+
+    public function test_la_url_guardada_no_lleva_firma(): void
+    {
+        $this->assertSame(
+            'https://res.cloudinary.com/nube/image/authenticated/v1/royal/usuarios/firmas/f.jpg',
+            ArchivosPrivados::sinFirma('https://res.cloudinary.com/nube/image/authenticated/s--Ab1-x_9Z--/v1/royal/usuarios/firmas/f.jpg')
+        );
+    }
+
 }

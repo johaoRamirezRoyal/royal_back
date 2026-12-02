@@ -73,12 +73,19 @@ final class ArchivosPrivados
     }
 
     /**
-     * Fotos de carnet y del curso: se ven en listas, así que van firmadas directo al CDN y no
-     * pasan por Laravel. Todo lo demás privado es un documento (ver paraCliente y DocumentoController).
+     * Fotos de carnet: se ven en listas, así que van firmadas directo al CDN y no pasan por
+     * Laravel (la firma no vence). Las del curso ya no: son de menores y pasan por Laravel con
+     * su regla en cada petición (esFotoCurso, DocumentoController::verPublico). Todo lo demás
+     * privado es un documento (ver paraCliente y DocumentoController).
      */
     public static function esFoto(string $publicId): bool
     {
-        return (bool) preg_match('#(^|/)(carnets|fotos-curso)/[^/]+$#', $publicId);
+        return (bool) preg_match('#(^|/)carnets/[^/]+$#', $publicId);
+    }
+
+    public static function esFotoCurso(string $publicId): bool
+    {
+        return (bool) preg_match('#(^|/)fotos-curso/[^/]+$#', $publicId);
     }
 
     /**
@@ -90,17 +97,20 @@ final class ArchivosPrivados
     {
         $cloud = (string) config('cloudinary.cloud_name');
         $patron = '#^https?://res\.cloudinary\.com/' . preg_quote($cloud, '#')
-            . '/(image|raw)/(?:upload|authenticated)/(?:s--[\w-]+--/)?(?:v\d+/)?([^?\#]+)$#';
+            . '/(image|raw)/(upload|authenticated)/(?:s--[\w-]+--/)?(?:v\d+/)?([^?\#]+)$#';
 
         if ($cloud === '' || ! preg_match($patron, $url, $m)) {
             return null;
         }
 
-        [, $tipo, $archivo] = $m;
+        [, $tipo, $entrega, $archivo] = $m;
         $ext = $tipo === 'image' ? pathinfo($archivo, PATHINFO_EXTENSION) : '';
         $publicId = $ext !== '' ? substr($archivo, 0, -strlen($ext) - 1) : $archivo;
 
-        return self::esPrivado($publicId) ? [$tipo, $archivo, $publicId] : null;
+        // `authenticated` también es privado aunque no esté en PATRON: la raíz del colegio
+        // (cotizaciones y facturas de compras, fotos de perfil), que FileStorageService::url()
+        // entrega firmada y antes llegaba así, sin vencer, al navegador.
+        return self::esPrivado($publicId) || $entrega === 'authenticated' ? [$tipo, $archivo, $publicId] : null;
     }
 
     /** La URL de un archivo privado, firmada (para que la descargue el propio backend); cualquier otra, tal cual. */
@@ -112,11 +122,15 @@ final class ArchivosPrivados
     }
 
     /**
-     * Lo que recibe el navegador en el JSON (FirmarArchivosPrivados). Un documento va por
-     * GET /api/privado/{token}/{nombre}: token cifrado (sin sesión no abre y no se puede armar a
-     * mano), porque una firmada no vence y seguiría abriendo después de cerrar sesión. El nombre
-     * con su extensión va al final: el frontend decide imagen o PDF por cómo termina la URL. Una
-     * foto, firmada.
+     * Lo que recibe el navegador en el JSON (FirmarArchivosPrivados, con sesión). Un documento
+     * va por GET /api/privado/{token}/{nombre}: el token es una referencia cifrada al archivo
+     * atada a quien lo recibió (usuario, sistema, sesión, colegio y vencimiento del JWT), no un
+     * permiso: al canjearlo se vuelve a autorizar (AutorizacionDocumentos). El nombre con su
+     * extensión va al final: el frontend decide imagen o PDF por cómo termina la URL.
+     *
+     * Una foto, firmada al CDN (rendimiento en listas; la firma no vence, ver
+     * docs/ARCHIVOS_PRIVADOS_CLOUDINARY_2026_11_03.md), y solo si es de la carpeta del colegio de
+     * la sesión: una URL ajena que aparezca en un campo de texto no se firma.
      */
     public static function paraCliente(string $url): string
     {
@@ -126,23 +140,104 @@ final class ArchivosPrivados
         }
 
         if (self::esFoto($privado[2])) {
-            return self::firmada($privado[0], $privado[1]);
+            $carpeta = \App\Services\AdminManagement\BasesDatosService::carpeta((string) config('database.default'));
+
+            return str_starts_with($privado[2], "{$carpeta}/") ? self::firmada($privado[0], $privado[1]) : $url;
         }
 
-        $token = rtrim(strtr(Crypt::encryptString("{$privado[0]}|{$privado[1]}"), '+/', '-_'), '=');
+        $sesion = self::sesionActual();
+        if (!$sesion) {
+            return $url; // Sin sesión no hay a quién atarlo: sale sin firmar (Cloudinary da 401).
+        }
+
+        $datos = [$privado[0], $sesion['conexion'], $sesion['vence'], $sesion['usuario'], $sesion['sistema'], $sesion['sesion'], $privado[1]];
+        $token = rtrim(strtr(Crypt::encryptString(implode('|', $datos)), '+/', '-_'), '=');
 
         return url("/api/privado/{$token}/" . rawurlencode(basename($privado[1])));
     }
 
-    /** [tipo, archivo] del token de paraCliente; null si no es válido. */
-    public static function deToken(string $token): ?array
+    /**
+     * Quién es la petición, según su JWT: usuario, sistema, sesión (`sid`; los de admisiones no
+     * lo traen y se usa el `jti`), colegio y vencimiento. null sin sesión.
+     *
+     * @return array{usuario: int, sistema: string, sesion: string, conexion: string, vence: int}|null
+     */
+    private static function sesionActual(): ?array
     {
         try {
-            [$tipo, $archivo] = explode('|', Crypt::decryptString(strtr($token, '-_', '+/')), 2) + [null, null];
+            $payload = auth('api')->payload();
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $sesion = (string) ($payload->get('sid') ?? $payload->get('jti') ?? '');
+
+        return $sesion === '' ? null : [
+            'usuario' => (int) $payload->get('sub'), // id_user (JWTSubject)
+            'sistema' => (string) $payload->get('system'),
+            'sesion' => $sesion,
+            'conexion' => (string) config('database.default'),
+            'vence' => (int) $payload->get('exp'),
+        ];
+    }
+
+    /**
+     * Lee el token sin validarlo (JwtFromCookie lo usa para elegir la cookie de su sistema).
+     *
+     * @return array{tipo: string, conexion: string, vence: int, usuario: int, sistema: string, sesion: string, archivo: string}|null
+     */
+    public static function leerToken(string $token): ?array
+    {
+        try {
+            $partes = explode('|', Crypt::decryptString(strtr($token, '-_', '+/')), 7);
         } catch (DecryptException) {
             return null;
         }
 
-        return in_array($tipo, ['image', 'raw'], true) && $archivo ? [$tipo, $archivo] : null;
+        if (count($partes) !== 7 || !in_array($partes[0], ['image', 'raw'], true) || $partes[6] === '') {
+            return null; // Incluye los formatos anteriores, sin usuario ni sesión.
+        }
+
+        return array_combine(['tipo', 'conexion', 'vence', 'usuario', 'sistema', 'sesion', 'archivo'], $partes);
+    }
+
+    /**
+     * [tipo, archivo] si el token es de esta misma sesión (usuario, sistema, sid, colegio) y no
+     * venció; si no, null. Otra sesión, aun del mismo usuario, no lo canjea. La autorización
+     * sobre el archivo la decide después AutorizacionDocumentos, en cada canje.
+     */
+    public static function canjear(string $token): ?array
+    {
+        $datos = self::leerToken($token);
+        $sesion = self::sesionActual();
+
+        if (!$datos || !$sesion) {
+            return null;
+        }
+
+        $coincide = (int) $datos['usuario'] === $sesion['usuario']
+            && $datos['sistema'] === $sesion['sistema']
+            && hash_equals($datos['sesion'], $sesion['sesion'])
+            && $datos['conexion'] === $sesion['conexion']
+            && (int) $datos['vence'] >= now()->timestamp;
+
+        return $coincide ? [$datos['tipo'], $datos['archivo']] : null;
+    }
+
+    /** La URL sin la firma `s--...--/`: Cloudinary la devuelve firmada al subir y la firma no vence. */
+    public static function sinFirma(string $url): string
+    {
+        return preg_replace('#/authenticated/s--[\w-]+--/#', '/authenticated/', $url);
+    }
+
+    /**
+     * Carpetas que sube CloudinaryService (la BD guarda la URL completa): al navegador llegan
+     * como token de /api/privado, que entrega un endpoint con permiso. Por ruta (/api/public y
+     * similares) no se abren: con cualquier sesión del personal se podían adivinar
+     * (carta-recomendacion-{id}.pdf, nombres originales de Admisiones).
+     */
+    public static function soloConToken(string $publicId): bool
+    {
+        return (bool) preg_match('#(^|/)(Admisiones|Instituciones/CartasRecomendacion|historia-clinica|usuarios/firmas)/#', $publicId);
     }
 }

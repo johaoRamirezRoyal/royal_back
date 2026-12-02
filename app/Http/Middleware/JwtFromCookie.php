@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Services\AdminManagement\BasesDatosService;
 use App\Services\AdminManagement\LlaveMaestraService;
+use App\Services\Cloudinary\ArchivosPrivados;
 use App\Services\Auth\SesionesActivasService;
 use Closure;
 use Illuminate\Http\Request;
@@ -18,12 +19,20 @@ class JwtFromCookie
     {
         $token = null;
 
-        // api/privado: el token cifrado de la URL solo lo entrega el backend en un JSON que esa
-        // sesión ya podía ver (ArchivosPrivados::paraCliente), así que sirve la de cualquiera
-        // de los dos sistemas: sin esto, el acudiente no abría sus propios documentos.
-        // api/public NO: recibe una ruta cualquiera, y con la sesión de un acudiente leería
-        // archivos privados ajenos.
-        if ($request->is('api/compartido/*') || $request->is('api/auth/logout') || $request->is('api/privado/*')) {
+        // api/privado: el token de la URL dice para qué sistema se emitió y se usa la cookie de
+        // ese sistema (con las dos abiertas, X-Sistema no llega en un <a href>). La otra cookie
+        // nunca lo canjea: ArchivosPrivados::canjear exige el mismo usuario y sesión.
+        // api/public NO acepta la del acudiente: recibe una ruta cualquiera.
+        if ($request->is('api/privado/*')) {
+
+            $sistema = ArchivosPrivados::leerToken((string) $request->route('token'))['sistema'] ?? null;
+            $token = match ($sistema) {
+                'general' => $request->cookie('token'),
+                'admissions' => $request->cookie('admissions_token'),
+                default => null,
+            };
+
+        } elseif ($request->is('api/compartido/*') || $request->is('api/auth/logout')) {
 
             // /api/auth/logout es compartido entre ambos sistemas (ver
             // AuthController::logout, que ya elige la cookie a invalidar según

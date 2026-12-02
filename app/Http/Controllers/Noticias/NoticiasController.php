@@ -390,10 +390,11 @@ class NoticiasController extends Controller
 
         $disk = Storage::disk(config('filesystems.uploads_disk', 'public'));
 
-        if (!$disk->exists($ruta)) {
+        // Leía cualquier ruta del disco, privados incluidos: mismo control que /api/public.
+        if (!\App\Services\Documentos\AutorizacionDocumentos::rutaPermitida(request(), $disk, $ruta) || !$disk->exists($ruta)) {
             abort(404);
         }
 
-        return $disk->response($ruta);
+        return $disk->response($ruta, null, ['Cache-Control' => 'private, no-store', 'Pragma' => 'no-cache']);
     }
 }
