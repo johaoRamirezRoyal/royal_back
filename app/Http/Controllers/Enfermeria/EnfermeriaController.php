@@ -173,7 +173,8 @@ class EnfermeriaController extends Controller
             $request->input('fecha_hasta'),
             $request->input('per-page', 15),
             $request->input('sort'),
-            $request->input('dir', 'desc')
+            $request->input('dir', 'desc'),
+            $request->boolean('ultima_por_estudiante')
         );
 
         return $this->paginatedResponse($response);

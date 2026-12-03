@@ -123,6 +123,20 @@ class EnfermeriaServicesTest extends TestCase
         $this->assertFalse(DB::table('enfermeria_categoria')->where('id', 2)->exists());
     }
 
+    public function test_ultima_por_estudiante_da_una_fila_por_estudiante_con_su_total(): void
+    {
+        $this->atencion(10, '2026-11-02 08:00:00');
+        $ultimaAna = $this->atencion(10, '2026-11-20 09:00:00');
+        $this->atencion(10, '2026-10-01 08:00:00'); // fuera del rango: ni cuenta ni puede ser la última
+        $ultimaEva = $this->atencion(12, '2026-11-05 10:00:00');
+
+        $filas = collect($this->servicio()->obtenerAtenciones(fechaDesde: '2026-11-01', fechaHasta: '2026-11-30', ultimaPorEstudiante: true)['data']->items());
+
+        $this->assertEqualsCanonicalizing([$ultimaAna, $ultimaEva], $filas->pluck('id')->all());
+        $this->assertSame(2, (int) $filas->firstWhere('id', $ultimaAna)->total_atenciones);
+        $this->assertSame(1, (int) $filas->firstWhere('id', $ultimaEva)->total_atenciones);
+    }
+
     public function test_cursos_con_mas_atenciones_cuenta_atenciones_y_estudiantes_del_rango(): void
     {
         $this->atencion(10);
