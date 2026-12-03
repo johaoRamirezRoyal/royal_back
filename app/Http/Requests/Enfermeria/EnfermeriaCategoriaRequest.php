@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Enfermeria;
 
+use App\Models\Enfermeria\EnfermeriaCategoria;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class EnfermeriaCategoriaRequest extends FormRequest
 {
@@ -14,13 +16,19 @@ class EnfermeriaCategoriaRequest extends FormRequest
     public function rules(): array
     {
         $isRequired = $this->isMethod('POST') ? 'required' : 'sometimes';
+        $id = $this->route('id');
+
+        // Nombre único al crear o al renombrar. Editar una categoría sin cambiarle el nombre no
+        // se bloquea aunque ya exista repetida (hay duplicados viejos en la base).
+        $renombra = $this->isMethod('POST') || $this->input('nombre') !== EnfermeriaCategoria::whereKey($id)->value('nombre');
 
         return [
-            'nombre' => [
+            'nombre' => array_values(array_filter([
                 $isRequired,
                 'string',
                 'max:200',
-            ],
+                $renombra ? Rule::unique('enfermeria_categoria', 'nombre')->ignore($id) : null,
+            ])),
             'tratamiento_sugerido' => [
                 'nullable',
                 'string',
@@ -40,6 +48,7 @@ class EnfermeriaCategoriaRequest extends FormRequest
             'nombre.required' => 'El nombre es obligatorio',
             'nombre.string' => 'El nombre debe ser una cadena de texto',
             'nombre.max' => 'El nombre no puede superar los 200 caracteres',
+            'nombre.unique' => 'Ya existe una categoría con ese nombre',
 
             'tratamiento_sugerido.string' => 'El tratamiento sugerido debe ser una cadena de texto',
             'tratamiento_sugerido.max' => 'El tratamiento sugerido no puede superar los 350 caracteres',

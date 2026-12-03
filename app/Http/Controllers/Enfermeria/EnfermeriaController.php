@@ -26,6 +26,18 @@ class EnfermeriaController extends Controller
 
     protected EnfermeriaServices $enfermeriaServices;
 
+    /** Filas por página entre 1 y 2000 (lo que pide la exportación a Excel por página). */
+    private function porPagina(Request $request): int
+    {
+        return min(max((int) $request->input('per-page', 15), 1), 2000);
+    }
+
+    /** Tope de los rankings de Métricas. */
+    private function limite(Request $request): int
+    {
+        return min(max((int) $request->input('limite', 10), 1), 100);
+    }
+
     public function __construct(
         EnfermeriaServices $enfermeriaServices,
     ) {
@@ -51,7 +63,7 @@ class EnfermeriaController extends Controller
 
         $response = $this->enfermeriaServices->obtenerCategorias(
             $request->input('search'),
-            $request->input('per-page', 15)
+            $this->porPagina($request)
         );
 
         return $this->paginatedResponse($response);
@@ -126,10 +138,13 @@ class EnfermeriaController extends Controller
             return $rechazo;
         }
 
-        $response = $this->enfermeriaServices->cambiarEstadoMasivo(
-            $request->input('ids'),
-            $request->input('estado')
-        );
+        $datos = $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer',
+            'estado' => 'required|integer|in:0,1',
+        ]);
+
+        $response = $this->enfermeriaServices->cambiarEstadoMasivo($datos['ids'], (int) $datos['estado']);
 
         return $this->apiResponse($response);
     }
@@ -171,7 +186,7 @@ class EnfermeriaController extends Controller
             $request->input('id_categoria'),
             $request->input('fecha_desde'),
             $request->input('fecha_hasta'),
-            $request->input('per-page', 15),
+            $this->porPagina($request),
             $request->input('sort'),
             $request->input('dir', 'desc'),
             $request->boolean('ultima_por_estudiante')
@@ -257,7 +272,7 @@ class EnfermeriaController extends Controller
         $response = $this->enfermeriaServices->cursosConMasAtenciones(
             $request->input('fecha_desde'),
             $request->input('fecha_hasta'),
-            $request->input('limite', 10)
+            $this->limite($request)
         );
 
         return $this->apiResponse($response);
@@ -275,7 +290,7 @@ class EnfermeriaController extends Controller
         $response = $this->enfermeriaServices->estudiantesConMasAtenciones(
             $request->input('fecha_desde'),
             $request->input('fecha_hasta'),
-            $request->input('limite', 10)
+            $this->limite($request)
         );
 
         return $this->apiResponse($response);
@@ -293,7 +308,7 @@ class EnfermeriaController extends Controller
         $response = $this->enfermeriaServices->categoriasMasRegistradas(
             $request->input('fecha_desde'),
             $request->input('fecha_hasta'),
-            $request->input('limite', 10)
+            $this->limite($request)
         );
 
         return $this->apiResponse($response);

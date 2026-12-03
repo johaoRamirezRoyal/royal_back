@@ -444,7 +444,8 @@ class EnfermeriaServices extends Service
                     'estudiante:id_user,nombre,apellido,documento,correo,id_nivel,id_curso',
                     'estudiante.nivelRelacion:id,nombre',
                     'estudiante.cursoRelacion:id,nombre',
-                    'categoria:id,nombre',
+                    // Con el sugerido: el detalle lo muestra si la atención no tiene tratamiento propio.
+                    'categoria:id,nombre,tratamiento_sugerido',
                     'registradoPor:id_user,nombre,apellido',
                 ])
                 ->when($search, fn($q) => $q->whereHas('estudiante', fn($e) => $e
