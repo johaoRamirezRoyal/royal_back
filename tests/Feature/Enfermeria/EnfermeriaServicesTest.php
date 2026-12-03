@@ -137,6 +137,21 @@ class EnfermeriaServicesTest extends TestCase
         $this->assertSame(1, (int) $filas->firstWhere('id', $ultimaEva)->total_atenciones);
     }
 
+    public function test_la_busqueda_encuentra_por_tratamiento_sin_salirse_del_estudiante(): void
+    {
+        DB::table('enfermeria_atencion')->insert([
+            ['id_user' => 10, 'motivo' => 1, 'tratamiento' => 'Fiebre alta, reposo', 'fechareg' => '2026-11-10 08:00:00'],
+            ['id_user' => 10, 'motivo' => 1, 'tratamiento' => 'Raspón', 'fechareg' => '2026-11-11 08:00:00'],
+            ['id_user' => 12, 'motivo' => 1, 'tratamiento' => 'Fiebre', 'fechareg' => '2026-11-12 08:00:00'],
+        ]);
+
+        // El historial de Ana busca "fiebre": solo su atención con fiebre, no la de Eva.
+        $filas = $this->servicio()->obtenerAtenciones(search: 'fiebre', idEstudiante: 10)['data']->items();
+
+        $this->assertCount(1, $filas);
+        $this->assertSame('Fiebre alta, reposo', $filas[0]->tratamiento);
+    }
+
     public function test_cursos_con_mas_atenciones_cuenta_atenciones_y_estudiantes_del_rango(): void
     {
         $this->atencion(10);

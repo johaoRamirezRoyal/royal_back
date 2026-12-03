@@ -448,12 +448,15 @@ class EnfermeriaServices extends Service
                     'categoria:id,nombre,tratamiento_sugerido',
                     'registradoPor:id_user,nombre,apellido',
                 ])
-                ->when($search, fn($q) => $q->whereHas('estudiante', fn($e) => $e
-                    ->where('nombre', 'like', "%{$search}%")
-                    ->orWhere('apellido', 'like', "%{$search}%")
-                    ->orWhere('documento', 'like', "%{$search}%")
-                    ->orWhere('id_user', 'like', "%{$search}%")
-                ))
+                // Busca en el estudiante y en el tratamiento (el historial busca "por tratamiento").
+                // Agrupado: el OR no debe escapar de los demás filtros.
+                ->when($search, fn($q) => $q->where(fn($w) => $w
+                    ->whereHas('estudiante', fn($e) => $e
+                        ->where('nombre', 'like', "%{$search}%")
+                        ->orWhere('apellido', 'like', "%{$search}%")
+                        ->orWhere('documento', 'like', "%{$search}%")
+                        ->orWhere('id_user', 'like', "%{$search}%"))
+                    ->orWhere('tratamiento', 'like', "%{$search}%")))
                 ->where($filtros)
                 // Listado de atenciones: una fila por estudiante, su atención más reciente dentro
                 // de los filtros, con cuántas lleva en esos mismos filtros (total_atenciones).
