@@ -425,10 +425,19 @@ class EnfermeriaServices extends Service
         ?string $fechaHasta = null,
         ?int $perPage = 15,
         ?string $sort = null,
-        string $dir = 'desc'
+        string $dir = 'desc',
+        bool $ultimaPorEstudiante = false
     ): array {
         try {
             $dir = strtolower($dir) === 'asc' ? 'asc' : 'desc';
+
+            // Filtros por atención. Columnas sin tabla: en las subconsultas se resuelven contra
+            // la tabla de la subconsulta.
+            $filtros = fn($q) => $q
+                ->when($idEstudiante, fn($q) => $q->where('id_user', $idEstudiante))
+                ->when($idCategoria, fn($q) => $q->where('motivo', $idCategoria))
+                ->when($fechaDesde, fn($q) => $q->whereDate('fechareg', '>=', $fechaDesde))
+                ->when($fechaHasta, fn($q) => $q->whereDate('fechareg', '<=', $fechaHasta));
 
             $atenciones = EnfermeriaAtencion::query()
                 ->with([
@@ -444,10 +453,15 @@ class EnfermeriaServices extends Service
                     ->orWhere('documento', 'like', "%{$search}%")
                     ->orWhere('id_user', 'like', "%{$search}%")
                 ))
-                ->when($idEstudiante, fn($q) => $q->where('id_user', $idEstudiante))
-                ->when($idCategoria, fn($q) => $q->where('motivo', $idCategoria))
-                ->when($fechaDesde, fn($q) => $q->whereDate('fechareg', '>=', $fechaDesde))
-                ->when($fechaHasta, fn($q) => $q->whereDate('fechareg', '<=', $fechaHasta))
+                ->where($filtros)
+                // Listado de atenciones: una fila por estudiante, su atención más reciente dentro
+                // de los filtros, con cuántas lleva en esos mismos filtros (total_atenciones).
+                ->when($ultimaPorEstudiante, fn($q) => $q
+                    ->whereIn('id', fn($sub) => $filtros($sub->from('enfermeria_atencion')->selectRaw('MAX(id)')->groupBy('id_user')))
+                    ->select('enfermeria_atencion.*')
+                    ->addSelect(['total_atenciones' => fn($c) => $filtros($c->from('enfermeria_atencion as t')
+                        ->selectRaw('COUNT(*)')
+                        ->whereColumn('t.id_user', 'enfermeria_atencion.id_user'))]))
                 ->when($sort === 'fechareg', fn($q) => $q->orderBy('fechareg', $dir))
                 ->when($sort !== 'fechareg', fn($q) => $q->orderByDesc('id'))
                 ->paginate($perPage);
