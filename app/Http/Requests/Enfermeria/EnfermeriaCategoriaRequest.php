@@ -20,7 +20,7 @@ class EnfermeriaCategoriaRequest extends FormRequest
 
         // Nombre único al crear o al renombrar. Editar una categoría sin cambiarle el nombre no
         // se bloquea aunque ya exista repetida (hay duplicados viejos en la base).
-        $renombra = $this->isMethod('POST') || $this->input('nombre') !== EnfermeriaCategoria::whereKey($id)->value('nombre');
+        $renombra = $this->isMethod('POST') || trim((string) $this->input('nombre')) !== trim((string) EnfermeriaCategoria::whereKey($id)->value('nombre'));
 
         return [
             'nombre' => array_values(array_filter([
