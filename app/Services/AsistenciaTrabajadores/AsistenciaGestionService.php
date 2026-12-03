@@ -74,8 +74,8 @@ class AsistenciaGestionService extends Service
      * Registro manual de una asistencia completa (entrada y, opcional, salida) — para corregir
      * un olvido del dispositivo. Queda marcada con QR = 2 ("Registro manual") y con una
      * observación que dice quién la registró. Respeta el índice único usuario+fecha: si ya hay
-     * una asistencia ese día no la pisa (hay que editarla o eliminarla). No envía el
-     * correo de llegada tarde: es una corrección hecha por otra persona, no una marcación.
+     * una asistencia ese día no la pisa (hay que editarla o eliminarla). El correo de llegada
+     * tarde solo se envía si la fecha es hoy — un registro retroactivo no debe disparar avisos.
      */
     public function registrarAsistenciaManual(array $datos, string $registradoPor): array
     {
@@ -111,6 +111,10 @@ class AsistenciaGestionService extends Service
                     'message' => 'Ya existe una asistencia de este trabajador en esa fecha. Edítala o elimínala antes de registrarla de nuevo.',
                     'data' => null,
                 ];
+            }
+
+            if ($asistencia->fecha_asistencia->isToday()) {
+                $this->notificarLlegadaTardeDespuesDeResponder($asistencia);
             }
 
             return [
