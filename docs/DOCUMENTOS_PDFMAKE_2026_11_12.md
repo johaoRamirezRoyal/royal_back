@@ -36,6 +36,7 @@ Compras). Ninguno permitía que un colegio tuviera documentos propios.
 | Certificado de capacitación (`certificadoCapacitacion`) | `royal-school` | servidor (`CapacitacionesController::certificado`) | `CertificadoCapacitacionPdfService` |
 | Permiso de trabajo en alturas (`permisoAlturas`) | `comun` | servidor (`CursosAlturaServices::permisoAlturasPdf`) | `PermisoAlturasPdfService` |
 | Respuesta de evaluación de desempeño (`evaluacionRespuesta`) | `comun` | servidor (`EvaluacionesServices::generarPdfRespuesta`: descarga y correo al evaluado) | `EvaluacionRespuestaPdfService` |
+| Recibo de atención de enfermería (`reciboEnfermeria`) | `comun` | navegador (Enfermería: Listado de atenciones e Historial del estudiante) | `generateAtencionReceiptPDF.utils.ts` (pdf-lib); se migró al agregarle la hora de la atención |
 
 El permiso de alturas no es una copia del TCPDF: se migró junto con el formato nuevo de Gestión
 Humana (agrega EPS/AFP/ARL, ATS y cierre; quita el N.° y la fecha de emisión). Los demás se
@@ -90,9 +91,9 @@ certificado de Royal School (ahora recibe un 422).
 
 ## Pendientes
 
-- **Faltan por migrar** 10 documentos: en el backend, Historial de checks (Áreas), Hoja de vida, Checklist de mantenimiento y Reporte operativo
-  (Inventario); en el frontend, Acta, Orden de compra y Reserva (pdfmake suelto) e Inscripción,
-  Historia clínica y Recibo de enfermería (pdf-lib).
+- **Faltan por migrar** 9 documentos: en el backend, Historial de checks (Áreas), Hoja de vida, Checklist de mantenimiento y Reporte operativo
+  (Inventario); en el frontend, Acta, Orden de compra y Reserva (pdfmake suelto), Inscripción
+  e Historia clínica (pdf-lib).
 - **Cada cambio de un documento que genera el servidor exige `pnpm build:documentos`** y
   commitear `render.cjs` en este repo. No hay test que avise si se olvida.
 - Cada documento lanza un proceso de Node (~0,3 s); en los envíos masivos se suma por usuario.

@@ -50,65 +50,6 @@ class EnfermeriaServices extends Service
     }
 
     /**
-     * Obtener todas las categorías activas (para selects)
-     */
-    public function obtenerCategoriasActivas(?int $perPage = null): array
-    {
-        try {
-            $query = EnfermeriaCategoria::where('activo', 1)
-                ->orderBy('nombre');
-
-            $categorias = $perPage
-                ? $query->paginate($perPage)
-                : $query->paginate(15);
-
-            return [
-                'error' => false,
-                'message' => 'Categorías activas obtenidas',
-                'data' => $categorias,
-            ];
-        } catch (\Exception $e) {
-            $this->sendError($e, 'Error al obtener categorías activas de enfermería');
-            return [
-                'error' => true,
-                'message' => 'Error en el servidor al obtener categorías activas',
-                'data' => [],
-            ];
-        }
-    }
-
-    /**
-     * Obtener una categoría por ID
-     */
-    public function obtenerCategoriaPorId(int $id): array
-    {
-        try {
-            $categoria = EnfermeriaCategoria::find($id);
-
-            if (!$categoria) {
-                return [
-                    'error' => true,
-                    'message' => 'No se encontró la categoría con ID: ' . $id,
-                    'data' => [],
-                ];
-            }
-
-            return [
-                'error' => false,
-                'message' => 'Categoría obtenida',
-                'data' => $categoria,
-            ];
-        } catch (\Exception $e) {
-            $this->sendError($e, 'Error al obtener la categoría de enfermería');
-            return [
-                'error' => true,
-                'message' => 'Error en el servidor al obtener la categoría',
-                'data' => [],
-            ];
-        }
-    }
-
-    /**
      * Crear una nueva categoría de enfermería
      */
     public function crearCategoria(array $datos): array
@@ -173,9 +114,9 @@ class EnfermeriaServices extends Service
     }
 
     /**
-     * Cambiar el estado (activo/inactivo) de una categoría
+     * Eliminar una categoría de enfermería
      */
-    public function cambiarEstadoCategoria(int $id, int $estado): array
+    public function eliminarCategoria(int $id): array
     {
         try {
             $categoria = EnfermeriaCategoria::find($id);
@@ -188,43 +129,11 @@ class EnfermeriaServices extends Service
                 ];
             }
 
-            if (!in_array($estado, [0, 1])) {
+            // Borrarla dejaría esas atenciones sin motivo (listado, recibo, Excel y Métricas).
+            if (EnfermeriaAtencion::where('motivo', $id)->exists()) {
                 return [
                     'error' => true,
-                    'message' => 'Estado inválido. Use 0 para inactivo o 1 para activo',
-                    'data' => $categoria->toArray(),
-                ];
-            }
-
-            $categoria->update(['activo' => $estado]);
-
-            return [
-                'error' => false,
-                'message' => 'Estado de la categoría actualizado correctamente',
-                'data' => $categoria->refresh()->toArray(),
-            ];
-        } catch (\Exception $e) {
-            $this->sendError($e, 'Error al cambiar el estado de la categoría de enfermería');
-            return [
-                'error' => true,
-                'message' => 'Error en el servidor al cambiar el estado de la categoría',
-                'data' => [],
-            ];
-        }
-    }
-
-    /**
-     * Eliminar una categoría de enfermería
-     */
-    public function eliminarCategoria(int $id): array
-    {
-        try {
-            $categoria = EnfermeriaCategoria::find($id);
-
-            if (!$categoria) {
-                return [
-                    'error' => true,
-                    'message' => 'No se encontró la categoría con ID: ' . $id,
+                    'message' => 'Esta categoría tiene atenciones registradas y no se puede eliminar. Desactívala para que no se use más.',
                     'data' => [],
                 ];
             }
@@ -278,35 +187,6 @@ class EnfermeriaServices extends Service
     }
 
     /**
-     * Estadísticas del módulo enfermería: total, activas, inactivas
-     */
-    public function estadisticas(): array
-    {
-        try {
-            $total = EnfermeriaCategoria::count();
-            $activas = EnfermeriaCategoria::where('activo', 1)->count();
-            $inactivas = $total - $activas;
-
-            return [
-                'error' => false,
-                'message' => 'Estadísticas obtenidas',
-                'data' => [
-                    'total' => $total,
-                    'activas' => $activas,
-                    'inactivas' => $inactivas,
-                ],
-            ];
-        } catch (\Exception $e) {
-            $this->sendError($e, 'Error al obtener estadísticas de enfermería');
-            return [
-                'error' => true,
-                'message' => 'Error en el servidor al obtener estadísticas',
-                'data' => [],
-            ];
-        }
-    }
-
-    /**
      * Verificar si ya existe una categoría con ese nombre (evita duplicados)
      */
     public function nombreExiste(string $nombre, ?int $ignorarId = null): array
@@ -349,7 +229,10 @@ class EnfermeriaServices extends Service
                 ];
             }
 
-            $actualizados = EnfermeriaCategoria::whereIn('id', $ids)->update(['activo' => $estado]);
+            // Se cuentan las que existen, no las que cambiaron: en MySQL update() devuelve 0 si ya
+            // tenían ese estado, y eso no es un error.
+            $actualizados = EnfermeriaCategoria::whereIn('id', $ids)->count();
+            EnfermeriaCategoria::whereIn('id', $ids)->update(['activo' => $estado]);
 
             if ($actualizados < 1) {
                 return [
@@ -374,37 +257,6 @@ class EnfermeriaServices extends Service
         }
     }
 
-    /**
-     * Obtener resumen: categorías con conteo de registros relacionados (para tablas admin)
-     */
-    public function obtenerCategoriasConConteo(): array
-    {
-        try {
-            $categorias = EnfermeriaCategoria::select(
-                'id',
-                'nombre',
-                'tratamiento_sugerido',
-                'activo',
-                'fechareg'
-            )
-                ->orderByDesc('id')
-                ->get();
-
-            return [
-                'error' => false,
-                'message' => 'Categorías con conteo obtenidas',
-                'data' => $categorias,
-            ];
-        } catch (\Exception $e) {
-            $this->sendError($e, 'Error al obtener categorías con conteo');
-            return [
-                'error' => true,
-                'message' => 'Error en el servidor al obtener el resumen de categorías',
-                'data' => [],
-            ];
-        }
-    }
-
     /*
     -------------------------------------------------
     |
@@ -421,42 +273,41 @@ class EnfermeriaServices extends Service
     public function crearAtencion(array $datos): array
     {
         try {
-            return DB::transaction(function () use ($datos) {
+            $categoria = EnfermeriaCategoria::find($datos['motivo']);
 
-                $categoria = EnfermeriaCategoria::find($datos['motivo']);
-
-                if (!$categoria) {
-                    return [
-                        'error' => true,
-                        'message' => 'La categoría seleccionada no existe',
-                        'data' => [],
-                    ];
-                }
-
-                if (empty($datos['tratamiento']) && $categoria->tratamiento_sugerido) {
-                    $datos['tratamiento'] = $categoria->tratamiento_sugerido;
-                }
-
-                $datos['envio'] = $datos['envio'] ?? 0;
-                $datos['enviado'] = 0;
-                $datos['fechareg'] = now();
-
-                $atencion = EnfermeriaAtencion::create($datos);
-
-                if ($atencion->envio == 1) {
-                    $this->enviarCorreoAcudiente($atencion);
-                }
-
+            if (!$categoria) {
                 return [
-                    'error' => false,
-                    'message' => 'Atención registrada correctamente',
-                    'data' => $atencion->load([
-                        'estudiante:id_user,nombre,apellido,documento',
-                        'categoria:id,nombre,tratamiento_sugerido',
-                        'registradoPor:id_user,nombre,apellido',
-                    ])->toArray(),
+                    'error' => true,
+                    'message' => 'La categoría seleccionada no existe',
+                    'data' => [],
                 ];
-            });
+            }
+
+            if (empty($datos['tratamiento']) && $categoria->tratamiento_sugerido) {
+                $datos['tratamiento'] = $categoria->tratamiento_sugerido;
+            }
+
+            $datos['envio'] = $datos['envio'] ?? 0;
+            $datos['enviado'] = 0;
+            $datos['fechareg'] = now();
+
+            $atencion = EnfermeriaAtencion::create($datos);
+
+            // El correo sale después de responder: la enfermera no espera al SMTP. Mientras
+            // tanto `enviado` queda en 0, y enviarCorreoAcudiente lo pasa a 1 si sale.
+            if ($atencion->envio == 1) {
+                app()->terminating(fn () => $this->enviarCorreoAcudiente($atencion));
+            }
+
+            return [
+                'error' => false,
+                'message' => 'Atención registrada correctamente',
+                'data' => $atencion->load([
+                    'estudiante:id_user,nombre,apellido,documento',
+                    'categoria:id,nombre,tratamiento_sugerido',
+                    'registradoPor:id_user,nombre,apellido',
+                ])->toArray(),
+            ];
         } catch (\Exception $e) {
             $this->sendError($e, 'Error al registrar la atención de enfermería');
             return [
@@ -508,7 +359,9 @@ class EnfermeriaServices extends Service
             $resultado = $this->mailService->sendGeneric($correos, $titulo, $contenido);
 
             $atencion->update(['enviado' => $resultado['error'] ? 0 : 1]);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // También corre después de responder (crearAtencion): nada debe escapar sin registro.
+            \Illuminate\Support\Facades\Log::error('Error al enviar el correo de enfermería', ['id_atencion' => $atencion->id, 'error' => $e->getMessage()]);
             $atencion->update(['enviado' => 0]);
         }
     }
@@ -683,79 +536,33 @@ class EnfermeriaServices extends Service
     }
 
     /**
-     * Estadísticas de atenciones: total, enviados, no enviados.
-     */
-    public function estadisticasAtenciones(): array
-    {
-        try {
-            $total = EnfermeriaAtencion::count();
-            $enviados = EnfermeriaAtencion::where('enviado', 1)->count();
-            $noEnviados = $total - $enviados;
-
-            return [
-                'error' => false,
-                'message' => 'Estadísticas de atenciones obtenidas',
-                'data' => [
-                    'total' => $total,
-                    'enviados' => $enviados,
-                    'no_enviados' => $noEnviados,
-                ],
-            ];
-        } catch (\Exception $e) {
-            $this->sendError($e, 'Error al obtener estadísticas de atenciones');
-            return [
-                'error' => true,
-                'message' => 'Error en el servidor al obtener estadísticas de atenciones',
-                'data' => [],
-            ];
-        }
-    }
-
-    /**
      * Cursos con más atenciones médicas.
      */
     public function cursosConMasAtenciones(?string $fechaDesde = null, ?string $fechaHasta = null, ?int $limite = 10): array
     {
         try {
-            $query = EnfermeriaAtencion::select(
-                'id_user',
-                DB::raw('COUNT(*) as total_atenciones')
-            )
-                ->when($fechaDesde, fn($q) => $q->whereDate('fechareg', '>=', $fechaDesde))
-                ->when($fechaHasta, fn($q) => $q->whereDate('fechareg', '<=', $fechaHasta))
-                ->groupBy('id_user');
-
-            $estudiantes = (clone $query)->pluck('id_user');
-
-            $cursos = \App\Models\Areas\Cursos::select('id', 'nombre')
-                ->whereIn('id', fn($q) => $q->select('id_curso')
-                    ->from('usuarios')
-                    ->whereIn('id_user', $estudiantes))
-                ->get();
-
-            $resultado = [];
-            foreach ($cursos as $curso) {
-                $cantidadEstudiantes = \App\Models\Usuarios\Usuario::where('id_curso', $curso->id)
-                    ->whereIn('id_user', $estudiantes)
-                    ->count();
-
-                $totalAtenciones = EnfermeriaAtencion::whereIn('id_user', fn($q) => $q->select('id_user')
-                    ->from('usuarios')
-                    ->where('id_curso', $curso->id))
-                    ->when($fechaDesde, fn($q) => $q->whereDate('fechareg', '>=', $fechaDesde))
-                    ->when($fechaHasta, fn($q) => $q->whereDate('fechareg', '<=', $fechaHasta))
-                    ->count();
-
-                $resultado[] = [
-                    'curso_id' => $curso->id,
-                    'curso_nombre' => $curso->nombre,
-                    'total_atenciones' => $totalAtenciones,
-                    'estudiantes_atendidos' => $cantidadEstudiantes,
-                ];
-            }
-
-            usort($resultado, fn($a, $b) => $b['total_atenciones'] <=> $a['total_atenciones']);
-            $resultado = array_slice($resultado, 0, $limite);
+            // Una sola consulta: atenciones del rango agrupadas por el curso actual del paciente.
+            $resultado = EnfermeriaAtencion::query()
+                ->join('usuarios', 'usuarios.id_user', '=', 'enfermeria_atencion.id_user')
+                ->join('curso', 'curso.id', '=', 'usuarios.id_curso')
+                ->when($fechaDesde, fn($q) => $q->whereDate('enfermeria_atencion.fechareg', '>=', $fechaDesde))
+                ->when($fechaHasta, fn($q) => $q->whereDate('enfermeria_atencion.fechareg', '<=', $fechaHasta))
+                ->groupBy('curso.id', 'curso.nombre')
+                ->orderByDesc('total_atenciones')
+                ->limit((int) $limite)
+                ->get([
+                    'curso.id as curso_id',
+                    'curso.nombre as curso_nombre',
+                    DB::raw('COUNT(*) as total_atenciones'),
+                    DB::raw('COUNT(DISTINCT enfermeria_atencion.id_user) as estudiantes_atendidos'),
+                ])
+                ->map(fn($fila) => [
+                    'curso_id' => (int) $fila->curso_id,
+                    'curso_nombre' => $fila->curso_nombre,
+                    'total_atenciones' => (int) $fila->total_atenciones,
+                    'estudiantes_atendidos' => (int) $fila->estudiantes_atendidos,
+                ])
+                ->all();
 
             return [
                 'error' => false,

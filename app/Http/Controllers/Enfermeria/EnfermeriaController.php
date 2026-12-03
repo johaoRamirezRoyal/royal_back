@@ -58,23 +58,6 @@ class EnfermeriaController extends Controller
     }
 
     /**
-     * GET /api/enfermeria/categorias/activas
-     */
-    public function obtenerCategoriasActivas(Request $request): JsonResponse
-    {
-        if ($rechazo = $this->sinAcceso($request, self::OPCION_CATEGORIAS)) {
-            return $rechazo;
-        }
-
-        $perPage = $request->input('per_page');
-        $response = $this->enfermeriaServices->obtenerCategoriasActivas(
-            $perPage ? (int) $perPage : null
-        );
-
-        return $this->paginatedResponse($response);
-    }
-
-    /**
      * GET /api/enfermeria/categorias/select
      * Compartido con Atención médica (dropdown de categoría al registrar una atención).
      */
@@ -85,48 +68,6 @@ class EnfermeriaController extends Controller
         }
 
         $response = $this->enfermeriaServices->selectCategorias();
-
-        return $this->apiResponse($response);
-    }
-
-    /**
-     * GET /api/enfermeria/categorias/conteo
-     */
-    public function obtenerCategoriasConConteo(Request $request): JsonResponse
-    {
-        if ($rechazo = $this->sinAcceso($request, self::OPCION_CATEGORIAS)) {
-            return $rechazo;
-        }
-
-        $response = $this->enfermeriaServices->obtenerCategoriasConConteo();
-
-        return $this->apiResponse($response);
-    }
-
-    /**
-     * GET /api/enfermeria/categorias/estadisticas
-     */
-    public function estadisticas(Request $request): JsonResponse
-    {
-        if ($rechazo = $this->sinAcceso($request, self::OPCION_CATEGORIAS)) {
-            return $rechazo;
-        }
-
-        $response = $this->enfermeriaServices->estadisticas();
-
-        return $this->apiResponse($response);
-    }
-
-    /**
-     * GET /api/enfermeria/categorias/{id}
-     */
-    public function obtenerCategoriaPorId(Request $request, int $id): JsonResponse
-    {
-        if ($rechazo = $this->sinAcceso($request, self::OPCION_CATEGORIAS)) {
-            return $rechazo;
-        }
-
-        $response = $this->enfermeriaServices->obtenerCategoriaPorId($id);
 
         return $this->apiResponse($response);
     }
@@ -157,7 +98,7 @@ class EnfermeriaController extends Controller
             return $rechazo;
         }
 
-        $response = $this->enfermeriaServices->crearCategoria($request->validated());
+        $response = $this->enfermeriaServices->crearCategoria($request->validated() + ['id_log' => $request->user()->id_user]);
 
         return $this->apiResponse($response);
     }
@@ -172,23 +113,6 @@ class EnfermeriaController extends Controller
         }
 
         $response = $this->enfermeriaServices->actualizarCategoria($request->validated(), $id);
-
-        return $this->apiResponse($response);
-    }
-
-    /**
-     * PUT /api/enfermeria/categorias/estado
-     */
-    public function cambiarEstadoCategoria(Request $request): JsonResponse
-    {
-        if ($rechazo = $this->sinAcceso($request, self::OPCION_CATEGORIAS)) {
-            return $rechazo;
-        }
-
-        $response = $this->enfermeriaServices->cambiarEstadoCategoria(
-            $request->input('id'),
-            $request->input('estado')
-        );
 
         return $this->apiResponse($response);
     }
@@ -278,7 +202,8 @@ class EnfermeriaController extends Controller
             return $rechazo;
         }
 
-        $response = $this->enfermeriaServices->crearAtencion($request->validated());
+        // id_log = quien registra (se muestra como "Registrado por"); sale de la sesión, no del cliente.
+        $response = $this->enfermeriaServices->crearAtencion($request->validated() + ['id_log' => $request->user()->id_user]);
 
         return $this->apiResponse($response);
     }
@@ -293,20 +218,6 @@ class EnfermeriaController extends Controller
         }
 
         $response = $this->enfermeriaServices->reenviarCorreo($id);
-
-        return $this->apiResponse($response);
-    }
-
-    /**
-     * GET /api/enfermeria/atenciones/estadisticas
-     */
-    public function estadisticasAtenciones(Request $request): JsonResponse
-    {
-        if ($rechazo = $this->sinAcceso($request, self::OPCION_ATENCIONES)) {
-            return $rechazo;
-        }
-
-        $response = $this->enfermeriaServices->estadisticasAtenciones();
 
         return $this->apiResponse($response);
     }
