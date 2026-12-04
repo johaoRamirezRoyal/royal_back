@@ -6,6 +6,7 @@ use App\Enums\TipoPerfil;
 use App\Models\Admisiones\CitaPsicologia;
 use App\Models\Admisiones\Documento;
 use App\Models\Admisiones\Inscripcion;
+use App\Models\Biblioteca\Libro;
 use App\Models\Certificados\DocumentoCertificado;
 use App\Models\Certificados\SolCertificado;
 use App\Models\CursosAltura\CursoAltura;
@@ -414,7 +415,7 @@ final class AutorizacionDocumentos
      * fotos primero: son las más pedidas (listas). Sin registro en ninguna tabla, no.
      */
     private const REGLAS_RAIZ = [
-        'fotoPersona', 'documentoVario', 'formacion', 'experiencia', 'produccion', 'permisoLicencia',
+        'fotoPersona', 'portadaLibro', 'documentoVario', 'formacion', 'experiencia', 'produccion', 'permisoLicencia',
         'tramite', 'certificado', 'recurso', 'proveedor', 'cursoAltura', 'seguridadSocial', 'compra',
     ];
 
@@ -427,6 +428,15 @@ final class AutorizacionDocumentos
         }
 
         return false;
+    }
+
+    /**
+     * Portada de un libro de la biblioteca. Las de SAMI quedaron en la raíz (`<hash>.jpg`); las nuevas
+     * van a `biblioteca/`, que es pública. Mismo permiso que el módulo (Biblioteca, 20).
+     */
+    private static function portadaLibro(Request $request, string $ruta): bool
+    {
+        return Libro::where('foto', $ruta)->exists() && self::personalCon($request, Permiso::BIBLIOTECA);
     }
 
     /** Cotización o factura de una solicitud de compras (hoy todas en la raíz del colegio). */

@@ -93,6 +93,7 @@ trait ColegioDePrueba
             'seguridad_social_trabajador' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_user'), $t->string('ruta_eps')->nullable(), $t->string('ruta_afp')->nullable(), $t->string('ruta_arl')->nullable()],
             'solicitudes' => fn (Blueprint $t) => [$t->increments('id'), $t->string('cotizacion_doc')->nullable()],
             'solicitud_verificacion' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('id_solicitud'), $t->string('factura_doc')->nullable()],
+            'biblioteca_libros' => fn (Blueprint $t) => [$t->increments('id'), $t->string('foto')->nullable()],
         ];
 
         foreach ($tablas as $tabla => $columnas) {

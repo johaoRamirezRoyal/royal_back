@@ -487,6 +487,25 @@ class AutorizacionDocumentosTest extends TestCase
         $this->como($this->jwt(1))->get('/api/public/tramite123.pdf')->assertOk();
     }
 
+    /**
+     * Portadas de libros de SAMI, en la raíz del colegio. Caso de producción del 2026-12-04: la
+     * Biblioteca no mostraba sus imágenes porque la raíz no tenía regla para los libros.
+     */
+    public function test_portada_de_libro_en_la_raiz(): void
+    {
+        DB::table('biblioteca_libros')->insert(['foto' => '2ae8c4cdc75116034566b963f4faa101.jpg']);
+        $ruta = '/api/public/2ae8c4cdc75116034566b963f4faa101.jpg?c=2';
+
+        // Sin la opción Biblioteca (20), no.
+        $this->assertSame(404, $this->como($this->jwt(1))->get($ruta)->getStatusCode());
+
+        DB::table('cron_opciones')->insert(['id' => 20, 'id_modulo' => 1]);
+        DB::table('cron_permisos')->insert(['id_perfil' => 10, 'id_opcion' => 20, 'activo' => 1]);
+        $this->como($this->jwt(1))->get($ruta)->assertRedirect(); // imagen de la raíz: firmada al CDN
+        // Con la opción, un archivo de la raíz que no es de ningún libro sigue negado.
+        $this->assertSame(404, $this->como($this->jwt(1))->get('/api/public/no-es-de-un-libro.jpg')->getStatusCode());
+    }
+
     /** El JSON de fotos del curso ya no trae URLs firmadas. */
     public function test_el_json_de_fotos_del_curso_no_trae_urls_firmadas(): void
     {
