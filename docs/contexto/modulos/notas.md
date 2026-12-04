@@ -321,8 +321,8 @@ coordinación. **Aún no hay cierre ni boletín numéricos** (un curso solo cuan
   sistema, o con uno que ya no cubre la escala del nivel, no se crea (fail-closed). Curso sin grado: no
   entra, como en lo cualitativo.
 - **Notas (columnas) del docente** (decisión 4 del colegio, 2026-12-03; `academico_actividad`):
-  `crearActividad` / `editarActividad` / `quitarActividad` (`POST`, `PUT`, `DELETE
-  /planilla-cuantitativa/actividades[/{id}]`). Cada una es "Nota N" de un componente (N cuenta también
+  `crearActividades` / `editarActividad` / `quitarActividades` (`POST /planilla-cuantitativa/actividades`,
+  `PUT …/actividades/{id}`, `POST …/actividades/quitar`; quitar una sola es un lote de una). Cada una es "Nota N" de un componente (N cuenta también
   las quitadas, para no repetirse) con **descripción obligatoria** (120) y **fecha opcional**; hasta 30
   activas por componente. Solo el docente con carga, en plazo, sin cierre y con la planilla ya creada
   (`planillaEditable`). Quitar una **sin calificaciones la borra**; **con calificaciones la desactiva**:
@@ -339,7 +339,7 @@ coordinación. **Aún no hay cierre ni boletín numéricos** (un curso solo cuan
   JSON con las descripciones, null = las crea el docente; migración `2026_12_04_100000`): la institución
   define las notas del componente en Configuración académica. Van en la foto de la planilla y
   `crearPlanilla` las crea (en la misma transacción que la planilla). En ese componente el docente
-  califica, pero `crearActividad` / `editarActividad` / `quitarActividad` lo rechazan (`esFijo`, según la
+  califica, pero `crearActividades` / `editarActividad` / `quitarActividades` lo rechazan (`esFijo`, según la
   foto: marcar un componente como fijo después **no** cambia las planillas ya creadas). El mínimo de
   notas no aplica a un componente fijo (se guarda null). La planilla trae `componentes[].fijas`.
   Probado en una transacción deshecha: la planilla nueva trae las notas fijas; agregar, editar o quitar
@@ -381,7 +381,7 @@ coordinación. **Aún no hay cierre ni boletín numéricos** (un curso solo cuan
 | `GET /referentes/grados?id_anio=&id_periodo=` | 153 / 154 (grados del nivel con cursos, directores, cantidad de referentes, estado y `alcance`). Año (2026-11-23): `anios`, `id_anio`, igual que el Registro de boletines (`anioYPeriodo`); en un año que no es el vigente `puede_cerrar` es false y se suman los cursos ya inactivos que cerraron en el periodo y, por cada grado con plan o referentes sin cursos hoy, su curso más reciente (`conCursosDelPasado`) |
 | `GET /mis-cursos` | tipo Docente: `cursos[] { id_curso, curso, grado, es_director, metodo, tipo_evaluacion, asignaturas[] { id, nombre } }` y `periodos` |
 | `GET /planilla-cuantitativa?id_curso&id_periodo&id_asignatura`, `PUT /planilla-cuantitativa` `{ id_curso, id_periodo, id_asignatura, notas: [{ id_estudiante, id_actividad, valor\|null }] }` | perfiles docente; el service exige nivel Cuantitativa / Ambas, grado, carga en esa asignatura y curso; el PUT además plazo y sin cierre. El GET trae ficha, `sistema`, `componentes[]` con `actividades[]`, `rangos[]` (con `hasta`) y `estudiantes[]` con `notas` (id_actividad → valor) y `resultado` (promedios, acumulado, definitiva, estado, desempeño) |
-| `POST /planilla-cuantitativa/actividades` `{ id_curso, id_periodo, id_asignatura, id_componente, descripcion, fecha? }`, `PUT /planilla-cuantitativa/actividades/{id}` `{ …, descripcion, fecha? }`, `DELETE /planilla-cuantitativa/actividades/{id}` `{ id_curso, id_periodo, id_asignatura }`, `POST /planilla-cuantitativa/actividades/quitar` `{ id_curso, id_periodo, id_asignatura, ids }` (en lote, todas o ninguna; `quitarActividad` delega en `quitarActividades`) | perfiles docente; el service exige carga, plazo, sin cierre y planilla creada. Responden la planilla actualizada |
+| `POST /planilla-cuantitativa/actividades` `{ id_curso, id_periodo, id_asignatura, id_componente, descripcion, fecha? }`, `PUT /planilla-cuantitativa/actividades/{id}` `{ …, descripcion, fecha? }`, `POST /planilla-cuantitativa/actividades/quitar` `{ id_curso, id_periodo, id_asignatura, ids }` (una o varias, todas o ninguna) | perfiles docente; el service exige carga, plazo, sin cierre y planilla creada. Responden la planilla actualizada |
 | `GET /planilla?id_curso&id_periodo&id_asignatura`, `PUT /planilla` | perfiles docente; el service exige carga en esa asignatura y curso |
 | `GET /planilla-descriptiva?id_curso&id_periodo`, `PUT /planilla-descriptiva` | perfiles docente; grado DESCRIPTIVA y director de grupo del curso. El PUT acepta `estudiantes.*.observacion` (opcional): la observación general del director (`ObservacionGeneral`, la del boletín), en la misma transacción que los textos |
 | `GET /cursos` | 99, 152 (todos los cursos cualitativos) o 153/154 (los de su nivel), con `periodos` |

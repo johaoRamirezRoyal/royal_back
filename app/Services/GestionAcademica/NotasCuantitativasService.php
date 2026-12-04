@@ -279,17 +279,9 @@ class NotasCuantitativasService extends Service
     }
 
     /**
-     * Quita una nota de la planilla. Sin calificaciones se borra; con calificaciones se desactiva: deja
-     * de contar en el promedio, pero sus notas y su historial se conservan.
-     */
-    public function quitarActividad(int $idDocente, int $idCurso, int $idPeriodo, int $idAsignatura, int $idActividad): array
-    {
-        return $this->quitarActividades($idDocente, $idCurso, $idPeriodo, $idAsignatura, [$idActividad]);
-    }
-
-    /**
-     * Quita varias notas de la planilla, todas o ninguna (misma regla que quitarActividad: con
-     * calificaciones se desactiva, sin ellas se borra). Las de componentes fijos no se tocan.
+     * Quita una o varias notas de la planilla, todas o ninguna. Con calificaciones se desactiva: deja de
+     * contar en el promedio, pero sus notas y su historial se conservan; sin ellas se borra. Las de
+     * componentes fijos no se tocan.
      *
      * @param  array<int, int>  $ids
      */

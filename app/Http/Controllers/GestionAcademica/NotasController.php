@@ -50,7 +50,7 @@ class NotasController extends Controller implements HasMiddleware
             new Middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...self::REFERENTES, ...self::BOLETINES], [TipoPerfil::DOCENTE]), only: ['boletinesCurso']),
             // Asistencia del boletín a mano: el director (tipo Docente) o 154; el service afina.
             new Middleware(Permiso::ruta([Permiso::REFERENTES_APROBAR], [TipoPerfil::DOCENTE]), only: ['guardarAsistenciaManual']),
-            new Middleware(Permiso::ruta([], [TipoPerfil::DOCENTE]), only: ['misCursos', 'planilla', 'guardarPlanilla', 'planillaCuantitativa', 'guardarPlanillaCuantitativa', 'crearActividad', 'editarActividad', 'quitarActividad', 'planillaDescriptiva', 'guardarPlanillaDescriptiva', 'guardarObservaciones']),
+            new Middleware(Permiso::ruta([], [TipoPerfil::DOCENTE]), only: ['misCursos', 'planilla', 'guardarPlanilla', 'planillaCuantitativa', 'guardarPlanillaCuantitativa', 'crearActividad', 'editarActividad', 'quitarActividades', 'planillaDescriptiva', 'guardarPlanillaDescriptiva', 'guardarObservaciones']),
             new Middleware(Permiso::ruta([Permiso::REFERENTES_APROBAR]), only: ['ajustar', 'ajustarCuantitativa', 'cerrar', 'cerrarNivel', 'reabrirCierre']),
             new Middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...self::REFERENTES]), only: ['filtrosCursos']),
             new Middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...self::REFERENTES, ...self::BOLETINES]), only: ['registroBoletines']),
@@ -401,15 +401,7 @@ class NotasController extends Controller implements HasMiddleware
         return $this->apiResponse($this->cuantitativas->editarActividad($request->user()->id_user, $b['id_curso'], $b['id_periodo'], $b['id_asignatura'], $id, $b['descripcion'], $b['fecha'] ?? null));
     }
 
-    /** { id_curso, id_periodo, id_asignatura }: quita una nota (con calificaciones, se desactiva). */
-    public function quitarActividad(Request $request, int $id)
-    {
-        $b = $request->validate($this->reglasActividad(false));
-
-        return $this->apiResponse($this->cuantitativas->quitarActividad($request->user()->id_user, $b['id_curso'], $b['id_periodo'], $b['id_asignatura'], $id));
-    }
-
-    /** { id_curso, id_periodo, id_asignatura, ids: [id_actividad] }: quita varias notas, todas o ninguna. */
+    /** { id_curso, id_periodo, id_asignatura, ids: [id_actividad] }: quita una o varias notas, todas o ninguna (con calificaciones, se desactivan). */
     public function quitarActividades(Request $request)
     {
         $b = $request->validate($this->reglasActividad(false) + [
