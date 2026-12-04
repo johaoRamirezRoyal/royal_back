@@ -103,9 +103,7 @@ class NotasCuantitativasService extends Service
                 $actividad = $actividades->get((int) $n['id_actividad']);
                 $estudiante = $estudiantes->get((int) $n['id_estudiante']);
                 if (! $actividad) {
-                    // 409: la planilla cambió (p. ej. otro docente de la asignatura quitó esa nota). El
-                    // frontend la recarga conservando lo demás que estaba sin guardar.
-                    return ['error' => true, 'status' => 409, 'message' => 'No se guardó ninguna nota: una de las columnas ya no está en la planilla (otro docente la quitó o cambió). Se recargó la planilla: revisa y guarda de nuevo.'];
+                    return self::COLUMNA_CAMBIO;
                 }
                 if (! $estudiante) {
                     return ['error' => true, 'message' => 'No se guardó ninguna nota: uno de los estudiantes no está en este curso.'];
@@ -121,8 +119,14 @@ class NotasCuantitativasService extends Service
                 $cambios["{$estudiante['id_user']}-{$actividad->id}"] = [$estudiante['id_user'], $actividad->id, $valor === null ? null : CalculoCuantitativo::aCentesimas($valor)];
             }
 
-            $guardadas = 0;
-            DB::transaction(function () use ($cambios, $planilla, $idCurso, $idDocente, &$guardadas) {
+            $guardadas = DB::transaction(function () use ($cambios, $planilla, $idCurso, $idDocente) {
+                // Bloquea la planilla (como crear y quitar notas) y vuelve a mirar las columnas: si otro
+                // docente quitó una entre la validación y aquí, sus notas caerían en una columna que no cuenta.
+                PlanillaCuantitativa::whereKey($planilla->id)->lockForUpdate()->first(['id']);
+                $idsActividad = array_values(array_unique(array_column($cambios, 1)));
+                if (Actividad::whereIn('id', $idsActividad)->where('activo', true)->count() !== count($idsActividad)) {
+                    return null;
+                }
                 $existentes = NotaCuantitativa::whereIn('id_actividad', array_unique(array_column($cambios, 1)))
                     ->whereIn('id_estudiante', array_unique(array_column($cambios, 0)))->get()
                     ->keyBy(fn (NotaCuantitativa $n) => "{$n->id_estudiante}-{$n->id_actividad}");
@@ -157,8 +161,12 @@ class NotasCuantitativasService extends Service
                 foreach (array_chunk($historial, 500) as $filas) {
                     NotaCuantitativaHistorial::insert($filas);
                 }
-                $guardadas = count($historial);
+
+                return count($historial);
             });
+            if ($guardadas === null) {
+                return self::COLUMNA_CAMBIO;
+            }
 
             return ['error' => false, 'message' => $guardadas === 0 ? 'No había cambios que guardar' : ($guardadas === 1 ? '1 nota guardada' : "{$guardadas} notas guardadas"),
                 'data' => self::datosPlanilla($planilla, $ctx)];
@@ -168,6 +176,12 @@ class NotasCuantitativasService extends Service
     }
 
     // ─── Notas (columnas) que crea el docente ────────────────────
+
+    /**
+     * 409: la planilla cambió (p. ej. otro docente de la asignatura quitó esa nota). El frontend la
+     * recarga conservando lo demás que estaba sin guardar.
+     */
+    private const COLUMNA_CAMBIO = ['error' => true, 'status' => 409, 'message' => 'No se guardó ninguna nota: una de las columnas ya no está en la planilla (otro docente la quitó o cambió). Se recargó la planilla: revisa y guarda de nuevo.'];
 
     /** Hasta cuántas notas activas tiene un componente en una planilla. */
     private const MAX_NOTAS = 30;
@@ -287,18 +301,27 @@ class NotasCuantitativasService extends Service
                 return $ctx;
             }
             $ids = array_values(array_unique(array_map('intval', $ids)));
-            $actividades = Actividad::where('id_planilla', $ctx['planilla']->id)->where('activo', true)->whereIn('id', $ids)->get();
-            if (! $ids || $actividades->count() !== count($ids)) {
-                return ['error' => true, 'message' => count($ids) === 1 ? 'Esa nota no es de esta planilla o ya se quitó.' : 'No se quitó ninguna: una de las notas no es de esta planilla o ya se quitó.'];
-            }
-            if ($actividades->contains(fn (Actividad $a) => self::esFijo($ctx['planilla'], $a->id_componente))) {
-                return ['error' => true, 'message' => self::MSJ_FIJAS];
-            }
-            $conNotas = NotaCuantitativa::whereIn('id_actividad', $ids)->distinct()->pluck('id_actividad')->map(fn ($x) => (int) $x)->all();
-            DB::transaction(function () use ($ids, $conNotas) {
+            $planilla = $ctx['planilla'];
+            // Con la planilla bloqueada (como guardar y crear): un guardado en curso termina antes, así
+            // que "¿tiene notas?" no cambia entre la consulta y el borrado.
+            $conNotas = DB::transaction(function () use ($ids, $planilla) {
+                PlanillaCuantitativa::whereKey($planilla->id)->lockForUpdate()->first(['id']);
+                $actividades = Actividad::where('id_planilla', $planilla->id)->where('activo', true)->whereIn('id', $ids)->get();
+                if (! $ids || $actividades->count() !== count($ids)) {
+                    return count($ids) === 1 ? 'Esa nota no es de esta planilla o ya se quitó.' : 'No se quitó ninguna: una de las notas no es de esta planilla o ya se quitó.';
+                }
+                if ($actividades->contains(fn (Actividad $a) => self::esFijo($planilla, $a->id_componente))) {
+                    return self::MSJ_FIJAS;
+                }
+                $conNotas = NotaCuantitativa::whereIn('id_actividad', $ids)->distinct()->pluck('id_actividad')->map(fn ($x) => (int) $x)->all();
                 Actividad::whereIn('id', $conNotas)->update(['activo' => false]);
                 Actividad::whereIn('id', array_diff($ids, $conNotas))->delete();
+
+                return $conNotas;
             });
+            if (is_string($conNotas)) {
+                return ['error' => true, 'message' => $conNotas];
+            }
 
             $n = count($ids);
             $quitadas = $n === 1 ? 'Nota quitada' : "{$n} notas quitadas";

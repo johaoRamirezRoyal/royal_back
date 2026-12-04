@@ -1,0 +1,227 @@
+<?php
+
+namespace Tests\Feature\GestionAcademica;
+
+use App\Services\GestionAcademica\NotasCuantitativasService;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+/**
+ * Escritura de la planilla numérica contra una base SQLite en memoria (nunca la BD local): guardar en
+ * bloque con historial, todo o nada, el 409 de una columna quitada y quitar notas en lote. Solo se
+ * crean las tablas y columnas que el servicio toca; la planilla se inserta ya hecha (su configuración
+ * congelada), sin pasar por la creación.
+ */
+class PlanillaCuantitativaTest extends TestCase
+{
+    private const DOCENTE = 10;
+
+    private const CURSO = 1;
+
+    private const ASIGNATURA = 7;
+
+    private const PERIODO = 3;
+
+    private const E1 = 21;
+
+    private const E2 = 22;
+
+    private NotasCuantitativasService $s;
+
+    /** Actividades: A1 y A2 en el componente 1 (50 %), B1 en el 2 (50 %). */
+    private int $a1;
+
+    private int $a2;
+
+    private int $b1;
+
+    private int $planilla;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $sqlite = ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false];
+        config([
+            'database.connections.pruebas' => $sqlite,
+            'database.connections.admin_management' => $sqlite,
+            'database.default' => 'pruebas',
+            'cache.default' => 'array',
+        ]);
+        DB::purge('pruebas');
+        DB::purge('admin_management');
+        // Salvaguarda: estas pruebas crean tablas; jamás sobre una base real.
+        $this->assertSame('sqlite', DB::connection()->getDriverName());
+
+        $this->esquema();
+        $this->datos();
+        $this->s = app(NotasCuantitativasService::class);
+    }
+
+    private function esquema(): void
+    {
+        $tabla = fn (string $nombre, \Closure $columnas) => Schema::create($nombre, function (Blueprint $t) use ($columnas) {
+            $t->id();
+            $columnas($t);
+        });
+        Schema::create('perfiles', fn (Blueprint $t) => [$t->integer('id_perfil')->primary(), $t->string('tipo')]);
+        Schema::create('usuarios', fn (Blueprint $t) => [
+            $t->integer('id_user')->primary(), $t->string('user')->nullable(), $t->string('nombre'), $t->string('apellido'),
+            $t->string('documento')->nullable(), $t->string('foto_carnet')->nullable(), $t->integer('id_curso')->nullable(),
+            $t->string('estado'), $t->integer('perfil'),
+        ]);
+        $tabla('nivel_academico', fn (Blueprint $t) => [$t->string('nombre'), $t->string('metodo_calificacion'), $t->integer('id_sistema_evaluacion')->nullable()]);
+        $tabla('academico_grado', fn (Blueprint $t) => $t->string('nombre'));
+        $tabla('curso', fn (Blueprint $t) => [$t->string('nombre'), $t->integer('id_nivel'), $t->integer('id_grado')->nullable(), $t->integer('id_director')->nullable(), $t->boolean('activo')]);
+        $tabla('periodo_academico', fn (Blueprint $t) => [$t->string('nombre'), $t->date('fecha_inicio'), $t->date('fecha_fin'), $t->date('fecha_limite_notas')->nullable()]);
+        $tabla('academico_asignatura', fn (Blueprint $t) => $t->string('nombre'));
+        $tabla('academico_docente_asignatura', fn (Blueprint $t) => [$t->integer('id_docente'), $t->integer('id_asignatura'), $t->boolean('activo')]);
+        $tabla('academico_carga_academica', fn (Blueprint $t) => [$t->integer('id_docente_asignatura'), $t->integer('id_curso'), $t->boolean('activo')]);
+        foreach (['academico_valoracion_referente', 'academico_observacion_general', 'academico_valoracion_descriptiva'] as $t) {
+            $tabla($t, fn (Blueprint $t) => [$t->integer('id_curso'), $t->integer('id_periodo_academico'), $t->integer('id_estudiante')]);
+        }
+        $tabla('academico_cierre_periodo', fn (Blueprint $t) => [$t->integer('id_curso'), $t->integer('id_periodo_academico'), $t->integer('id_usuario'), $t->dateTime('fecha')->nullable()]);
+        $tabla('academico_sistema_evaluacion_componente', fn (Blueprint $t) => $t->integer('minimo_notas')->nullable());
+        $tabla('academico_planilla_cuantitativa', fn (Blueprint $t) => [
+            $t->integer('id_curso'), $t->integer('id_asignatura'), $t->integer('id_periodo_academico'), $t->integer('id_sistema'), $t->text('configuracion'), $t->timestamps(),
+        ]);
+        $tabla('academico_actividad', fn (Blueprint $t) => [
+            $t->integer('id_planilla'), $t->integer('id_componente'), $t->string('nombre'), $t->string('descripcion')->nullable(), $t->date('fecha')->nullable(),
+            $t->integer('orden')->default(0), $t->boolean('activo')->default(true), $t->timestamps(),
+        ]);
+        // El unique es el del esquema real: el guardado en bloque hace upsert sobre él.
+        $tabla('academico_nota_cuantitativa', fn (Blueprint $t) => [
+            $t->integer('id_actividad'), $t->integer('id_estudiante'), $t->integer('id_curso'), $t->decimal('valor', 6, 2), $t->integer('id_docente'), $t->timestamps(),
+            $t->unique(['id_actividad', 'id_estudiante']),
+        ]);
+        $tabla('academico_nota_cuantitativa_historial', fn (Blueprint $t) => [
+            $t->integer('id_planilla'), $t->integer('id_estudiante'), $t->integer('id_actividad')->nullable(), $t->string('tipo'),
+            $t->decimal('valor_anterior', 6, 2)->nullable(), $t->decimal('valor_nuevo', 6, 2)->nullable(), $t->string('motivo')->nullable(),
+            $t->integer('id_usuario'), $t->boolean('fuera_de_plazo')->default(false), $t->timestamp('created_at')->nullable(),
+        ]);
+        $tabla('academico_definitiva_ajuste', fn (Blueprint $t) => [
+            $t->integer('id_planilla'), $t->integer('id_estudiante'), $t->decimal('valor', 6, 2), $t->string('motivo'), $t->integer('id_usuario'), $t->timestamps(),
+        ]);
+    }
+
+    private function datos(): void
+    {
+        DB::table('perfiles')->insert([['id_perfil' => 1, 'tipo' => 'DOCENTE'], ['id_perfil' => 2, 'tipo' => 'ESTUDIANTE']]);
+        DB::table('usuarios')->insert([
+            ['id_user' => self::DOCENTE, 'nombre' => 'Docente', 'apellido' => 'Prueba', 'id_curso' => null, 'estado' => 'activo', 'perfil' => 1],
+            ['id_user' => self::E1, 'nombre' => 'Ana', 'apellido' => 'Arias', 'id_curso' => self::CURSO, 'estado' => 'activo', 'perfil' => 2],
+            ['id_user' => self::E2, 'nombre' => 'Beto', 'apellido' => 'Bravo', 'id_curso' => self::CURSO, 'estado' => 'activo', 'perfil' => 2],
+        ]);
+        DB::table('nivel_academico')->insert(['id' => 1, 'nombre' => 'Media', 'metodo_calificacion' => 'CUANTITATIVA', 'id_sistema_evaluacion' => 1]);
+        DB::table('academico_grado')->insert(['id' => 1, 'nombre' => 'Décimo']);
+        DB::table('curso')->insert(['id' => self::CURSO, 'nombre' => 'Décimo A', 'id_nivel' => 1, 'id_grado' => 1, 'activo' => true]);
+        DB::table('periodo_academico')->insert(['id' => self::PERIODO, 'nombre' => 'Periodo', 'fecha_inicio' => now()->subMonth()->toDateString(), 'fecha_fin' => now()->addMonth()->toDateString()]);
+        DB::table('academico_asignatura')->insert(['id' => self::ASIGNATURA, 'nombre' => 'Matemáticas']);
+        DB::table('academico_docente_asignatura')->insert(['id' => 1, 'id_docente' => self::DOCENTE, 'id_asignatura' => self::ASIGNATURA, 'activo' => true]);
+        DB::table('academico_carga_academica')->insert(['id_docente_asignatura' => 1, 'id_curso' => self::CURSO, 'activo' => true]);
+        DB::table('academico_sistema_evaluacion_componente')->insert([['id' => 1, 'minimo_notas' => null], ['id' => 2, 'minimo_notas' => null]]);
+
+        // Configuración congelada como la deja fotoConfiguracion: escala 1–5 con un decimal, en centésimas.
+        $config = [
+            'sistema' => ['id' => 1, 'nombre' => 'SIEE'], 'minima' => 100, 'maxima' => 500, 'decimales' => 1, 'redondeo' => 'MITAD_ARRIBA',
+            'componentes' => [
+                ['id' => 1, 'nombre' => 'Procesos', 'abreviatura' => 'P', 'porcentaje' => 5000, 'minimo_notas' => null, 'notas_fijas' => null],
+                ['id' => 2, 'nombre' => 'Fija', 'abreviatura' => 'F', 'porcentaje' => 5000, 'minimo_notas' => null, 'notas_fijas' => ['Examen']],
+            ],
+            'rangos' => [
+                ['id_escala' => 1, 'desde' => 100, 'nombre' => 'Bajo', 'abreviatura' => 'BJ', 'color' => null],
+                ['id_escala' => 2, 'desde' => 300, 'nombre' => 'Alto', 'abreviatura' => 'AL', 'color' => null],
+            ],
+        ];
+        $this->planilla = DB::table('academico_planilla_cuantitativa')->insertGetId([
+            'id_curso' => self::CURSO, 'id_asignatura' => self::ASIGNATURA, 'id_periodo_academico' => self::PERIODO, 'id_sistema' => 1, 'configuracion' => json_encode($config),
+        ]);
+        $actividad = fn (int $comp, string $nombre, int $orden) => DB::table('academico_actividad')->insertGetId(['id_planilla' => $this->planilla, 'id_componente' => $comp, 'nombre' => $nombre, 'descripcion' => $nombre, 'orden' => $orden, 'activo' => true]);
+        $this->a1 = $actividad(1, 'Nota 1', 1);
+        $this->a2 = $actividad(1, 'Nota 2', 2);
+        $this->b1 = $actividad(2, 'Nota 1', 3);
+    }
+
+    private function guardar(array $celdas): array
+    {
+        return $this->s->guardarPlanilla(self::DOCENTE, self::CURSO, self::PERIODO, self::ASIGNATURA,
+            array_map(fn ($c) => ['id_estudiante' => $c[0], 'id_actividad' => $c[1], 'valor' => $c[2]], $celdas));
+    }
+
+    private function valor(int $estudiante, int $actividad): ?string
+    {
+        return DB::table('academico_nota_cuantitativa')->where(['id_estudiante' => $estudiante, 'id_actividad' => $actividad])->value('valor');
+    }
+
+    private function historial(): int
+    {
+        return DB::table('academico_nota_cuantitativa_historial')->where('id_planilla', $this->planilla)->count();
+    }
+
+    public function test_guarda_en_bloque_con_historial_y_cambia_o_borra_celdas(): void
+    {
+        $r = $this->guardar([
+            [self::E1, $this->a1, '4'], [self::E1, $this->a2, '4'], [self::E1, $this->b1, '4'],
+            [self::E2, $this->a1, '2'], [self::E2, $this->a2, '3.5'], [self::E2, $this->b1, '5'],
+        ]);
+        $this->assertFalse($r['error'], $r['message']);
+        $this->assertSame('6 notas guardadas', $r['message']);
+        $this->assertSame(6, DB::table('academico_nota_cuantitativa')->count());
+        $this->assertSame(6, $this->historial());
+        $this->assertSame(0, DB::table('academico_nota_cuantitativa')->whereNull('created_at')->count());
+        $this->assertSame(0, DB::table('academico_nota_cuantitativa_historial')->whereNull('created_at')->count());
+        $e1 = collect($r['data']['estudiantes'])->firstWhere('id_user', self::E1)['resultado'];
+        $this->assertSame('COMPLETA', $e1['estado']);
+        $this->assertEquals(4, $e1['definitiva']);
+
+        // Repetir lo mismo no escribe nada.
+        $this->assertSame('No había cambios que guardar', $this->guardar([[self::E1, $this->a1, '4']])['message']);
+        $this->assertSame(6, $this->historial());
+
+        // Cambiar una y borrar otra (valor null): la nota cambia, la otra desaparece, dos filas de historial.
+        $r = $this->guardar([[self::E1, $this->a1, '3'], [self::E2, $this->a2, null]]);
+        $this->assertSame('2 notas guardadas', $r['message']);
+        $this->assertEquals(3, $this->valor(self::E1, $this->a1));
+        $this->assertNull($this->valor(self::E2, $this->a2));
+        $this->assertSame(8, $this->historial());
+        $borrada = DB::table('academico_nota_cuantitativa_historial')->where(['id_estudiante' => self::E2, 'id_actividad' => $this->a2])->orderByDesc('id')->first();
+        $this->assertEquals(3.5, $borrada->valor_anterior);
+        $this->assertNull($borrada->valor_nuevo);
+        $this->assertSame('PARCIAL', collect($r['data']['estudiantes'])->firstWhere('id_user', self::E2)['resultado']['estado']);
+    }
+
+    public function test_todo_o_nada_y_409_si_la_columna_ya_no_esta(): void
+    {
+        // Una nota fuera de la escala: no se guarda ninguna.
+        $r = $this->guardar([[self::E1, $this->a1, '4'], [self::E2, $this->a1, '7']]);
+        $this->assertTrue($r['error']);
+        $this->assertSame(0, DB::table('academico_nota_cuantitativa')->count());
+
+        // Otro docente quitó la columna: 409 y nada guardado (el frontend recarga conservando lo escrito).
+        DB::table('academico_actividad')->where('id', $this->a2)->update(['activo' => false]);
+        $r = $this->guardar([[self::E1, $this->a1, '4'], [self::E1, $this->a2, '4']]);
+        $this->assertTrue($r['error']);
+        $this->assertSame(409, $r['status']);
+        $this->assertSame(0, DB::table('academico_nota_cuantitativa')->count());
+        $this->assertSame(0, $this->historial());
+    }
+
+    public function test_quitar_en_lote_desactiva_las_que_tienen_notas_y_borra_las_demas(): void
+    {
+        $this->guardar([[self::E1, $this->a1, '4']]);
+        $quitar = fn (array $ids) => $this->s->quitarActividades(self::DOCENTE, self::CURSO, self::PERIODO, self::ASIGNATURA, $ids);
+
+        // Todo o nada: con una ajena, o con una de componente fijo, no se quita ninguna.
+        $this->assertTrue($quitar([$this->a1, 999])['error']);
+        $this->assertTrue($quitar([$this->a2, $this->b1])['error']);
+        $this->assertSame(3, DB::table('academico_actividad')->where('activo', true)->count());
+
+        $r = $quitar([$this->a1, $this->a2]);
+        $this->assertFalse($r['error'], $r['message']);
+        $this->assertFalse((bool) DB::table('academico_actividad')->where('id', $this->a1)->value('activo'));
+        $this->assertEquals(4, $this->valor(self::E1, $this->a1), 'la nota de una columna desactivada se conserva');
+        $this->assertFalse(DB::table('academico_actividad')->where('id', $this->a2)->exists(), 'sin notas se borra');
+        $this->assertTrue($quitar([$this->a1])['error'], 'ya quitada');
+    }
+}
