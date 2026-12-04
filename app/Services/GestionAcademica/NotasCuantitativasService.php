@@ -258,24 +258,42 @@ class NotasCuantitativasService extends Service
      */
     public function quitarActividad(int $idDocente, int $idCurso, int $idPeriodo, int $idAsignatura, int $idActividad): array
     {
+        return $this->quitarActividades($idDocente, $idCurso, $idPeriodo, $idAsignatura, [$idActividad]);
+    }
+
+    /**
+     * Quita varias notas de la planilla, todas o ninguna (misma regla que quitarActividad: con
+     * calificaciones se desactiva, sin ellas se borra). Las de componentes fijos no se tocan.
+     *
+     * @param  array<int, int>  $ids
+     */
+    public function quitarActividades(int $idDocente, int $idCurso, int $idPeriodo, int $idAsignatura, array $ids): array
+    {
         try {
             $ctx = self::planillaEditable($idDocente, $idCurso, $idPeriodo, $idAsignatura);
             if (isset($ctx['error'])) {
                 return $ctx;
             }
-            $actividad = Actividad::where('id_planilla', $ctx['planilla']->id)->where('activo', true)->find($idActividad);
-            if (! $actividad) {
-                return ['error' => true, 'message' => 'Esa nota no es de esta planilla o ya se quitó.'];
+            $ids = array_values(array_unique(array_map('intval', $ids)));
+            $actividades = Actividad::where('id_planilla', $ctx['planilla']->id)->where('activo', true)->whereIn('id', $ids)->get();
+            if (! $ids || $actividades->count() !== count($ids)) {
+                return ['error' => true, 'message' => count($ids) === 1 ? 'Esa nota no es de esta planilla o ya se quitó.' : 'No se quitó ninguna: una de las notas no es de esta planilla o ya se quitó.'];
             }
-            if (self::esFijo($ctx['planilla'], $actividad->id_componente)) {
+            if ($actividades->contains(fn (Actividad $a) => self::esFijo($ctx['planilla'], $a->id_componente))) {
                 return ['error' => true, 'message' => self::MSJ_FIJAS];
             }
-            $conNotas = NotaCuantitativa::where('id_actividad', $actividad->id)->exists();
-            $conNotas ? $actividad->update(['activo' => false]) : $actividad->delete();
+            $conNotas = NotaCuantitativa::whereIn('id_actividad', $ids)->distinct()->pluck('id_actividad')->map(fn ($x) => (int) $x)->all();
+            DB::transaction(function () use ($ids, $conNotas) {
+                Actividad::whereIn('id', $conNotas)->update(['activo' => false]);
+                Actividad::whereIn('id', array_diff($ids, $conNotas))->delete();
+            });
+
+            $n = count($ids);
+            $quitadas = $n === 1 ? 'Nota quitada' : "{$n} notas quitadas";
 
             return ['error' => false, 'message' => $conNotas
-                ? 'Nota quitada: sus calificaciones ya no cuentan en el promedio y quedan guardadas en el historial.'
-                : 'Nota quitada', 'data' => self::datosPlanilla($ctx['planilla'], $ctx)];
+                ? "{$quitadas}: sus calificaciones ya no cuentan en el promedio y quedan guardadas en el historial."
+                : $quitadas, 'data' => self::datosPlanilla($ctx['planilla'], $ctx)];
         } catch (Throwable $e) {
             return self::fallo($e);
         }

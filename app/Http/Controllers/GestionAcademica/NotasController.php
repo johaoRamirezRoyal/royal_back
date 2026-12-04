@@ -409,6 +409,17 @@ class NotasController extends Controller implements HasMiddleware
         return $this->apiResponse($this->cuantitativas->quitarActividad($request->user()->id_user, $b['id_curso'], $b['id_periodo'], $b['id_asignatura'], $id));
     }
 
+    /** { id_curso, id_periodo, id_asignatura, ids: [id_actividad] }: quita varias notas, todas o ninguna. */
+    public function quitarActividades(Request $request)
+    {
+        $b = $request->validate($this->reglasActividad(false) + [
+            'ids' => ['required', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['required', 'integer'],
+        ]);
+
+        return $this->apiResponse($this->cuantitativas->quitarActividades($request->user()->id_user, $b['id_curso'], $b['id_periodo'], $b['id_asignatura'], $b['ids']));
+    }
+
     /** ?id_curso&id_periodo: notas numéricas del curso por asignatura (mismo acceso que /curso). */
     public function vistaCursoCuantitativa(Request $request)
     {

@@ -576,6 +576,7 @@ Route::prefix('/notas')->group(function () {
     Route::post('/planilla-cuantitativa/actividades', [NotasController::class, 'crearActividad'])->middleware($docente);
     Route::put('/planilla-cuantitativa/actividades/{id}', [NotasController::class, 'editarActividad'])->whereNumber('id')->middleware($docente);
     Route::delete('/planilla-cuantitativa/actividades/{id}', [NotasController::class, 'quitarActividad'])->whereNumber('id')->middleware($docente);
+    Route::post('/planilla-cuantitativa/actividades/quitar', [NotasController::class, 'quitarActividades'])->middleware($docente);
     // Notas del curso, parte numérica (como /curso) y ajuste de la definitiva (154 del nivel, con motivo).
     Route::get('/curso-cuantitativo', [NotasController::class, 'vistaCursoCuantitativa'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...$referentes], [TipoPerfil::DOCENTE]));
     Route::get('/historial-cuantitativo', [NotasController::class, 'historialCuantitativo'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...$referentes], [TipoPerfil::DOCENTE]));
