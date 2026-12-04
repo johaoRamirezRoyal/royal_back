@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Models\GestionAcademica\EscalaValoracion;
 use App\Models\GestionAcademica\Proposito;
 use App\Models\Usuarios\NivelAcademico;
+use App\Models\GestionAcademica\SistemaEvaluacion;
+use App\Services\GestionAcademica\NotasCuantitativasService;
 use App\Services\GestionAcademica\NotasService;
 use App\Services\Usuarios\PermisosPerfil;
 use App\Support\Permiso;
@@ -16,11 +18,11 @@ use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Validation\Rule;
 
 /**
- * Notas cualitativas (ver docs/contexto/modulos/notas.md). Controller aparte de
+ * Notas cualitativas y cuantitativas (ver docs/contexto/modulos/notas.md). Controller aparte de
  * GestionAcademicaController: calificar es autoservicio del docente y la consulta (152) no
- * debe abrir nada más del módulo.
+ * debe abrir nada más del módulo. Lo cuantitativo va en NotasCuantitativasService.
  *
- * - Escala, propósitos y método por nivel: opción 99.
+ * - Escala, propósitos, método por nivel y sistemas de evaluación numérica: opción 99.
  * - Referentes y su estado (guardar referentes, ver plan, cambiar estado): los docentes con carga
  *   en el grado (cada uno en sus asignaturas) y quien tenga la 153 (gestionar) o la 154 (aprobar)
  *   en su nivel. El service decide qué acción cabe en cada estado y qué asignaturas edita cada uno.
@@ -39,22 +41,23 @@ class NotasController extends Controller implements HasMiddleware
                 'listarEscalas', 'crearEscala', 'actualizarEscala', 'ordenarEscalas',
                 'listarPropositos', 'crearProposito', 'actualizarProposito', 'ordenarPropositos', 'tituloPropositoBoletin', 'cambiarTituloPropositoBoletin',
                 'listarMetodosNivel', 'cambiarMetodoNivel',
+                'listarSistemas', 'crearSistema', 'actualizarSistema', 'asignarSistemaNivel',
             ]),
             new Middleware(Permiso::ruta(self::REFERENTES, [TipoPerfil::DOCENTE]), only: ['guardarReferentes', 'cambiarEstadoPlan']),
             new Middleware(Permiso::ruta(self::REFERENTES), only: ['gradosReferentes']),
-            new Middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...self::REFERENTES], [TipoPerfil::DOCENTE]), only: ['verPlan', 'vistaCurso', 'boletinesEstudiante']),
+            new Middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...self::REFERENTES], [TipoPerfil::DOCENTE]), only: ['verPlan', 'vistaCurso', 'boletinesEstudiante', 'vistaCursoCuantitativa', 'historialCuantitativo']),
             // Las fotos del curso también las bajan 172 (su nivel) y 173 (todos) desde el Registro de boletines.
             new Middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...self::REFERENTES, ...self::BOLETINES], [TipoPerfil::DOCENTE]), only: ['boletinesCurso']),
             // Asistencia del boletín a mano: el director (tipo Docente) o 154; el service afina.
             new Middleware(Permiso::ruta([Permiso::REFERENTES_APROBAR], [TipoPerfil::DOCENTE]), only: ['guardarAsistenciaManual']),
-            new Middleware(Permiso::ruta([], [TipoPerfil::DOCENTE]), only: ['misCursos', 'planilla', 'guardarPlanilla', 'planillaDescriptiva', 'guardarPlanillaDescriptiva', 'guardarObservaciones']),
-            new Middleware(Permiso::ruta([Permiso::REFERENTES_APROBAR]), only: ['ajustar', 'cerrar', 'cerrarNivel', 'reabrirCierre']),
+            new Middleware(Permiso::ruta([], [TipoPerfil::DOCENTE]), only: ['misCursos', 'planilla', 'guardarPlanilla', 'planillaCuantitativa', 'guardarPlanillaCuantitativa', 'crearActividad', 'editarActividad', 'quitarActividad', 'planillaDescriptiva', 'guardarPlanillaDescriptiva', 'guardarObservaciones']),
+            new Middleware(Permiso::ruta([Permiso::REFERENTES_APROBAR]), only: ['ajustar', 'ajustarCuantitativa', 'cerrar', 'cerrarNivel', 'reabrirCierre']),
             new Middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...self::REFERENTES]), only: ['filtrosCursos']),
             new Middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...self::REFERENTES, ...self::BOLETINES]), only: ['registroBoletines']),
         ];
     }
 
-    public function __construct(private NotasService $service) {}
+    public function __construct(private NotasService $service, private NotasCuantitativasService $cuantitativas) {}
 
     /**
      * Quién pide, para NotasService: si gestiona (153) o aprueba (154) referentes y en qué niveles
@@ -87,6 +90,8 @@ class NotasController extends Controller implements HasMiddleware
             'niveles.*' => ['integer', 'distinct', 'exists:nivel_academico,id'],
             'nombre' => ['required', 'string', 'max:50'],
             'abreviatura' => ['nullable', 'string', 'max:10'],
+            // Equivalencia con la escala nacional (Decreto 1290); null = sin definir.
+            'equivalencia_nacional' => ['nullable', Rule::in(EscalaValoracion::EQUIVALENCIAS)],
             'descripcion' => ['nullable', 'string', 'max:500'],
             'color' => ['nullable', 'string', 'max:20'],
             'orden' => ['nullable', 'integer', 'min:0'],
@@ -189,6 +194,61 @@ class NotasController extends Controller implements HasMiddleware
         return $this->apiResponse($this->service->cambiarMetodoNivel($id, $body['metodo']));
     }
 
+    // ─── Sistemas de evaluación (notas cuantitativas) ───────────
+
+    /** Forma; las reglas de negocio (100 %, rangos, decimales) las valida CalculoCuantitativo. */
+    private function reglasSistema(): array
+    {
+        return [
+            'nombre' => ['required', 'string', 'max:80'],
+            'nota_minima' => ['required', 'numeric', 'min:0', 'max:9999.99'],
+            'nota_maxima' => ['required', 'numeric', 'min:0', 'max:9999.99'],
+            'decimales' => ['required', 'integer', 'between:0,2'],
+            'redondeo' => ['required', Rule::in(SistemaEvaluacion::REDONDEOS)],
+            'activo' => ['nullable', 'boolean'],
+            // Lista completa, en orden. Los que no vienen se desactivan.
+            'componentes' => ['required', 'array', 'min:1', 'max:10'],
+            'componentes.*.id' => ['nullable', 'integer'],
+            'componentes.*.nombre' => ['required', 'string', 'max:80'],
+            'componentes.*.abreviatura' => ['nullable', 'string', 'max:10'],
+            'componentes.*.descripcion' => ['nullable', 'string', 'max:500'],
+            'componentes.*.porcentaje' => ['required', 'numeric', 'min:0', 'max:100'],
+            // Opcional: la planilla avisa si el docente creó menos notas en el componente (no impide guardar).
+            'componentes.*.minimo_notas' => ['nullable', 'integer', 'between:1,30'],
+            // Columnas fijas: las notas del componente las define la institución (descripción de cada una); null = las crea el docente.
+            'componentes.*.notas_fijas' => ['nullable', 'array', 'min:1', 'max:30'],
+            'componentes.*.notas_fijas.*' => ['required', 'string', 'max:120'],
+            'componentes.*.activo' => ['nullable', 'boolean'],
+            // Desde qué nota empieza cada desempeño (se reemplazan todos).
+            'rangos' => ['required', 'array', 'min:1', 'max:20'],
+            'rangos.*.id_escala' => ['required', 'integer', 'exists:academico_escala_valoracion,id'],
+            'rangos.*.desde' => ['required', 'numeric', 'min:0', 'max:9999.99'],
+        ];
+    }
+
+    public function listarSistemas()
+    {
+        return $this->apiResponse($this->cuantitativas->listarSistemas());
+    }
+
+    public function crearSistema(Request $request)
+    {
+        return $this->apiResponse($this->cuantitativas->guardarSistema($request->validate($this->reglasSistema())));
+    }
+
+    public function actualizarSistema(Request $request, int $id)
+    {
+        return $this->apiResponse($this->cuantitativas->guardarSistema($request->validate($this->reglasSistema()), $id));
+    }
+
+    /** { id_sistema_evaluacion: id | null } */
+    public function asignarSistemaNivel(Request $request, int $id)
+    {
+        $body = $request->validate(['id_sistema_evaluacion' => ['present', 'nullable', 'integer']]);
+
+        return $this->apiResponse($this->cuantitativas->asignarSistemaNivel($id, $body['id_sistema_evaluacion']));
+    }
+
     // ─── Referentes ─────────────────────────────────────────────
 
     private function reglasCursoPeriodo(): array
@@ -285,6 +345,104 @@ class NotasController extends Controller implements HasMiddleware
         $q = $request->validate($this->reglasCursoPeriodo() + ['id_asignatura' => ['required', 'integer']]);
 
         return $this->apiResponse($this->service->planilla($request->user()->id_user, $q['id_curso'], $q['id_periodo'], $q['id_asignatura']));
+    }
+
+    /** ?id_curso&id_periodo&id_asignatura: planilla numérica del docente con carga en esa asignatura (la crea la primera vez). */
+    public function planillaCuantitativa(Request $request)
+    {
+        $q = $request->validate($this->reglasCursoPeriodo() + ['id_asignatura' => ['required', 'integer']]);
+
+        return $this->apiResponse($this->cuantitativas->planilla($request->user()->id_user, $q['id_curso'], $q['id_periodo'], $q['id_asignatura']));
+    }
+
+    /** { id_curso, id_periodo, id_asignatura, notas: [{ id_estudiante, id_actividad, valor|null }] }: solo las celdas que cambiaron. */
+    public function guardarPlanillaCuantitativa(Request $request)
+    {
+        $body = $request->validate($this->reglasCursoPeriodo() + [
+            'id_asignatura' => ['required', 'integer'],
+            'notas' => ['present', 'array', 'max:5000'],
+            'notas.*.id_estudiante' => ['required', 'integer'],
+            'notas.*.id_actividad' => ['required', 'integer'],
+            // Número con punto ("88.5"); la escala y los decimales los valida CalculoCuantitativo.
+            'notas.*.valor' => ['present', 'nullable', 'numeric', 'min:0', 'max:9999.99'],
+        ]);
+
+        return $this->apiResponse($this->cuantitativas->guardarPlanilla($request->user()->id_user, $body['id_curso'], $body['id_periodo'], $body['id_asignatura'], $body['notas']));
+    }
+
+    /** Curso, periodo y asignatura de la planilla, más los datos de una nota (columna). */
+    private function reglasActividad(bool $conDatos): array
+    {
+        return $this->reglasCursoPeriodo() + ['id_asignatura' => ['required', 'integer']] + ($conDatos ? [
+            'descripcion' => ['required', 'string', 'max:120'],
+            'fecha' => ['nullable', 'date_format:Y-m-d'],
+        ] : []);
+    }
+
+    /** { id_curso, id_periodo, id_asignatura, id_componente, notas: [{ descripcion, fecha? }] }: una o varias notas nuevas en un componente. */
+    public function crearActividad(Request $request)
+    {
+        $b = $request->validate($this->reglasActividad(false) + [
+            'id_componente' => ['required', 'integer'],
+            // Una o varias notas, todas o ninguna.
+            'notas' => ['required', 'array', 'min:1', 'max:30'],
+            'notas.*.descripcion' => ['required', 'string', 'max:120'],
+            'notas.*.fecha' => ['nullable', 'date_format:Y-m-d'],
+        ], ['notas.*.descripcion.required' => 'Escribe qué es cada nota (su descripción).']);
+
+        return $this->apiResponse($this->cuantitativas->crearActividades($request->user()->id_user, $b['id_curso'], $b['id_periodo'], $b['id_asignatura'], $b['id_componente'], $b['notas']));
+    }
+
+    /** { id_curso, id_periodo, id_asignatura, descripcion, fecha? }: cambia la descripción o la fecha de una nota. */
+    public function editarActividad(Request $request, int $id)
+    {
+        $b = $request->validate($this->reglasActividad(true), ['descripcion.required' => 'Escribe qué es la nota (su descripción).']);
+
+        return $this->apiResponse($this->cuantitativas->editarActividad($request->user()->id_user, $b['id_curso'], $b['id_periodo'], $b['id_asignatura'], $id, $b['descripcion'], $b['fecha'] ?? null));
+    }
+
+    /** { id_curso, id_periodo, id_asignatura }: quita una nota (con calificaciones, se desactiva). */
+    public function quitarActividad(Request $request, int $id)
+    {
+        $b = $request->validate($this->reglasActividad(false));
+
+        return $this->apiResponse($this->cuantitativas->quitarActividad($request->user()->id_user, $b['id_curso'], $b['id_periodo'], $b['id_asignatura'], $id));
+    }
+
+    /** ?id_curso&id_periodo: notas numéricas del curso por asignatura (mismo acceso que /curso). */
+    public function vistaCursoCuantitativa(Request $request)
+    {
+        $q = $request->validate($this->reglasCursoPeriodo());
+        $actor = $this->actor($request);
+        if (! $this->veCursoCompleto($request, $actor, $q['id_curso'])) {
+            return $this->error('No tienes acceso a las notas de este curso', 403);
+        }
+
+        return $this->apiResponse($this->cuantitativas->vistaCurso($actor, $q['id_curso'], $q['id_periodo']));
+    }
+
+    /** ?id_curso&id_periodo&id_asignatura&id_estudiante: cambios de sus notas y ajustes (mismo acceso que /curso). */
+    public function historialCuantitativo(Request $request)
+    {
+        $q = $request->validate($this->reglasCursoPeriodo() + ['id_asignatura' => ['required', 'integer'], 'id_estudiante' => ['required', 'integer']]);
+        if (! $this->veCursoCompleto($request, $this->actor($request), $q['id_curso'])) {
+            return $this->error('No tienes acceso a las notas de este curso', 403);
+        }
+
+        return $this->apiResponse($this->cuantitativas->historial($q['id_curso'], $q['id_periodo'], $q['id_asignatura'], $q['id_estudiante']));
+    }
+
+    /** { id_curso, id_periodo, id_asignatura, id_estudiante, valor|null, motivo }: ajuste de la definitiva (154; el service exige su nivel). */
+    public function ajustarCuantitativa(Request $request)
+    {
+        $body = $request->validate($this->reglasCursoPeriodo() + [
+            'id_asignatura' => ['required', 'integer'],
+            'id_estudiante' => ['required', 'integer'],
+            'valor' => ['present', 'nullable', 'numeric', 'min:0', 'max:9999.99'],
+            'motivo' => ['required', 'string', 'max:500'],
+        ], ['motivo.required' => 'Escribe el motivo del ajuste.']);
+
+        return $this->apiResponse($this->cuantitativas->ajustar($this->actor($request), $body['id_curso'], $body['id_periodo'], $body['id_asignatura'], $body['id_estudiante'], $body['valor'], $body['motivo']));
     }
 
     /** { id_curso, id_periodo, id_asignatura, estudiantes: [{ id_estudiante, notas: [{ id_referente, id_escala|null }] }] } */

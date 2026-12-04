@@ -1028,3 +1028,78 @@ create table `tramite_correos` (`id` bigint unsigned not null auto_increment pri
 alter table `tramite_correos` add index `tramite_correos_id_tramite_index`(`id_tramite`);
 SET @batch = (SELECT COALESCE(MAX(batch), 0) + 1 FROM migrations);
 INSERT INTO migrations (migration, batch) SELECT '2026_11_26_090000_create_tramite_correos_table', @batch FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM migrations WHERE migration = '2026_11_26_090000_create_tramite_correos_table');
+
+-- ---
+-- 2026_12_03_100000_create_academico_sistema_evaluacion_tables.php
+-- Notas cuantitativas, fase 1: sistemas de evaluación numérica (escala, componentes con porcentaje,
+-- desde qué nota empieza cada desempeño), qué sistema usa cada nivel y la equivalencia nacional de
+-- cada desempeño. Se aplica en CADA base de colegio. nivel_academico.id_sistema_evaluacion va sin FK
+-- (nivel_academico es MyISAM en producción).
+create table `academico_sistema_evaluacion` (`id` int not null auto_increment primary key, `nombre` varchar(80) not null, `nota_minima` decimal(6, 2) not null, `nota_maxima` decimal(6, 2) not null, `decimales` tinyint unsigned not null default '1', `redondeo` varchar(15) not null default 'MITAD_ARRIBA', `activo` tinyint(1) not null default '1', `created_at` timestamp null, `updated_at` timestamp null) default character set utf8mb4 collate 'utf8mb4_unicode_ci' engine = InnoDB;
+create table `academico_sistema_evaluacion_componente` (`id` int not null auto_increment primary key, `id_sistema` int not null, `nombre` varchar(80) not null, `abreviatura` varchar(10) null, `descripcion` varchar(500) null, `porcentaje` decimal(5, 2) not null, `cantidad_notas` tinyint unsigned not null default '1', `calculo` varchar(15) not null default 'PROMEDIO', `orden` smallint unsigned not null default '0', `activo` tinyint(1) not null default '1', `created_at` timestamp null, `updated_at` timestamp null) default character set utf8mb4 collate 'utf8mb4_unicode_ci' engine = InnoDB;
+alter table `academico_sistema_evaluacion_componente` add constraint `academico_sistema_evaluacion_componente_id_sistema_foreign` foreign key (`id_sistema`) references `academico_sistema_evaluacion` (`id`);
+create table `academico_sistema_evaluacion_rango` (`id` int not null auto_increment primary key, `id_sistema` int not null, `id_escala` int not null, `desde` decimal(6, 2) not null, `created_at` timestamp null, `updated_at` timestamp null) default character set utf8mb4 collate 'utf8mb4_unicode_ci' engine = InnoDB;
+alter table `academico_sistema_evaluacion_rango` add constraint `academico_sistema_evaluacion_rango_id_sistema_foreign` foreign key (`id_sistema`) references `academico_sistema_evaluacion` (`id`) on delete cascade;
+alter table `academico_sistema_evaluacion_rango` add constraint `academico_sistema_evaluacion_rango_id_escala_foreign` foreign key (`id_escala`) references `academico_escala_valoracion` (`id`);
+alter table `academico_sistema_evaluacion_rango` add unique `uq_rango_sistema_escala`(`id_sistema`, `id_escala`);
+alter table `academico_sistema_evaluacion_rango` add unique `uq_rango_sistema_desde`(`id_sistema`, `desde`);
+alter table `nivel_academico` add `id_sistema_evaluacion` int null after `metodo_calificacion`;
+alter table `academico_escala_valoracion` add `equivalencia_nacional` varchar(10) null after `abreviatura`;
+SET @batch = (SELECT COALESCE(MAX(batch), 0) + 1 FROM migrations);
+INSERT INTO migrations (migration, batch) SELECT '2026_12_03_100000_create_academico_sistema_evaluacion_tables', @batch FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM migrations WHERE migration = '2026_12_03_100000_create_academico_sistema_evaluacion_tables');
+
+-- ---
+-- 2026_12_03_110000_create_academico_planilla_cuantitativa_tables.php
+-- Notas cuantitativas, fase 3: planilla numérica por curso + asignatura + periodo (con la foto JSON de la
+-- configuración), sus columnas (actividades), las notas y su historial. Se aplica en CADA base de colegio.
+-- id_curso, id_asignatura e id_periodo_academico sin FK (MyISAM en algunas bases).
+create table `academico_planilla_cuantitativa` (`id` int not null auto_increment, `id_curso` int not null, `id_asignatura` int not null, `id_periodo_academico` int not null, `id_sistema` int not null, `configuracion` json not null, `created_at` timestamp null, `updated_at` timestamp null, primary key (`id`)) default character set utf8mb4 collate 'utf8mb4_unicode_ci' engine = InnoDB;
+alter table `academico_planilla_cuantitativa` add constraint `academico_planilla_cuantitativa_id_sistema_foreign` foreign key (`id_sistema`) references `academico_sistema_evaluacion` (`id`);
+alter table `academico_planilla_cuantitativa` add unique `uq_planilla_cuantitativa`(`id_curso`, `id_asignatura`, `id_periodo_academico`);
+alter table `academico_planilla_cuantitativa` add index `ix_planilla_cuantitativa_curso_periodo`(`id_curso`, `id_periodo_academico`);
+create table `academico_actividad` (`id` int not null auto_increment, `id_planilla` int not null, `id_componente` int not null, `nombre` varchar(60) not null, `orden` smallint unsigned not null default '0', `activo` tinyint(1) not null default '1', `created_at` timestamp null, `updated_at` timestamp null, primary key (`id`)) default character set utf8mb4 collate 'utf8mb4_unicode_ci' engine = InnoDB;
+alter table `academico_actividad` add constraint `academico_actividad_id_planilla_foreign` foreign key (`id_planilla`) references `academico_planilla_cuantitativa` (`id`);
+alter table `academico_actividad` add constraint `academico_actividad_id_componente_foreign` foreign key (`id_componente`) references `academico_sistema_evaluacion_componente` (`id`);
+create table `academico_nota_cuantitativa` (`id` int not null auto_increment, `id_actividad` int not null, `id_estudiante` int not null, `id_curso` int not null, `valor` decimal(6, 2) not null, `id_docente` int not null, `created_at` timestamp null, `updated_at` timestamp null, primary key (`id`)) default character set utf8mb4 collate 'utf8mb4_unicode_ci' engine = InnoDB;
+alter table `academico_nota_cuantitativa` add constraint `academico_nota_cuantitativa_id_actividad_foreign` foreign key (`id_actividad`) references `academico_actividad` (`id`);
+alter table `academico_nota_cuantitativa` add constraint `academico_nota_cuantitativa_id_estudiante_foreign` foreign key (`id_estudiante`) references `usuarios` (`id_user`);
+alter table `academico_nota_cuantitativa` add constraint `academico_nota_cuantitativa_id_docente_foreign` foreign key (`id_docente`) references `usuarios` (`id_user`);
+alter table `academico_nota_cuantitativa` add unique `uq_nota_cuantitativa`(`id_actividad`, `id_estudiante`);
+alter table `academico_nota_cuantitativa` add index `ix_nota_cuantitativa_curso`(`id_curso`);
+create table `academico_nota_cuantitativa_historial` (`id` int not null auto_increment, `id_planilla` int not null, `id_estudiante` int not null, `id_actividad` int null, `tipo` varchar(10) not null, `valor_anterior` decimal(6, 2) null, `valor_nuevo` decimal(6, 2) null, `motivo` varchar(500) null, `id_usuario` int not null, `fuera_de_plazo` tinyint(1) not null default '0', `created_at` timestamp not null default CURRENT_TIMESTAMP, primary key (`id`)) default character set utf8mb4 collate 'utf8mb4_unicode_ci' engine = InnoDB;
+alter table `academico_nota_cuantitativa_historial` add constraint `academico_nota_cuantitativa_historial_id_planilla_foreign` foreign key (`id_planilla`) references `academico_planilla_cuantitativa` (`id`);
+alter table `academico_nota_cuantitativa_historial` add index `ix_historial_cuantitativo`(`id_planilla`, `id_estudiante`);
+SET @batch = (SELECT COALESCE(MAX(batch), 0) + 1 FROM migrations);
+INSERT INTO migrations (migration, batch) SELECT '2026_12_03_110000_create_academico_planilla_cuantitativa_tables', @batch FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM migrations WHERE migration = '2026_12_03_110000_create_academico_planilla_cuantitativa_tables');
+
+-- ---
+-- 2026_12_03_120000_create_academico_definitiva_ajuste_table.php
+-- Notas cuantitativas, fase 4: ajuste de coordinación (154) a la definitiva de un estudiante en una planilla,
+-- con motivo obligatorio. Se aplica en CADA base de colegio.
+create table `academico_definitiva_ajuste` (`id` int not null auto_increment, `id_planilla` int not null, `id_estudiante` int not null, `valor` decimal(6, 2) not null, `motivo` varchar(500) not null, `id_usuario` int not null, `created_at` timestamp null, `updated_at` timestamp null, primary key (`id`)) default character set utf8mb4 collate 'utf8mb4_unicode_ci' engine = InnoDB;
+alter table `academico_definitiva_ajuste` add constraint `academico_definitiva_ajuste_id_planilla_foreign` foreign key (`id_planilla`) references `academico_planilla_cuantitativa` (`id`);
+alter table `academico_definitiva_ajuste` add constraint `academico_definitiva_ajuste_id_estudiante_foreign` foreign key (`id_estudiante`) references `usuarios` (`id_user`);
+alter table `academico_definitiva_ajuste` add constraint `academico_definitiva_ajuste_id_usuario_foreign` foreign key (`id_usuario`) references `usuarios` (`id_user`);
+alter table `academico_definitiva_ajuste` add unique `uq_definitiva_ajuste`(`id_planilla`, `id_estudiante`);
+SET @batch = (SELECT COALESCE(MAX(batch), 0) + 1 FROM migrations);
+INSERT INTO migrations (migration, batch) SELECT '2026_12_03_120000_create_academico_definitiva_ajuste_table', @batch FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM migrations WHERE migration = '2026_12_03_120000_create_academico_definitiva_ajuste_table');
+
+-- ---
+-- 2026_12_03_130000_columnas_del_docente_en_planilla_cuantitativa.php
+-- Notas cuantitativas: el docente crea las notas (columnas) de su planilla. Descripción y fecha en cada
+-- nota; el componente deja de traer columnas (cantidad_notas) y gana un mínimo opcional (minimo_notas).
+-- Se aplica en CADA base de colegio.
+alter table `academico_actividad` add `descripcion` varchar(120) null after `nombre`, add `fecha` date null after `descripcion`;
+alter table `academico_sistema_evaluacion_componente` add `minimo_notas` tinyint unsigned null after `porcentaje`;
+alter table `academico_sistema_evaluacion_componente` drop `cantidad_notas`;
+SET @batch = (SELECT COALESCE(MAX(batch), 0) + 1 FROM migrations);
+INSERT INTO migrations (migration, batch) SELECT '2026_12_03_130000_columnas_del_docente_en_planilla_cuantitativa', @batch FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM migrations WHERE migration = '2026_12_03_130000_columnas_del_docente_en_planilla_cuantitativa');
+
+-- ---
+-- 2026_12_04_100000_add_notas_fijas_to_academico_sistema_evaluacion_componente.php
+-- Notas cuantitativas: componentes con notas fijas (las define la institución; el docente califica en ellas
+-- pero no las agrega, edita ni quita). null = las crea el docente. Se aplica en CADA base de colegio.
+-- En MariaDB `json` queda como longtext con CHECK json_valid (lo mismo que crea la migración).
+alter table `academico_sistema_evaluacion_componente` add `notas_fijas` json null after `minimo_notas`;
+SET @batch = (SELECT COALESCE(MAX(batch), 0) + 1 FROM migrations);
+INSERT INTO migrations (migration, batch) SELECT '2026_12_04_100000_add_notas_fijas_to_academico_sistema_evaluacion_componente', @batch FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM migrations WHERE migration = '2026_12_04_100000_add_notas_fijas_to_academico_sistema_evaluacion_componente');

@@ -23,12 +23,20 @@ class NivelAcademico extends Model
         'id',
         'nombre',
         'metodo_calificacion',
+        // Sistema de evaluación numérica (CUANTITATIVA / AMBAS). Sin FK: ver NotasCuantitativasService.
+        'id_sistema_evaluacion',
     ];
 
     /** ¿Se califica con desempeños por indicadores (planilla cualitativa)? */
     public static function califCualitativa(?string $metodo): bool
     {
         return in_array($metodo ?? self::CUALITATIVA, [self::CUALITATIVA, self::AMBAS], true);
+    }
+
+    /** ¿Se califica con nota numérica (planilla cuantitativa)? */
+    public static function califNumerica(?string $metodo): bool
+    {
+        return in_array($metodo, [self::CUANTITATIVA, self::AMBAS], true);
     }
 
     public function niveles(): HasMany

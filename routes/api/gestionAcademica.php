@@ -549,6 +549,11 @@ Route::prefix('/notas')->group(function () {
     Route::put('/propositos/{id}', [NotasController::class, 'actualizarProposito'])->whereNumber('id')->middleware($escala);
     Route::get('/metodos-nivel', [NotasController::class, 'listarMetodosNivel'])->middleware($escala);
     Route::put('/metodos-nivel/{id}', [NotasController::class, 'cambiarMetodoNivel'])->whereNumber('id')->middleware($escala);
+    // Notas cuantitativas: sistemas de evaluación (escala numérica, componentes, rangos) y cuál usa cada nivel. 99.
+    Route::put('/metodos-nivel/{id}/sistema', [NotasController::class, 'asignarSistemaNivel'])->whereNumber('id')->middleware($escala);
+    Route::get('/sistemas-evaluacion', [NotasController::class, 'listarSistemas'])->middleware($escala);
+    Route::post('/sistemas-evaluacion', [NotasController::class, 'crearSistema'])->middleware($escala);
+    Route::put('/sistemas-evaluacion/{id}', [NotasController::class, 'actualizarSistema'])->whereNumber('id')->middleware($escala);
 
     Route::put('/referentes', [NotasController::class, 'guardarReferentes'])->middleware(Permiso::ruta($referentes, [TipoPerfil::DOCENTE]));
     Route::get('/referentes/grados', [NotasController::class, 'gradosReferentes'])->middleware(Permiso::ruta($referentes));
@@ -564,6 +569,17 @@ Route::prefix('/notas')->group(function () {
     // Evaluación descriptiva (grados DESCRIPTIVA): textos por campo de cada propósito.
     Route::get('/planilla-descriptiva', [NotasController::class, 'planillaDescriptiva'])->middleware($docente);
     Route::put('/planilla-descriptiva', [NotasController::class, 'guardarPlanillaDescriptiva'])->middleware($docente);
+    // Notas cuantitativas: planilla numérica del docente con carga en la asignatura (curso + asignatura + periodo).
+    Route::get('/planilla-cuantitativa', [NotasController::class, 'planillaCuantitativa'])->middleware($docente);
+    Route::put('/planilla-cuantitativa', [NotasController::class, 'guardarPlanillaCuantitativa'])->middleware($docente);
+    // Notas (columnas) que crea el docente en su planilla: descripción obligatoria y fecha opcional.
+    Route::post('/planilla-cuantitativa/actividades', [NotasController::class, 'crearActividad'])->middleware($docente);
+    Route::put('/planilla-cuantitativa/actividades/{id}', [NotasController::class, 'editarActividad'])->whereNumber('id')->middleware($docente);
+    Route::delete('/planilla-cuantitativa/actividades/{id}', [NotasController::class, 'quitarActividad'])->whereNumber('id')->middleware($docente);
+    // Notas del curso, parte numérica (como /curso) y ajuste de la definitiva (154 del nivel, con motivo).
+    Route::get('/curso-cuantitativo', [NotasController::class, 'vistaCursoCuantitativa'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...$referentes], [TipoPerfil::DOCENTE]));
+    Route::get('/historial-cuantitativo', [NotasController::class, 'historialCuantitativo'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...$referentes], [TipoPerfil::DOCENTE]));
+    Route::put('/ajuste-cuantitativo', [NotasController::class, 'ajustarCuantitativa'])->middleware(Permiso::ruta([Permiso::REFERENTES_APROBAR]));
     Route::get('/cursos', [NotasController::class, 'filtrosCursos'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...$referentes]));
     Route::get('/curso', [NotasController::class, 'vistaCurso'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...$referentes], [TipoPerfil::DOCENTE]));
     Route::put('/observaciones', [NotasController::class, 'guardarObservaciones'])->middleware($docente);

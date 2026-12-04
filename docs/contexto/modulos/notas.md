@@ -3,7 +3,7 @@
 Sistema de notas. Se está construyendo la **parte cualitativa**: desempeños (escala) por
 **referentes** de cada **grado**, agrupados en **propósitos** y definidos por **asignatura**, con un
 flujo de aprobación antes de calificar y un **boletín trimestral** con historial. La parte
-cuantitativa (nota numérica) está pendiente. Frontend: `frontend/docs/contexto/modulos/notas.md`.
+cuantitativa (nota numérica) está en construcción: ver "Notas cuantitativas". Frontend: `frontend/docs/contexto/modulos/notas.md`.
 
 > **Estado (2026-11-13, rama `feat/notas-cualitativas`).** Las 4 fases hechas (backend y
 > frontend): modelo, propósitos y referentes con su plan; planilla del docente, ajuste del
@@ -238,6 +238,129 @@ Años escolares y periodos académicos (validación de fechas, cruces): ver `ges
 - Los periodos se listan por año vigente **sin filtrar `activo`** (el cron
   `periodos:desactivar-vencidos` los apaga al pasar `fecha_fin`).
 
+## Notas cuantitativas (en construcción, fases 1 a 4: 2026-12-03)
+
+Plan completo, decisiones pendientes y fases: `frontend/docs/plan-notas-cuantitativas.md`. Hecho:
+la configuración, el motor de cálculo, la planilla del docente y Notas del curso con el ajuste de
+coordinación. **Aún no hay cierre ni boletín numéricos** (un curso solo cuantitativo no se cierra).
+
+- **Notas del curso, parte numérica** (fase 4, `vistaCurso`, `GET /curso-cuantitativo`, mismo acceso
+  que `/curso`: `veCursoCompleto`): por asignatura (las de carga activa en el curso y las que ya
+  tienen planilla; `escala` null = sin planilla), el resultado de cada estudiante con el mismo
+  cálculo de la planilla del docente (`calcular` + `formatoResultado`, compartidos). `filtrosCursos`
+  (`GET /cursos`) ya trae los cursos de cualquier método con su `metodo`.
+- **Ajuste** (`academico_definitiva_ajuste`, unique planilla + estudiante; `ajustar`,
+  `PUT /ajuste-cuantitativo`): sobre **la definitiva** de la asignatura, solo **154 del nivel**
+  (`NotasService::apruebaEnNivel`, ahora `public static`), sin cierre y **sin mirar el plazo**, con
+  **motivo obligatorio** (también para quitarlo). Se puede ajustar una planilla incompleta (p. ej. un
+  estudiante que llegó tarde), pero la asignatura tiene que tener planilla. `final` = ajuste ??
+  definitiva (que solo existe completa) y `desempeno_final` sale del motor con el valor final. Cada
+  cambio deja una fila `AJUSTE` en el historial (motivo, quién, `fuera_de_plazo`). El docente ve el
+  ajuste en su planilla. Decisión 9 del plan tomada con la opción mínima (falta confirmarla).
+- **Historial** (`historial`, `GET /historial-cuantitativo`, mismo acceso que `/curso`): notas y
+  ajustes de un estudiante en una planilla, lo más reciente primero (hasta 200). Cada nota se nombra por su componente y su descripción ("PCP · Taller 3"), no por "Nota N": la tabla numera N1, N2… por posición y tras quitar una no coincidirían; las quitadas llevan "(quitada)" (auditoría 2026-12-04).
+- Probado en una transacción deshecha: E1 completo 79,8; E2 parcial 39 → ajuste a 75 (final 75, sigue
+  PARCIAL); rechaza 101, 75,55, sin motivo, coordinador de otro nivel, asignatura sin planilla,
+  estudiante ajeno y quitar un ajuste inexistente; un curso cualitativo no entra.
+- **Auditoría de las fases 1–4 (2026-12-04)**, ajustes:
+  - Guardar en una columna que ya no está activa (otro docente de la asignatura la quitó) responde
+    **409**; la planilla del docente se recarga sola conservando lo demás escrito sin guardar.
+  - `crearActividad` bloquea la fila de la planilla (`lockForUpdate`) antes de numerar: dos creaciones a
+    la vez se hacen una tras otra (el bloqueo de las filas del componente no cubría un componente sin
+    notas). Comprobado con dos procesos: el segundo esperó a que el primero soltara.
+  - Ajustar en un curso que no califica con nota dice eso (antes, "Curso o periodo no encontrado").
+  - `NotasCuantitativasService::fallo`: un error de base de datos (`QueryException`) se registra en el
+    log y responde un texto genérico, sin el SQL, la base ni el host. Solo en este servicio: el resto del
+    backend sigue devolviendo `getMessage()` (patrón general, fuera de este alcance).
+
+- **Sistema de evaluación** (`academico_sistema_evaluacion`, modelo `SistemaEvaluacion`): nombre,
+  `nota_minima`, `nota_maxima`, `decimales` (0–2), `redondeo` (`MITAD_ARRIBA` | `TRUNCAR`), activo.
+  Varios niveles pueden usar el mismo. No se borra; uno que usa algún nivel no se desactiva.
+- **Componentes** (`academico_sistema_evaluacion_componente`): nombre, abreviatura, descripción,
+  `porcentaje`, `minimo_notas` (opcional, 1–30: la planilla avisa si el docente creó menos; no impide
+  guardar ni cambia el cálculo; hasta el 2026-12-03 era `cantidad_notas`, las columnas con que arrancaba
+  la planilla), `calculo` (`PROMEDIO`), orden, activo. Se guardan con el sistema (lista completa, en orden); **los que no vienen se
+  desactivan, nunca se borran** (las planillas los usarán). Los activos suman exactamente 100 %.
+- **Rangos** (`academico_sistema_evaluacion_rango`, unique sistema + desempeño y sistema + desde):
+  solo el **límite inferior** de cada desempeño de `academico_escala_valoracion`; el superior es el
+  inicio del siguiente y el más alto llega a la máxima. El más bajo empieza en la mínima. Así no
+  puede haber vacíos ni solapes. Se reemplazan todos al guardar.
+- **Nivel → sistema**: `nivel_academico.id_sistema_evaluacion` (sin FK: `nivel_academico` es MyISAM
+  en producción). Al asignar (y al guardar un sistema que ya usan niveles) los rangos deben cubrir
+  **exactamente** la escala activa del nivel (`NotasService::escalaDelNivel`, ahora `public static`):
+  ni faltar ni sobrar desempeños. **Cambiar la escala también lo valida** (2026-12-03):
+  `guardarEscala`, dentro de su transacción y ya con el cambio hecho, llama a
+  `NotasCuantitativasService::errorDeCoberturaDeNiveles` con los niveles del desempeño antes y
+  después (todos si alguno de los dos lados es la escala general) y, si un nivel con sistema queda
+  con un desempeño sin rango o con un rango de un desempeño que ya no es suyo (nuevo, desactivado o
+  movido de nivel), deshace y responde "No se guardó el desempeño. …". Se probó en una transacción
+  deshecha: rechaza crear uno para el nivel, desactivarlo y quitarle el nivel; deja editar la
+  descripción, crear uno general cuando el nivel tiene escala propia y cambiar niveles sin sistema.
+- **Equivalencia nacional** (`academico_escala_valoracion.equivalencia_nacional`: `SUPERIOR` | `ALTO` |
+  `BASICO` | `BAJO`, nullable; Decreto 1290): del desempeño, no de una nota. Se edita en la escala.
+- **Motor** (`CalculoCuantitativo`, puro, test `CalculoCuantitativoTest`): todo en enteros (notas en
+  centésimas, porcentajes en centésimas de punto); con float, 88,95 podía redondear al desempeño de
+  abajo. Promedio por componente = media de las notas registradas (null sin notas, nunca 0);
+  acumulado = Σ promedio × porcentaje de los componentes con notas, sumado como fracciones exactas y
+  redondeado una sola vez; estado `COMPLETA` (cada componente tiene actividades y todas con nota) /
+  `PARCIAL` / `SIN_NOTAS`; definitiva y desempeño solo en `COMPLETA`. También `errorDeNota`
+  (rango y decimales) y `errorDeConfiguracion` (las reglas del sistema). `NotasCuantitativasService::configDe`
+  pasa un sistema a la forma que recibe el motor.
+- `NotasCuantitativasService` no inyecta `NotasService` (lo hará al revés `NotasService`, para la foto
+  del boletín): lo compartido se llama estático (`periodoEditable`, `asignaturasConCarga`,
+  `estudiantesDe`, `errorSiCerrado`, `escalaDelNivel`, ahora `public static`). Inyectarlos uno en
+  el otro sería circular.
+- **Planilla** (fase 3; `academico_planilla_cuantitativa`, unique curso + asignatura + periodo): la
+  crea `planilla()` la primera vez que la abre **el docente con carga** en esa asignatura del curso,
+  **solo con el periodo en plazo** (`periodoEditable`; fuera de plazo y sin planilla responde que el
+  periodo aún no empieza o ya venció, sin crear nada: si no, se congelaría antes de tiempo la
+  configuración de un periodo futuro; una planilla ya creada se sigue viendo en solo lectura),
+  con la **foto de la configuración** del sistema del nivel en `configuracion` (enteros de `configDe`
+  más nombres, siglas, colores y el mínimo de notas; `fotoConfiguracion`) y **sin columnas**. Cambiar
+  después el sistema no la toca (salvo el **mínimo de notas**, que solo avisa y se lee del sistema vigente: fijarlo a mitad de periodo llega también a las planillas abiertas; auditoría 2026-12-04). Sin
+  sistema, o con uno que ya no cubre la escala del nivel, no se crea (fail-closed). Curso sin grado: no
+  entra, como en lo cualitativo.
+- **Notas (columnas) del docente** (decisión 4 del colegio, 2026-12-03; `academico_actividad`):
+  `crearActividad` / `editarActividad` / `quitarActividad` (`POST`, `PUT`, `DELETE
+  /planilla-cuantitativa/actividades[/{id}]`). Cada una es "Nota N" de un componente (N cuenta también
+  las quitadas, para no repetirse) con **descripción obligatoria** (120) y **fecha opcional**; hasta 30
+  activas por componente. Solo el docente con carga, en plazo, sin cierre y con la planilla ya creada
+  (`planillaEditable`). Quitar una **sin calificaciones la borra**; **con calificaciones la desactiva**:
+  sale de la planilla y del promedio, sus notas y su historial se conservan (y ya no se puede calificar
+  en ella). Un componente sin notas no deja completar la planilla (regla del motor). Las columnas que
+  existían antes (las planillas de Undécimo A y B en `sami_royal`) quedaron sin descripción: salen como
+  "Nota 1"… hasta que el docente la escriba. Probado en una transacción deshecha con Décimo B.
+- **Varias notas a la vez y desempeño por componente** (2026-12-04): `crearActividades` recibe `notas: [{ descripcion,
+  fecha? }]` (1–30, todas o ninguna; cada una "Nota N" siguiendo el mayor número usado; rechaza el lote si
+  pasaría de 30 activas o si alguna no tiene descripción). `formatoResultado` trae en cada componente el
+  `desempeno` de su promedio (`CalculoCuantitativo::desempeno`, informativo). `vistaCurso` trae
+  `asignaturas[].notas` (notas activas de su planilla) para avisar cuáles no tienen notas.
+- **Componentes con notas fijas** (2026-12-04; `academico_sistema_evaluacion_componente.notas_fijas`,
+  JSON con las descripciones, null = las crea el docente; migración `2026_12_04_100000`): la institución
+  define las notas del componente en Configuración académica. Van en la foto de la planilla y
+  `crearPlanilla` las crea (en la misma transacción que la planilla). En ese componente el docente
+  califica, pero `crearActividad` / `editarActividad` / `quitarActividad` lo rechazan (`esFijo`, según la
+  foto: marcar un componente como fijo después **no** cambia las planillas ya creadas). El mínimo de
+  notas no aplica a un componente fijo (se guarda null). La planilla trae `componentes[].fijas`.
+  Probado en una transacción deshecha: la planilla nueva trae las notas fijas; agregar, editar o quitar
+  en ese componente se rechaza; calificar en ellas y agregar en otro componente sí; una planilla vieja
+  no cambia.
+- **Notas** (`academico_nota_cuantitativa`, unique actividad + estudiante): celda vacía = sin fila,
+  nunca 0. `guardarPlanilla()` recibe solo las celdas cambiadas (`valor` null = borrar); **todo o
+  nada**: columna ajena o inactiva, estudiante fuera de `estudiantesDe`, nota fuera de la escala o
+  con más decimales que el sistema → no guarda ninguna y dice cuál ("Ana Pérez, PCP · Nota 2: …").
+  En plazo (`periodoEditable`) y sin cierre. Cada cambio inserta en `academico_nota_cuantitativa_historial`
+  (`NOTA`, antes → después, quién) en la misma transacción. Responde la planilla recalculada.
+- `estudiantesDe` suma a quien tenga notas numéricas en el curso y periodo; `misCursos` trae los
+  cursos de cualquier método (con grado) y su `metodo`; un curso descriptivo también sale al docente
+  con carga si el nivel califica con nota. Se comparó con el código anterior (14 consultas
+  cualitativas): mismas respuestas, salvo `metodo` en mis-cursos.
+- Probado en una transacción deshecha con Undécimo A (Media): sin sistema no abre; con sistema crea
+  la planilla una sola vez; 95/90/100 · 92 · 98/96 con 65/25/10 % da 94,5 (Alto); una sola nota de
+  PCP da parcial 57,5 sin definitiva; borrar una nota la vuelve parcial; rechaza 19,9, 80,55, columna
+  o estudiante ajenos, otra asignatura, periodo fuera de plazo y un curso cualitativo; un lote con una
+  mala no guarda ninguna; cambiar el sistema no altera la planilla creada.
+
 ## Endpoints y permisos (`routes/api/gestionAcademica.php`, prefijo `/notas`)
 
 | Endpoint | Quién |
@@ -245,11 +368,15 @@ Años escolares y periodos académicos (validación de fechas, cruces): ver `ges
 | `GET/POST /escalas`, `PUT /escalas/{id}`, `PUT /escalas/orden` | 99 |
 | `GET/POST /propositos`, `PUT /propositos/{id}`, `PUT /propositos/orden` (ruta antes de `{id}`) | 99 |
 | `GET/PUT /propositos/titulo-boletin` `{ titulo: NOMBRE\|DESCRIPCION }` | 99. Qué sale como título de cada propósito en el boletín (`configuracion_academica.titulo_proposito_boletin`, migración `2026_11_19_100000`); `GET /boletines` y `/boletines/estudiante` lo devuelven como `titulo_proposito` y el PDF lo aplica al imprimir (también a boletines ya cerrados) |
-| `GET /metodos-nivel`, `PUT /metodos-nivel/{id}` `{ metodo }` | 99 |
+| `GET /metodos-nivel`, `PUT /metodos-nivel/{id}` `{ metodo }` | 99. El GET trae también `id_sistema_evaluacion` |
+| `PUT /metodos-nivel/{id}/sistema` `{ id_sistema_evaluacion: id\|null }` | 99. Qué sistema de evaluación numérica usa el nivel (valida que cubra su escala) |
+| `GET/POST /sistemas-evaluacion`, `PUT /sistemas-evaluacion/{id}` `{ nombre, nota_minima, nota_maxima, decimales, redondeo, activo?, componentes: [{ id?, nombre, abreviatura?, descripcion?, porcentaje, cantidad_notas, activo? }], rangos: [{ id_escala, desde }] }` | 99. El GET trae cada sistema con componentes (también inactivos), rangos y `niveles` que lo usan. Números como texto o número con hasta 2 decimales |
 | `GET /plan?id_curso&id_periodo` | docente con carga en el grado, 153/154 de su nivel, 99 o 152 (solo lectura) |
 | `PUT /referentes`, `POST /plan/estado` `{ accion: enviar\|retirar\|aprobar\|devolver\|reabrir, id_asignatura? (enviar/retirar), comentario? }` | docente con carga en el grado o 153/154 de su nivel; el service valida estado, plazo (solo a docentes) y asignaturas |
 | `GET /referentes/grados?id_anio=&id_periodo=` | 153 / 154 (grados del nivel con cursos, directores, cantidad de referentes, estado y `alcance`). Año (2026-11-23): `anios`, `id_anio`, igual que el Registro de boletines (`anioYPeriodo`); en un año que no es el vigente `puede_cerrar` es false y se suman los cursos ya inactivos que cerraron en el periodo y, por cada grado con plan o referentes sin cursos hoy, su curso más reciente (`conCursosDelPasado`) |
-| `GET /mis-cursos` | tipo Docente: `cursos[] { id_curso, curso, grado, es_director, asignaturas[] { id, nombre } }` y `periodos` |
+| `GET /mis-cursos` | tipo Docente: `cursos[] { id_curso, curso, grado, es_director, metodo, tipo_evaluacion, asignaturas[] { id, nombre } }` y `periodos` |
+| `GET /planilla-cuantitativa?id_curso&id_periodo&id_asignatura`, `PUT /planilla-cuantitativa` `{ id_curso, id_periodo, id_asignatura, notas: [{ id_estudiante, id_actividad, valor\|null }] }` | perfiles docente; el service exige nivel Cuantitativa / Ambas, grado, carga en esa asignatura y curso; el PUT además plazo y sin cierre. El GET trae ficha, `sistema`, `componentes[]` con `actividades[]`, `rangos[]` (con `hasta`) y `estudiantes[]` con `notas` (id_actividad → valor) y `resultado` (promedios, acumulado, definitiva, estado, desempeño) |
+| `POST /planilla-cuantitativa/actividades` `{ id_curso, id_periodo, id_asignatura, id_componente, descripcion, fecha? }`, `PUT /planilla-cuantitativa/actividades/{id}` `{ …, descripcion, fecha? }`, `DELETE /planilla-cuantitativa/actividades/{id}` `{ id_curso, id_periodo, id_asignatura }` | perfiles docente; el service exige carga, plazo, sin cierre y planilla creada. Responden la planilla actualizada |
 | `GET /planilla?id_curso&id_periodo&id_asignatura`, `PUT /planilla` | perfiles docente; el service exige carga en esa asignatura y curso |
 | `GET /planilla-descriptiva?id_curso&id_periodo`, `PUT /planilla-descriptiva` | perfiles docente; grado DESCRIPTIVA y director de grupo del curso. El PUT acepta `estudiantes.*.observacion` (opcional): la observación general del director (`ObservacionGeneral`, la del boletín), en la misma transacción que los textos |
 | `GET /cursos` | 99, 152 (todos los cursos cualitativos) o 153/154 (los de su nivel), con `periodos` |
@@ -257,6 +384,8 @@ Años escolares y periodos académicos (validación de fechas, cruces): ver `ges
 | `PUT /observaciones` | perfiles docente; el service exige ser el director del curso |
 | `PUT /asistencia-manual` `{ id_curso, id_periodo, estudiantes: [{ id_estudiante, inasistencias\|null, llegadas_tarde\|null }] }` | tipo Docente o 154; el service exige el director del curso en plazo o 154 de su nivel, sin cierre |
 | `PUT /ajuste`, `POST /cierre`, `DELETE /cierre` | 154; el service exige el nivel del curso |
+| `GET /curso-cuantitativo?id_curso&id_periodo`, `GET /historial-cuantitativo?id_curso&id_periodo&id_asignatura&id_estudiante` | como `/curso` (`veCursoCompleto`: 99/152, 153/154 de su nivel o el director del curso) |
+| `PUT /ajuste-cuantitativo` `{ id_curso, id_periodo, id_asignatura, id_estudiante, valor\|null, motivo }` | 154; el service exige su nivel, sin cierre, planilla existente y motivo |
 | `POST /cierre/nivel` `{ id_nivel, id_periodo }` | 154; el service exige ese nivel (con 99, cualquiera) |
 | `GET /boletines?id_curso&id_periodo` | como `GET /curso`: `{ boletines: [{ id_estudiante, datos }], firmas }` (las fotos del cierre, por apellido; vacío si no está cerrado). Con `vista_previa=1`: las que quedarían si se cerrara ahora (`fotosDelCurso`, lo mismo que guarda el cierre; no guarda nada); la vista previa tiene el mismo acceso (también 172/173 desde el Registro, decisión del colegio 2026-11-20) |
 | `GET /boletines/estudiante?id_estudiante` | ruta como `GET /curso`; `{ historial: [{ id_periodo, id_curso, periodo, curso, cerrado_at, datos }], firmas }` (lo más reciente primero) solo de los cursos que quien pide puede ver |
@@ -309,6 +438,17 @@ referentes". En producción el 149 y el 150 ya son de otros módulos: por eso no
    propósito en el boletín (`NOMBRE` | `DESCRIPCION`).
 10. `2026_11_19_110000_create_academico_observacion_referente_table`: observación interna por
     estudiante y referente.
+11. `2026_12_03_100000_create_academico_sistema_evaluacion_tables`: notas cuantitativas, fase 1
+    (sistemas, componentes, rangos, `nivel_academico.id_sistema_evaluacion` y
+    `academico_escala_valoracion.equivalencia_nacional`). En `sami_royal` se corrió con `migrate --path`.
+12. `2026_12_03_110000_create_academico_planilla_cuantitativa_tables`: notas cuantitativas, fase 3
+    (planilla, actividades, notas e historial). En `sami_royal` se corrió con `migrate --path`; su SQL
+    en `migraciones_sql.sql` sale de `migrate --pretend`.
+13. `2026_12_03_120000_create_academico_definitiva_ajuste_table`: notas cuantitativas, fase 4 (ajuste
+    de coordinación). Igual que la 12: `migrate --path` y SQL de `--pretend`.
+14. `2026_12_03_130000_columnas_del_docente_en_planilla_cuantitativa`: descripción y fecha en las notas,
+    `minimo_notas` en vez de `cantidad_notas`. SQL escrito a mano (no se deshizo la migración: ya había
+    planillas con notas en `sami_royal`); se comparó con el esquema resultante.
 
 Todas las tablas de notas son `engine = InnoDB` (en producción el motor por defecto es MyISAM y
 las FK fallaban con errno 150). **Desde que las 1–6 están en producción, un cambio va en una
@@ -324,7 +464,9 @@ base de colegio.
 
 ## Tests
 
-`tests/Unit/GestionAcademica/`: `AccionesPlanReferentesTest` (acciones por estado, rol y plazo),
+`tests/Unit/GestionAcademica/`: `CalculoCuantitativoTest` (motor numérico: lectura exacta de notas,
+redondeo, límites de desempeño, validación de la configuración, promedios, pendientes, definitiva),
+`AccionesPlanReferentesTest` (acciones por estado, rol y plazo),
 `CambiosDeReferentesTest` (aplanar y varios docentes en el mismo plan), `FotoDescriptivaTest` (boletín descriptivo), `FotoBoletinTest` (qué guarda
 el boletín), `PeriodoEditableNotasTest` y `FechasPeriodoAcademicoTest`. Lo que toca la base no tiene
 tests automáticos: `phpunit.xml` usa SQLite en memoria y el esquema legacy es de MySQL. Se probó en
