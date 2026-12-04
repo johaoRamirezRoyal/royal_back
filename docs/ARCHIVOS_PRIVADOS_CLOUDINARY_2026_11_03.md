@@ -413,6 +413,26 @@ Verificaciones después del despliegue (al momento de unir, sin confirmar):
 6. Prueba de uso: un padre ve las fotos del curso de su hijo; un docente abre un documento de
    gestión humana o trámites; revisar «Documento privado denegado» en el log.
 
+### Después del despliegue (2026-12-02)
+
+Problemas que aparecieron en producción y su corrección:
+
+| Problema | Causa | Corrección | Commit |
+|---|---|---|---|
+| En `laravel.log`: `Error al registrar log de dominio … Data too long for column 'ruta'`, con el token de `/api/privado` entero en el mensaje | `LogDominioMiddleware` guarda la ruta completa (columna de 255) y el token atado a la sesión pasa de 390 caracteres. La petición funcionaba; se perdía el registro y el error copiaba el token | `App\Support\RutaParaLog`: guarda `api/privado/{token}/<nombre>` y recorta a 255; lo usan `LogDominioMiddleware` y `LogActividadMiddleware` | `179def4` |
+| `/api/public/<hash>_experiencia.pdf?c=2&descargar=1` daba 404 a su dueño | La mayoría de los documentos de SAMI están en la raíz del colegio, sin carpeta, y la regla de la raíz solo reconocía fotos y compras. En `bloquear`, formación, experiencia, permisos, trámites, proveedores, listado maestro y documentos varios históricos daban 404. Los tests solo usaban rutas con carpeta | `AutorizacionDocumentos::raiz` prueba cada regla (`REGLAS_RAIZ`) con el nombre tal cual. Prueba con el caso real, que falla contra el código anterior | `048763f` |
+
+Agregado en el mismo despliegue para operarlo (ver `deploy/SCHEDULER.md`):
+
+| Qué | Para qué | Commit |
+|---|---|---|
+| Log de cron (`storage/logs/cron-AAAA-MM-DD.log`) | Comprobar sin acceso al servidor que el scheduler corre: una línea al empezar y al terminar cada tarea | `eab04b7` |
+| `logs-laravel:limpiar` (diario 23:55) | `laravel.log` (canal `single`) crecía sin límite: se rota cada noche y se borran los vencidos (14 días; cron 30) | `5e3d113` |
+
+Lección: probar contra los datos reales. La mayoría de los archivos privados viven en la raíz
+del colegio, y todas las pruebas usaban carpetas. Si aparece otro 404 legítimo, la ruta dice el
+nombre: buscarlo en las tablas de `REGLAS_RAIZ` (o en la de su carpeta) y ver qué regla falta.
+
 ### Pendiente
 
 - Las URLs firmadas de fotos del curso entregadas antes de este cambio siguen abriendo (la firma
