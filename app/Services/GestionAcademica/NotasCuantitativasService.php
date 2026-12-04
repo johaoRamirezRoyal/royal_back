@@ -126,6 +126,10 @@ class NotasCuantitativasService extends Service
                 $existentes = NotaCuantitativa::whereIn('id_actividad', array_unique(array_column($cambios, 1)))
                     ->whereIn('id_estudiante', array_unique(array_column($cambios, 0)))->get()
                     ->keyBy(fn (NotaCuantitativa $n) => "{$n->id_estudiante}-{$n->id_actividad}");
+                // En bloque (unas pocas consultas sin importar cuántas celdas): una grilla pegada desde
+                // Excel son cientos de celdas, y celda por celda eran 2 consultas cada una.
+                $borrar = $guardar = $historial = [];
+                $ahora = now();
                 foreach ($cambios as $clave => [$idEstudiante, $idActividad, $nuevo]) {
                     $nota = $existentes->get($clave);
                     $antes = $nota ? CalculoCuantitativo::aCentesimas($nota->valor) : null;
@@ -133,19 +137,27 @@ class NotasCuantitativasService extends Service
                         continue;
                     }
                     if ($nuevo === null) {
-                        $nota->delete();
-                    } elseif ($nota) {
-                        $nota->update(['valor' => self::decimal($nuevo), 'id_docente' => $idDocente, 'id_curso' => $idCurso]);
+                        $borrar[] = $nota->id;
                     } else {
-                        NotaCuantitativa::create(['id_actividad' => $idActividad, 'id_estudiante' => $idEstudiante, 'id_curso' => $idCurso, 'valor' => self::decimal($nuevo), 'id_docente' => $idDocente]);
+                        $guardar[] = ['id_actividad' => $idActividad, 'id_estudiante' => $idEstudiante, 'id_curso' => $idCurso, 'valor' => self::decimal($nuevo), 'id_docente' => $idDocente];
                     }
-                    NotaCuantitativaHistorial::create([
+                    $historial[] = [
                         'id_planilla' => $planilla->id, 'id_estudiante' => $idEstudiante, 'id_actividad' => $idActividad, 'tipo' => NotaCuantitativaHistorial::NOTA,
                         'valor_anterior' => $antes === null ? null : self::decimal($antes), 'valor_nuevo' => $nuevo === null ? null : self::decimal($nuevo),
-                        'id_usuario' => $idDocente, 'fuera_de_plazo' => false,
-                    ]);
-                    $guardadas++;
+                        'motivo' => null, 'id_usuario' => $idDocente, 'fuera_de_plazo' => false, 'created_at' => $ahora,
+                    ];
                 }
+                foreach (array_chunk($borrar, 500) as $ids) {
+                    NotaCuantitativa::whereIn('id', $ids)->delete();
+                }
+                // upsert sobre el unique (actividad, estudiante); Eloquent pone created_at/updated_at.
+                foreach (array_chunk($guardar, 500) as $filas) {
+                    NotaCuantitativa::upsert($filas, ['id_actividad', 'id_estudiante'], ['valor', 'id_docente', 'id_curso', 'updated_at']);
+                }
+                foreach (array_chunk($historial, 500) as $filas) {
+                    NotaCuantitativaHistorial::insert($filas);
+                }
+                $guardadas = count($historial);
             });
 
             return ['error' => false, 'message' => $guardadas === 0 ? 'No había cambios que guardar' : ($guardadas === 1 ? '1 nota guardada' : "{$guardadas} notas guardadas"),

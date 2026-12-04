@@ -349,7 +349,9 @@ coordinación. **Aún no hay cierre ni boletín numéricos** (un curso solo cuan
   nunca 0. `guardarPlanilla()` recibe solo las celdas cambiadas (`valor` null = borrar); **todo o
   nada**: columna ajena o inactiva, estudiante fuera de `estudiantesDe`, nota fuera de la escala o
   con más decimales que el sistema → no guarda ninguna y dice cuál ("Ana Pérez, PCP · Nota 2: …").
-  En plazo (`periodoEditable`) y sin cierre. Cada cambio inserta en `academico_nota_cuantitativa_historial`
+  En plazo (`periodoEditable`) y sin cierre. Escribe **en bloque** (borrado con `whereIn`, `upsert` sobre
+  `uq_nota_cuantitativa` e `insert` del historial con `created_at` explícito, de a 500): unas 30 consultas
+  para toda una grilla, antes 2 por celda. Cada cambio inserta en `academico_nota_cuantitativa_historial`
   (`NOTA`, antes → después, quién) en la misma transacción. Responde la planilla recalculada.
 - `estudiantesDe` suma a quien tenga notas numéricas en el curso y periodo; `misCursos` trae los
   cursos de cualquier método (con grado) y su `metodo`; un curso descriptivo también sale al docente
