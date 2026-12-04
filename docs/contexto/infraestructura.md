@@ -160,6 +160,11 @@ por Laravel con sesión, sin caché: al cerrar sesión dejan de abrir.
   llamarla**. Una carpeta privada nueva lleva su regla, o nadie la abre.
   `DOCUMENTOS_AUTORIZACION=registrar` deja pasar lo que negaría y lo anota en el log
   («Documento privado denegado»), para el primer despliegue.
+  **La raíz del colegio** (archivo sin carpeta) es donde está la mayoría de los documentos de
+  antes de las carpetas (SAMI): la BD los guarda sin carpeta. No se sabe el módulo por la ruta,
+  así que `raiz()` prueba cada regla de `REGLAS_RAIZ` con el nombre tal cual (fotos primero) y
+  basta que una lo permita. **Un módulo nuevo que guarde archivos en la raíz tiene que sumar su
+  regla a `REGLAS_RAIZ`**, o sus archivos darán 404.
 - **Carpetas que solo abren con token** (`ArchivosPrivados::soloConToken`: `Admisiones/`,
   `Instituciones/CartasRecomendacion/`, `historia-clinica/`, `usuarios/firmas/`, las que sube
   `CloudinaryService` y guarda como URL completa): por ruta responden 404. Por ruta, cualquier
