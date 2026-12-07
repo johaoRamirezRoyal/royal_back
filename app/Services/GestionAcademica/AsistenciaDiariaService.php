@@ -111,11 +111,14 @@ class AsistenciaDiariaService extends Service
 
             $estudiantes = $this->estudiantesDelCurso($idCurso)
                 ->orderByRaw('TRIM(apellido), TRIM(nombre)')
-                ->get(['id_user', 'nombre', 'apellido'])
+                ->get(['id_user', 'nombre', 'apellido', 'documento', 'foto_carnet'])
                 ->map(fn ($e) => [
                     'id_user' => $e->id_user,
                     'nombre' => $e->nombre,
                     'apellido' => $e->apellido,
+                    'documento' => $e->documento,
+                    // `foto` como en /usuarios/paginados: el front usa una sola lista para las dos modalidades.
+                    'foto' => $e->foto_carnet,
                     'estado' => $excepciones->get($e->id_user)?->estado,
                     'observacion' => $excepciones->get($e->id_user)?->observacion,
                 ]);

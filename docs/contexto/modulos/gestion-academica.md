@@ -40,7 +40,8 @@ está en [`gestion-convivencial.md`](gestion-convivencial.md).
   director solo lo toma la 99. El permiso de ruta (99 o docente) no basta: lo decide el service.
 - Un curso `DIARIA` rechaza `AsistenciaClaseService::guardarLote` y `agregarAsistenciaClase` (422); un `POR_CLASE`
   rechaza la diaria. Cambiar de modalidad no toca el historial.
-- Rutas (`/api/gestion-academica`): `asistencia-diaria/{mis-cursos,roster}` y `POST asistencia-diaria`;
+- Rutas (`/api/gestion-academica`): `asistencia-diaria/{mis-cursos,roster}` y `POST asistencia-diaria`
+  (el roster trae `documento` y `foto` de cada estudiante, como la lista por clase);
   `consulta-asistencias-diaria[/{id}]` (132 o 99); `modalidad-asistencia/curso/{id}` y
   `modalidad-asistencia/nivel/{id}[/previa]` (solo 99; el nivel aplica a sus cursos activos).
 - **Lectores que suman la diaria:** métricas (`metricasPorCurso`: cada día tomado cuenta como una «clase»), boletín

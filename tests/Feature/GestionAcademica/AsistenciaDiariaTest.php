@@ -108,6 +108,17 @@ class AsistenciaDiariaTest extends TestCase
         $this->assertSame('TARDE', $estado);
     }
 
+    public function test_el_roster_trae_documento_y_foto_de_cada_estudiante(): void
+    {
+        $q = http_build_query(['id_curso' => $this->curso->id, 'fecha' => now()->toDateString()]);
+        $estudiantes = $this->getJson("/api/gestion-academica/asistencia-diaria/roster?{$q}", $this->auth($this->director))
+            ->assertOk()->json('data.estudiantes');
+
+        $this->assertNotEmpty($estudiantes);
+        $this->assertArrayHasKey('documento', $estudiantes[0]);
+        $this->assertArrayHasKey('foto', $estudiantes[0]);
+    }
+
     public function test_solo_el_director_puede_tomarla_y_solo_hoy(): void
     {
         $url = '/api/gestion-academica/asistencia-diaria';
