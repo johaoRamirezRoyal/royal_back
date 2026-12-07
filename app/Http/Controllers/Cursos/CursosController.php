@@ -3,11 +3,11 @@
 namespace App\Http\Controllers\Cursos;
 
 use App\Enums\TipoPerfil;
-use App\Models\Usuarios\Perfil;
 use App\Http\Controllers\Concerns\VerificaPermisos;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Cursos\CrearEstudianteRequest;
 use App\Http\Requests\Cursos\CursoRequest;
+use App\Models\Usuarios\Perfil;
 use App\Services\Carnets\CarnetService;
 use App\Services\Cursos\CursosServices;
 use App\Services\Usuarios\UsuariosServices;
@@ -43,10 +43,10 @@ class CursosController extends Controller
         return $this->apiResponse($this->cursos->listarGrados());
     }
 
-    /** GET /api/cursos/niveles-academicos — catálogo con sus grados y cursos activos (Configuración académica, 99). */
+    /** GET /api/cursos/niveles-academicos — catálogo con sus grados y cursos activos (Configuración académica, 99; también Cursos, 145, para el filtro). */
     public function nivelesAcademicos(Request $request): JsonResponse
     {
-        if ($rechazo = $this->sinAcceso($request, Permiso::GESTION_ACADEMICA)) {
+        if ($rechazo = $this->sinAcceso($request, Permiso::GESTION_ACADEMICA, self::OPCION_CURSOS)) {
             return $rechazo;
         }
 
@@ -93,18 +93,40 @@ class CursosController extends Controller
         return $this->apiResponse($this->cursos->guardarGrado($data, $id));
     }
 
-    /** GET /api/cursos?s=&estado=activo|inactivo&per-page= */
+    /** GET /api/cursos?s=&estado=activo|inactivo&id_nivel[]=&id_grado[]=&id_director[]=&per-page= (0 en id_grado/id_director = sin asignar) */
     public function listar(Request $request): JsonResponse
     {
         if ($rechazo = $this->sinAcceso($request, self::OPCION_CURSOS)) {
             return $rechazo;
         }
 
+        $filtros = $request->validate([
+            'id_nivel' => ['nullable', 'array'],
+            'id_nivel.*' => ['integer'],
+            'id_grado' => ['nullable', 'array'],
+            'id_grado.*' => ['integer', 'min:0'],
+            'id_director' => ['nullable', 'array'],
+            'id_director.*' => ['integer', 'min:0'],
+        ]);
+
         return $this->paginatedResponse($this->cursos->listar(
             $request->input('s') ? trim($request->input('s')) : null,
             $request->input('estado'),
             (int) $request->input('per-page', 15),
+            $filtros['id_nivel'] ?? [],
+            $filtros['id_grado'] ?? [],
+            $filtros['id_director'] ?? [],
         ));
+    }
+
+    /** GET /api/cursos/directores — solo usuarios que dirigen algún curso (para el filtro del listado). */
+    public function directores(Request $request): JsonResponse
+    {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_CURSOS)) {
+            return $rechazo;
+        }
+
+        return $this->apiResponse($this->cursos->directores());
     }
 
     /**
