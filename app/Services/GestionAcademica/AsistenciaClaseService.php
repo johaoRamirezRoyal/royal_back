@@ -2,6 +2,7 @@
 
 namespace App\Services\GestionAcademica;
 
+use App\Models\Areas\Cursos;
 use App\Models\GestionAcademica\AsistenciaClase;
 use App\Models\GestionAcademica\AsistenciaEstudiante;
 use App\Services\Service;
@@ -11,8 +12,25 @@ use Illuminate\Support\Facades\DB;
 
 class AsistenciaClaseService extends Service
 {
+    /** Mensaje de rechazo si alguno de los horarios es de un curso con asistencia diaria; null si todos son por clase. */
+    private function rechazoPorModalidadDiaria(array $idsHorarioClase): ?string
+    {
+        $diarios = Cursos::where('modalidad_asistencia', Cursos::MODALIDAD_DIARIA)
+            ->whereIn('id', DB::table('academico_horario_clase as hc')
+                ->join('academico_carga_academica as ca', 'ca.id', '=', 'hc.id_carga_academica')
+                ->whereIn('hc.id', $idsHorarioClase)
+                ->select('ca.id_curso'))
+            ->pluck('nombre');
+
+        return $diarios->isEmpty() ? null : 'El curso '.$diarios->first().' toma la asistencia diaria con su director de grupo; no se registra por clase';
+    }
+
     public function agregarAsistenciaClase(array $data): array
     {
+        if ($rechazo = $this->rechazoPorModalidadDiaria([$data['id_horario_clase'] ?? 0])) {
+            return ['error' => true, 'message' => $rechazo, 'data' => [], 'status' => 422];
+        }
+
         try {
             $asistencia_clase = AsistenciaClase::create($data);
             if (!$asistencia_clase) {
@@ -172,6 +190,10 @@ class AsistenciaClaseService extends Service
         ?string $observacion,
         array $estudiantes = []
     ): array {
+        if ($rechazo = $this->rechazoPorModalidadDiaria($idsHorarioClase)) {
+            return ['error' => true, 'message' => $rechazo, 'data' => [], 'status' => 422];
+        }
+
         DB::beginTransaction();
 
         try {

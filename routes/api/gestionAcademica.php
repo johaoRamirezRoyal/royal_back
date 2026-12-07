@@ -3,6 +3,7 @@
 use App\Enums\TipoPerfil;
 use App\Http\Controllers\GestionAcademica\GestionAcademicaController;
 use App\Http\Controllers\GestionAcademica\ConsultaAsistenciaClaseController;
+use App\Http\Controllers\GestionAcademica\AsistenciaDiariaController;
 use App\Http\Controllers\GestionAcademica\ActasEstudianteController;
 use App\Http\Controllers\GestionAcademica\NotasController;
 use Illuminate\Support\Facades\Route;
@@ -501,6 +502,22 @@ Route::put('/anios-escolares/estado', [GestionAcademicaController::class, 'actua
 Route::get('/consulta-asistencias/filtros', [ConsultaAsistenciaClaseController::class, 'filtros'])->middleware(Permiso::ruta([Permiso::CONSULTA_ASISTENCIAS_CLASES, Permiso::GESTION_ACADEMICA]));
 Route::get('/consulta-asistencias', [ConsultaAsistenciaClaseController::class, 'index'])->middleware(Permiso::ruta([Permiso::CONSULTA_ASISTENCIAS_CLASES, Permiso::GESTION_ACADEMICA]));
 Route::get('/consulta-asistencias/{id}', [ConsultaAsistenciaClaseController::class, 'show'])->whereNumber('id')->middleware(Permiso::ruta([Permiso::CONSULTA_ASISTENCIAS_CLASES, Permiso::GESTION_ACADEMICA]));
+
+/**
+ * Asistencia diaria por director de grupo (cursos con modalidad_asistencia = DIARIA) y consulta.
+ * Toma: el director del curso (docente) o la 99; el service lo valida. Consulta: 132 o 99.
+ * ?id_curso=1&fecha=2026-12-08 · POST { id_curso, fecha, observacion?, estudiantes: [{ id_alumno, estado }] }
+ */
+Route::get('/asistencia-diaria/mis-cursos', [AsistenciaDiariaController::class, 'misCursos'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA], [TipoPerfil::DOCENTE]));
+Route::get('/asistencia-diaria/roster', [AsistenciaDiariaController::class, 'roster'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA], [TipoPerfil::DOCENTE]));
+Route::post('/asistencia-diaria', [AsistenciaDiariaController::class, 'guardar'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA], [TipoPerfil::DOCENTE]));
+Route::get('/consulta-asistencias-diaria', [AsistenciaDiariaController::class, 'index'])->middleware(Permiso::ruta([Permiso::CONSULTA_ASISTENCIAS_CLASES, Permiso::GESTION_ACADEMICA]));
+Route::get('/consulta-asistencias-diaria/{id}', [AsistenciaDiariaController::class, 'show'])->whereNumber('id')->middleware(Permiso::ruta([Permiso::CONSULTA_ASISTENCIAS_CLASES, Permiso::GESTION_ACADEMICA]));
+
+// Modalidad de asistencia por curso y en bloque por nivel académico (Configuración académica, 99).
+Route::put('/modalidad-asistencia/curso/{id}', [AsistenciaDiariaController::class, 'cambiarCurso'])->whereNumber('id')->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA]));
+Route::get('/modalidad-asistencia/nivel/{id}/previa', [AsistenciaDiariaController::class, 'previaNivel'])->whereNumber('id')->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA]));
+Route::put('/modalidad-asistencia/nivel/{id}', [AsistenciaDiariaController::class, 'aplicarNivel'])->whereNumber('id')->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA]));
 
 /**
  * Registro de actas de estudiantes (diálogo formativo / convivencial) — ver

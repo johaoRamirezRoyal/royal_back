@@ -11,6 +11,11 @@ class Cursos extends Model
 {
     protected $table = "curso";
 
+    /** Modalidades de asistencia: por franja de horario (la de siempre) o un registro diario del director. */
+    public const MODALIDAD_POR_CLASE = 'POR_CLASE';
+    public const MODALIDAD_DIARIA = 'DIARIA';
+    public const MODALIDADES = [self::MODALIDAD_POR_CLASE, self::MODALIDAD_DIARIA];
+
     protected $primaryKey = 'id';
 
     public $timestamps = false;
@@ -23,6 +28,7 @@ class Cursos extends Model
         "curso_proximo",
         "id_director",
         "activo",
+        "modalidad_asistencia",
         "id_log"
     ];
 

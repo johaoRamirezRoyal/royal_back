@@ -27,6 +27,28 @@ está en [`gestion-convivencial.md`](gestion-convivencial.md).
 - La asistencia (`academico_asistencia_estudiante`) solo guarda excepciones (AUSENTE,
   TARDE, PERMISO).
 
+## Modalidades de asistencia (por clase / diaria)
+
+- `curso.modalidad_asistencia`: `POR_CLASE` (por defecto; todo curso existente) o `DIARIA` (constantes en
+  `Cursos::MODALIDADES`). Migración `2026_12_08_090000_add_modalidad_asistencia_y_asistencia_diaria`.
+- **Diaria** = un registro por curso y fecha (`academico_asistencia_diaria`, unique `id_curso, fecha`) con sus
+  excepciones (`academico_asistencia_diaria_estudiante`: AUSENTE, TARDE, PERMISO; presente = sin fila, igual que
+  por clase). Sin FK hacia `curso` (puede ser MyISAM). `AsistenciaDiariaService` + `AsistenciaDiariaController`
+  (controller aparte: el director es un docente sin la 99).
+- **Quién puede tomarla:** el director del curso (`curso.id_director`), solo el día de hoy; quien tiene la 99
+  (superadmin), cualquier fecha pasada. Nunca fechas futuras (fecha de la app, `Carbon::today()`). Un curso diario sin
+  director solo lo toma la 99. El permiso de ruta (99 o docente) no basta: lo decide el service.
+- Un curso `DIARIA` rechaza `AsistenciaClaseService::guardarLote` y `agregarAsistenciaClase` (422); un `POR_CLASE`
+  rechaza la diaria. Cambiar de modalidad no toca el historial.
+- Rutas (`/api/gestion-academica`): `asistencia-diaria/{mis-cursos,roster}` y `POST asistencia-diaria`;
+  `consulta-asistencias-diaria[/{id}]` (132 o 99); `modalidad-asistencia/curso/{id}` y
+  `modalidad-asistencia/nivel/{id}[/previa]` (solo 99; el nivel aplica a sus cursos activos).
+- **Lectores que suman la diaria:** métricas (`metricasPorCurso`: cada día tomado cuenta como una «clase»), boletín
+  (`NotasService::asistenciaDe`: días con AUSENTE, sin contar dos veces un mismo día) y portal de padres (novedad
+  «Asistencia del día», id negativo y `diaria: true`). La consulta de clases (`ConsultaAsistenciaClaseService`) no la
+  incluye: la diaria tiene su propia consulta.
+- Pruebas: `tests/Feature/GestionAcademica/AsistenciaDiariaTest.php` (contra la base real; restaura `curso`).
+
 ## Horarios
 
 - Las **franjas** cuelgan de un **esquema** (`academico_esquema_horario`, único por nivel
@@ -197,6 +219,9 @@ No es la 73 ("Estudiantes" legacy, otorgada al Acudiente). Trabaja sobre
   (`Permiso::PERFILES_DOCENTE`). Un docente dirige un solo curso: si se le asigna a otro, se
   reasigna (`CursosServices::reasignarDirector` deja el anterior sin director y lo avisa) y
   `GET /cursos/docentes` (145) trae cada docente con el `curso_dirigido` para el select.
+  Filtros del listado (`GET /cursos`): `id_nivel[]`, `id_grado[]`, `id_director[]` y `estado`, todos
+  en el backend sobre el total. `GET /cursos/directores` (145) lista solo a quienes figuran en
+  `curso.id_director` (no usar `/docentes` para el filtro). En `id_grado[]` e `id_director[]`, el id `0` significa "sin asignar" (columna NULL). `/cursos/niveles-academicos` admite 99 o 145.
 - **"Los cursos del docente" tienen una sola fuente:** `CargaAcademicaService::obtenerCursosDocente()`
   (carga activa por asignatura o suelta, más el curso activo que dirige). La usan Observaciones,
   Actas (138) y Métricas de asistencia (`metricasPorCurso`). No vuelvas a

@@ -1672,12 +1672,20 @@ class NotasService extends Service
      */
     private function asistenciaDe(Collection $idsEstudiante, PeriodoAcademico $periodo): Collection
     {
-        $clases = DB::table('academico_asistencia_estudiante as ae')
+        // Asistencia por clase + asistencia diaria (cursos DIARIA): un mismo día cuenta una sola vez.
+        $porClase = DB::table('academico_asistencia_estudiante as ae')
             ->join('academico_asistencia_clase as ac', 'ac.id', '=', 'ae.id_asistencia_clase')
             ->whereIn('ae.id_alumno', $idsEstudiante)
             ->whereBetween('ac.fecha', [$periodo->fecha_inicio, $periodo->fecha_fin])
-            ->selectRaw("ae.id_alumno, count(distinct case when ae.estado = 'AUSENTE' then ac.fecha end) as faltas")
-            ->groupBy('ae.id_alumno')->pluck('faltas', 'id_alumno');
+            ->select('ae.id_alumno', 'ac.fecha', 'ae.estado');
+        $diaria = DB::table('academico_asistencia_diaria_estudiante as de')
+            ->join('academico_asistencia_diaria as d', 'd.id', '=', 'de.id_asistencia_diaria')
+            ->whereIn('de.id_alumno', $idsEstudiante)
+            ->whereBetween('d.fecha', [$periodo->fecha_inicio, $periodo->fecha_fin])
+            ->select('de.id_alumno', 'd.fecha', 'de.estado');
+        $clases = DB::query()->fromSub($porClase->unionAll($diaria), 't')
+            ->selectRaw("t.id_alumno, count(distinct case when t.estado = 'AUSENTE' then t.fecha end) as faltas")
+            ->groupBy('t.id_alumno')->pluck('faltas', 'id_alumno');
         $tardes = $this->llegadasTarde($idsEstudiante, $periodo);
         $manual = AsistenciaManual::whereIn('id_estudiante', $idsEstudiante)->where('id_periodo_academico', $periodo->id)->get()->keyBy('id_estudiante');
 

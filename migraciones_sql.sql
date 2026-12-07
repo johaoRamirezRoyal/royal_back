@@ -1028,3 +1028,17 @@ create table `tramite_correos` (`id` bigint unsigned not null auto_increment pri
 alter table `tramite_correos` add index `tramite_correos_id_tramite_index`(`id_tramite`);
 SET @batch = (SELECT COALESCE(MAX(batch), 0) + 1 FROM migrations);
 INSERT INTO migrations (migration, batch) SELECT '2026_11_26_090000_create_tramite_correos_table', @batch FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM migrations WHERE migration = '2026_11_26_090000_create_tramite_correos_table');
+
+-- ---
+-- 2026_12_08_090000_add_modalidad_asistencia_y_asistencia_diaria.php
+-- Modalidad de asistencia por curso (POR_CLASE por defecto | DIARIA) y tablas de la asistencia diaria por director de grupo (un registro por curso y fecha, solo excepciones).
+alter table `curso` add `modalidad_asistencia` varchar(20) not null default 'POR_CLASE'  ;
+create table `academico_asistencia_diaria` (`id` int not null auto_increment, `id_curso` int not null, `fecha` date not null, `observacion` varchar(255) null, `id_registrador` int not null, `id_modificador` int null, `created_at` timestamp null, `updated_at` timestamp null, primary key (`id`)) default character set utf8mb4 collate 'utf8mb4_unicode_ci' engine = InnoDB  ;
+alter table `academico_asistencia_diaria` add unique `uq_asistencia_diaria_curso_fecha`(`id_curso`, `fecha`)  ;
+alter table `academico_asistencia_diaria` add index `idx_asistencia_diaria_fecha`(`fecha`)  ;
+create table `academico_asistencia_diaria_estudiante` (`id` int not null auto_increment, `id_asistencia_diaria` int not null, `id_alumno` int not null, `estado` varchar(20) not null, `observacion` varchar(255) null, primary key (`id`)) default character set utf8mb4 collate 'utf8mb4_unicode_ci' engine = InnoDB  ;
+alter table `academico_asistencia_diaria_estudiante` add constraint `fk_asist_diaria_est_diaria` foreign key (`id_asistencia_diaria`) references `academico_asistencia_diaria` (`id`) on delete cascade  ;
+alter table `academico_asistencia_diaria_estudiante` add constraint `fk_asist_diaria_est_alumno` foreign key (`id_alumno`) references `usuarios` (`id_user`) on delete cascade  ;
+alter table `academico_asistencia_diaria_estudiante` add unique `uq_asist_diaria_est_diaria_alumno`(`id_asistencia_diaria`, `id_alumno`)  ;
+SET @batch = (SELECT COALESCE(MAX(batch), 0) + 1 FROM migrations);
+INSERT INTO migrations (migration, batch) SELECT '2026_12_08_090000_add_modalidad_asistencia_y_asistencia_diaria', @batch FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM migrations WHERE migration = '2026_12_08_090000_add_modalidad_asistencia_y_asistencia_diaria');

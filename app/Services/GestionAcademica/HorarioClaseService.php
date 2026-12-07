@@ -368,7 +368,7 @@ class HorarioClaseService extends Service
 
                     'cargaAcademica:id,id_docente_asignatura,id_docente,id_curso',
 
-                    'cargaAcademica.curso:id,nombre,id_nivel',
+                    'cargaAcademica.curso:id,nombre,id_nivel,modalidad_asistencia',
 
                     'cargaAcademica.curso.nivel:id,nombre',
 

@@ -204,6 +204,27 @@ class AsistenciaEstudianteService extends Service
                 ->get()
                 ->groupBy('id_curso');
 
+            // Asistencia diaria (cursos DIARIA): cada día tomado cuenta como una "clase" y sus
+            // excepciones suman a las del curso. Mismo rango, curso y alcance del docente.
+            $diaria = fn () => DB::table('academico_asistencia_diaria as d')
+                ->when(filled($fecha_inicio), fn($q) => $q->whereDate('d.fecha', '>=', $fecha_inicio))
+                ->when(filled($fecha_fin), fn($q) => $q->whereDate('d.fecha', '<=', $fecha_fin))
+                ->when(filled($id_curso), fn($q) => $q->where('d.id_curso', $id_curso))
+                ->when($cursosDocente !== null, fn($q) => $q->whereIn('d.id_curso', $cursosDocente));
+
+            $diasDiaria = $diaria()->groupBy('d.id_curso')
+                ->select('d.id_curso', DB::raw('count(*) as total'))
+                ->pluck('total', 'id_curso');
+
+            $estadosDiaria = $diaria()
+                ->join('academico_asistencia_diaria_estudiante as de', 'de.id_asistencia_diaria', '=', 'd.id')
+                ->groupBy('d.id_curso', 'de.estado')
+                ->select('d.id_curso', 'de.estado', DB::raw('count(*) as total'))
+                ->get()
+                ->groupBy('id_curso');
+
+            $modalidades = DB::table('curso')->pluck('modalidad_asistencia', 'id');
+
             $cursos = DB::table('curso')
                 ->when(filled($id_curso), fn($q) => $q->where('id', $id_curso))
                 ->when($cursosDocente !== null, fn($q) => $q->whereIn('id', $cursosDocente))
@@ -212,8 +233,9 @@ class AsistenciaEstudianteService extends Service
             $porCurso = [];
             foreach ($cursos as $idCurso => $nombreCurso) {
                 $estudiantes = (int) ($totalEstudiantes[$idCurso] ?? 0);
-                $clases = (int) ($totalClases[$idCurso] ?? 0);
-                $estados = collect($estadosPorCurso[$idCurso] ?? [])->pluck('total', 'estado');
+                $clases = (int) ($totalClases[$idCurso] ?? 0) + (int) ($diasDiaria[$idCurso] ?? 0);
+                $estados = collect($estadosPorCurso[$idCurso] ?? [])->concat($estadosDiaria[$idCurso] ?? [])
+                    ->groupBy('estado')->map(fn ($filas) => $filas->sum('total'));
                 $ausencias = (int) ($estados['AUSENTE'] ?? 0);
                 $tardanzas = (int) ($estados['TARDE'] ?? 0);
                 $permisos = (int) ($estados['PERMISO'] ?? 0);
@@ -222,6 +244,7 @@ class AsistenciaEstudianteService extends Service
                 $porCurso[] = [
                     'id_curso' => $idCurso,
                     'curso' => $nombreCurso,
+                    'modalidad_asistencia' => $modalidades[$idCurso] ?? 'POR_CLASE',
                     'total_estudiantes' => $estudiantes,
                     'total_clases_dictadas' => $clases,
                     'ausencias' => $ausencias,
@@ -233,25 +256,36 @@ class AsistenciaEstudianteService extends Service
                 ];
             }
 
-            $topAusentismo = DB::table('academico_asistencia_estudiante as ae')
+            // Ausencias por alumno y curso: las de clase y las de asistencia diaria, sumadas.
+            $ausenciasClase = DB::table('academico_asistencia_estudiante as ae')
                 ->join('academico_asistencia_clase as ac', 'ac.id', '=', 'ae.id_asistencia_clase')
                 ->join('academico_horario_clase as hc', 'hc.id', '=', 'ac.id_horario_clase')
                 ->join('academico_carga_academica as ca', 'ca.id', '=', 'hc.id_carga_academica')
-                ->join('usuarios as u', 'u.id_user', '=', 'ae.id_alumno')
-                ->join('curso as c', 'c.id', '=', 'ca.id_curso')
                 ->where('ac.estado', 'DICTADA')
                 ->where('ae.estado', 'AUSENTE')
                 ->when(filled($fecha_inicio), fn($q) => $q->whereDate('ac.fecha', '>=', $fecha_inicio))
                 ->when(filled($fecha_fin), fn($q) => $q->whereDate('ac.fecha', '<=', $fecha_fin))
                 ->when(filled($id_curso), fn($q) => $q->where('ca.id_curso', $id_curso))
                 ->when($cursosDocente !== null, fn($q) => $q->whereIn('ca.id_curso', $cursosDocente))
-                ->groupBy('ae.id_alumno', 'u.nombre', 'u.apellido', 'c.nombre')
+                ->groupBy('ae.id_alumno', 'ca.id_curso')
+                ->select('ae.id_alumno', 'ca.id_curso', DB::raw('count(*) as n'));
+
+            $ausenciasDiaria = $diaria()
+                ->join('academico_asistencia_diaria_estudiante as de', 'de.id_asistencia_diaria', '=', 'd.id')
+                ->where('de.estado', 'AUSENTE')
+                ->groupBy('de.id_alumno', 'd.id_curso')
+                ->select('de.id_alumno', 'd.id_curso', DB::raw('count(*) as n'));
+
+            $topAusentismo = DB::query()->fromSub($ausenciasClase->unionAll($ausenciasDiaria), 't')
+                ->join('usuarios as u', 'u.id_user', '=', 't.id_alumno')
+                ->join('curso as c', 'c.id', '=', 't.id_curso')
+                ->groupBy('t.id_alumno', 'u.nombre', 'u.apellido', 'c.nombre')
                 ->select(
-                    'ae.id_alumno',
+                    't.id_alumno as id_alumno',
                     'u.nombre',
                     'u.apellido',
                     'c.nombre as curso',
-                    DB::raw('count(*) as total_ausencias')
+                    DB::raw('sum(t.n) as total_ausencias')
                 )
                 ->orderByDesc('total_ausencias')
                 ->limit(10)
