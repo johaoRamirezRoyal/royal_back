@@ -119,6 +119,30 @@ class AsistenciaDiariaTest extends TestCase
         $this->assertArrayHasKey('foto', $estudiantes[0]);
     }
 
+    public function test_el_historial_trae_las_tomas_del_director_con_sus_excepciones(): void
+    {
+        $hoy = now()->toDateString();
+        $this->postJson('/api/gestion-academica/asistencia-diaria', $this->cuerpo(), $this->auth($this->director))->assertOk();
+
+        $propias = collect($this->getJson("/api/gestion-academica/asistencia-diaria/historial?fecha_inicio={$hoy}&fecha_fin={$hoy}", $this->auth($this->director))
+            ->assertOk()->json('data'))->where('id_curso', $this->curso->id);
+
+        $this->assertCount(1, $propias);
+        $this->assertSame(['fecha' => $hoy, 'ausentes' => 1, 'tardes' => 0, 'permisos' => 0], collect($propias->first())->only(['fecha', 'ausentes', 'tardes', 'permisos'])->all());
+    }
+
+    // Aparte del anterior: dentro de un mismo test el JWT recuerda al usuario de la primera petición.
+    public function test_el_historial_no_muestra_las_tomas_de_un_curso_que_no_dirige(): void
+    {
+        $hoy = now()->toDateString();
+        AsistenciaDiaria::create(['id_curso' => $this->curso->id, 'fecha' => $hoy, 'id_registrador' => $this->director->id_user]);
+
+        $ajenas = collect($this->getJson("/api/gestion-academica/asistencia-diaria/historial?fecha_inicio={$hoy}&fecha_fin={$hoy}", $this->auth($this->otroDocente))
+            ->assertOk()->json('data'))->where('id_curso', $this->curso->id);
+
+        $this->assertCount(0, $ajenas);
+    }
+
     public function test_solo_el_director_puede_tomarla_y_solo_hoy(): void
     {
         $url = '/api/gestion-academica/asistencia-diaria';

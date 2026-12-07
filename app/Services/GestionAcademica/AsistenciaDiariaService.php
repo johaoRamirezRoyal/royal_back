@@ -90,6 +90,44 @@ class AsistenciaDiariaService extends Service
         }
     }
 
+    /**
+     * Tomas diarias entre dos fechas de los cursos que el usuario puede tomar (los mismos de
+     * misCursos: DIARIA, activos, que dirige; todos si es admin), con las excepciones contadas.
+     * Alimenta el «Historial» de Tomar asistencia: el director no tiene la consulta (132).
+     */
+    public function historial(string $fechaInicio, string $fechaFin, int $idUsuario, bool $esAdmin): array
+    {
+        try {
+            $data = AsistenciaDiaria::query()
+                ->join('curso', 'curso.id', '=', 'academico_asistencia_diaria.id_curso')
+                ->where('curso.modalidad_asistencia', Cursos::MODALIDAD_DIARIA)
+                ->where('curso.activo', 1)
+                ->when(! $esAdmin, fn ($q) => $q->where('curso.id_director', $idUsuario))
+                ->whereBetween('academico_asistencia_diaria.fecha', [$fechaInicio, $fechaFin])
+                ->select(['academico_asistencia_diaria.id', 'academico_asistencia_diaria.fecha', 'academico_asistencia_diaria.id_curso', 'curso.nombre as curso'])
+                ->withCount([
+                    'estudiantes as ausentes' => fn ($q) => $q->where('estado', 'AUSENTE'),
+                    'estudiantes as tardes' => fn ($q) => $q->where('estado', 'TARDE'),
+                    'estudiantes as permisos' => fn ($q) => $q->where('estado', 'PERMISO'),
+                ])
+                ->orderBy('academico_asistencia_diaria.fecha')->orderBy('curso.nombre')
+                ->get()
+                ->map(fn ($f) => [
+                    'id' => $f->id,
+                    'fecha' => $f->fecha->toDateString(),
+                    'id_curso' => $f->id_curso,
+                    'curso' => $f->curso,
+                    'ausentes' => $f->ausentes,
+                    'tardes' => $f->tardes,
+                    'permisos' => $f->permisos,
+                ]);
+
+            return ['error' => false, 'message' => 'Historial obtenido correctamente', 'data' => $data];
+        } catch (Throwable $e) {
+            return ['error' => true, 'message' => $e->getMessage()];
+        }
+    }
+
     /** Estudiantes del curso con su excepción de ese día (si ya se tomó) y si hay registro. */
     public function roster(int $idCurso, string $fecha, int $idUsuario, bool $esAdmin): array
     {

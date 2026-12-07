@@ -509,6 +509,7 @@ Route::get('/consulta-asistencias/{id}', [ConsultaAsistenciaClaseController::cla
  * ?id_curso=1&fecha=2026-12-08 · POST { id_curso, fecha, observacion?, estudiantes: [{ id_alumno, estado }] }
  */
 Route::get('/asistencia-diaria/mis-cursos', [AsistenciaDiariaController::class, 'misCursos'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA], [TipoPerfil::DOCENTE]));
+Route::get('/asistencia-diaria/historial', [AsistenciaDiariaController::class, 'historial'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA], [TipoPerfil::DOCENTE]));
 Route::get('/asistencia-diaria/roster', [AsistenciaDiariaController::class, 'roster'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA], [TipoPerfil::DOCENTE]));
 Route::post('/asistencia-diaria', [AsistenciaDiariaController::class, 'guardar'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA], [TipoPerfil::DOCENTE]));
 Route::get('/consulta-asistencias-diaria', [AsistenciaDiariaController::class, 'index'])->middleware(Permiso::ruta([Permiso::CONSULTA_ASISTENCIAS_CLASES, Permiso::GESTION_ACADEMICA]));
