@@ -396,6 +396,10 @@ class AsistenciaGestionService extends Service
                 $query->where('hora_asistencia', '<=', $filtros['hora_hasta']);
             }
 
+            // Las cifras del día (resumen) son del día completo, antes del buscador: si no, al
+            // escribir un nombre "Llegaron" bajaba a 1 mientras "Faltan" seguía en 172.
+            $filtrada = clone $query;
+
             // Buscador de la tabla, sobre todos los registros y no solo la página (el respaldo del
             // frontend filtraba la página visible y no veía el nombre, que viene dentro de
             // `usuario`). Cada palabra debe estar en el nombre, el apellido o el documento:
@@ -411,8 +415,6 @@ class AsistenciaGestionService extends Service
                     }
                 });
             }
-
-            $filtrada = clone $query;
 
             $perPage = $filtros['per_page'] ?? 50;
             $dir = ($filtros['dir'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
@@ -447,12 +449,13 @@ class AsistenciaGestionService extends Service
                     $filtros['id_usuario'] ?? null
                 );
 
-                // Cifras del día (todas las páginas, mismos filtros). La tardanza sale de las
-                // bandas del horario (atributo calculado, no una columna), así que se cuenta en
-                // PHP: acotado a un solo día, son a lo sumo unos cientos de filas.
+                // Cifras del día (todas las páginas, mismos filtros salvo el buscador). La tardanza
+                // sale de las bandas del horario (atributo calculado, no una columna), así que se
+                // cuenta en PHP: acotado a un solo día, son a lo sumo unos cientos de filas.
+                $delDia = $filtrada->get();
                 $data['resumen'] = [
-                    'llegaron' => $resultados->total(),
-                    'tarde' => $filtrada->get()->filter(fn (AsistenciaGestion $a) => $a->esTardanza())->count(),
+                    'llegaron' => $delDia->count(),
+                    'tarde' => $delDia->filter(fn (AsistenciaGestion $a) => $a->esTardanza())->count(),
                 ];
             }
 

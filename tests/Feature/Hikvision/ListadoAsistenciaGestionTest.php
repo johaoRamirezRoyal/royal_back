@@ -27,6 +27,7 @@ class ListadoAsistenciaGestionTest extends TestCase
             $t->string('apellido')->nullable();
             $t->string('documento')->nullable();
             $t->integer('id_nivel')->nullable();
+            $t->string('estado')->default('activo'); // faltantes del día
         });
         Schema::create('asistencia_gestion', function (Blueprint $t) {
             $t->increments('id');
@@ -96,5 +97,15 @@ class ListadoAsistenciaGestionTest extends TestCase
     public function test_un_orden_que_no_esta_en_la_lista_se_rechaza(): void
     {
         $this->como($this->jwt(1))->getJson('/api/asistencia-gestion?sort=observacion')->assertStatus(422);
+    }
+
+    public function test_el_parte_del_dia_no_cambia_con_el_buscador(): void
+    {
+        DB::table('asistencia_gestion')->insert(['id_user' => 2, 'fecha_asistencia' => '2026-11-09', 'hora_asistencia' => '06:59:00']);
+
+        $respuesta = $this->como($this->jwt(1))->getJson('/api/asistencia-gestion?fecha=2026-11-09&s=luis')->assertOk();
+
+        $this->assertSame([4], array_column($respuesta->json('data.data'), 'id_user')); // la tabla sí se filtra
+        $this->assertSame(2, $respuesta->json('data.resumen.llegaron')); // el día completo
     }
 }
