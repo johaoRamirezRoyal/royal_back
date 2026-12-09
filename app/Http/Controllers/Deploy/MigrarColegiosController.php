@@ -39,6 +39,14 @@ class MigrarColegiosController extends Controller implements HasMiddleware
 
     public function ejecutar(): JsonResponse
     {
+        // El FTP sube el código pero no toca bootstrap/cache/ (fuera de git): una caché de config
+        // o de rutas vieja deja al código nuevo sin sus canales de log, sus rutas o sus
+        // middlewares (pasó el 2026-12-09: "Log [cron] is not defined"). Esta petición ya cargó
+        // la config vieja; las siguientes leen la nueva. No es optimize:clear: ese también borra
+        // la caché de la aplicación (sesiones cerradas, límites de intentos, reenvíos de las terminales).
+        Artisan::call('config:clear');
+        Artisan::call('route:clear');
+
         $exit = Artisan::call('migrate:colegios', ['--force' => true]);
 
         return response()->json([

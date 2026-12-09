@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use App\Support\LogTerminales;
 use App\Support\Permiso;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
@@ -87,7 +88,7 @@ class HikvisionController extends Controller implements HasMiddleware
             // Multipart trae la parte de control (JSON/XML) más, opcionalmente, una
             // foto: se loguean los campos y solo nombre/tamaño de archivos (no los
             // bytes) para no inflar el log con binarios.
-            Log::info('[hikvision-notification] Request cruda del dispositivo (multipart)', [
+            LogTerminales::colegio()->info('[hikvision-notification] Request cruda del dispositivo (multipart)', [
                 'contentType' => $contentType,
                 'post' => $request->post(),
                 'files' => array_map(
@@ -121,7 +122,7 @@ class HikvisionController extends Controller implements HasMiddleware
 
         $raw = $request->getContent();
 
-        Log::info('[hikvision-notification] Request cruda del dispositivo', [
+        LogTerminales::colegio()->info('[hikvision-notification] Request cruda del dispositivo', [
             'contentType' => $contentType,
             'raw' => $raw,
         ]);
@@ -724,7 +725,7 @@ class HikvisionController extends Controller implements HasMiddleware
             return;
         }
 
-        Log::info('[hikvision-notification] Evento de asistencia recibido', [
+        LogTerminales::colegio()->info('[hikvision-notification] Evento de asistencia recibido', [
             'employeeNoString' => $employeeNoString,
             'dateTime' => $data['dateTime'] ?? null,
             'raw' => $data,
@@ -742,7 +743,7 @@ class HikvisionController extends Controller implements HasMiddleware
         $serialNo = $data['AccessControllerEvent']['serialNo'] ?? null;
         $terminal = $data['macAddress'] ?? $request->ip();
         if ($serialNo !== null && !Cache::add("hikvision:evento:{$terminal}:{$serialNo}", true, now()->addDays(8))) {
-            Log::info('[hikvision-notification] Evento descartado: ya se había procesado (reenvío)', [
+            LogTerminales::colegio()->info('[hikvision-notification] Evento descartado: ya se había procesado (reenvío)', [
                 'idUsuario' => $idUsuario,
                 'serialNo' => $serialNo,
             ]);
@@ -794,7 +795,7 @@ class HikvisionController extends Controller implements HasMiddleware
         if ($momento !== null
             && $momento->lessThan($ahora->copy()->subDays(self::DIAS_MAXIMOS_ATRASO))
             && $momento->greaterThanOrEqualTo($ahora->copy()->subDays(self::DIAS_RELOJ_REINICIADO))) {
-            Log::warning('[hikvision-notification] Evento descartado: llegó con más de ' . self::DIAS_MAXIMOS_ATRASO . ' días de atraso', [
+            LogTerminales::colegio()->warning('[hikvision-notification] Evento descartado: llegó con más de ' . self::DIAS_MAXIMOS_ATRASO . ' días de atraso', [
                 'idUsuario' => $idUsuario,
                 'dateTime' => $dateTime,
                 'servidor' => $ahora->toDateTimeString(),
@@ -808,7 +809,7 @@ class HikvisionController extends Controller implements HasMiddleware
             && $momento->greaterThanOrEqualTo($ahora->copy()->subDays(self::DIAS_MAXIMOS_ATRASO));
 
         if (!$creible) {
-            Log::warning('[hikvision-notification] Hora del evento no creíble: se usa la del servidor', [
+            LogTerminales::colegio()->warning('[hikvision-notification] Hora del evento no creíble: se usa la del servidor', [
                 'idUsuario' => $idUsuario,
                 'dateTime' => $dateTime,
                 'servidor' => $ahora->toDateTimeString(),
@@ -832,12 +833,12 @@ class HikvisionController extends Controller implements HasMiddleware
         $usuario = $this->usuario_services->mostrarInfoUsuarioId($idUsuario);
 
         if ($usuario['error'] || ! $usuario['usuario']) {
-            Log::warning('[hikvision-notification] Llegada tarde omitida: usuario no encontrado', ['idUsuario' => $idUsuario]);
+            LogTerminales::colegio()->warning('[hikvision-notification] Llegada tarde omitida: usuario no encontrado', ['idUsuario' => $idUsuario]);
             return;
         }
 
         if ($usuario['usuario']->estado !== 'activo' || ! $usuario['usuario']->esTipo(TipoPerfil::ESTUDIANTE)) {
-            Log::info('[hikvision-notification] Llegada tarde omitida: no aplica (no es estudiante activo)', [
+            LogTerminales::colegio()->info('[hikvision-notification] Llegada tarde omitida: no aplica (no es estudiante activo)', [
                 'idUsuario' => $idUsuario,
                 'estado' => $usuario['usuario']->estado,
                 'perfil' => $usuario['usuario']->perfil,
@@ -856,7 +857,7 @@ class HikvisionController extends Controller implements HasMiddleware
         $atrasoMinutos = (int) $momento->diffInMinutes(now());
         $notificar = $atrasoMinutos <= AsistenciaGestionService::MINUTOS_MAXIMOS_ATRASO_AVISO;
         if (!$notificar) {
-            Log::info('[hikvision-notification] Llegada tarde de estudiante sin aviso: la marcación llegó con atraso', [
+            LogTerminales::colegio()->info('[hikvision-notification] Llegada tarde de estudiante sin aviso: la marcación llegó con atraso', [
                 'idUsuario' => $idUsuario,
                 'atrasoMinutos' => $atrasoMinutos,
             ]);
@@ -870,7 +871,7 @@ class HikvisionController extends Controller implements HasMiddleware
         );
 
         if ($resultado['error']) {
-            Log::error('[hikvision-notification] Fallo al registrar llegada tarde', [
+            LogTerminales::colegio()->error('[hikvision-notification] Fallo al registrar llegada tarde', [
                 'idUsuario' => $idUsuario,
                 'message' => $resultado['message'] ?? null,
             ]);
@@ -888,14 +889,14 @@ class HikvisionController extends Controller implements HasMiddleware
         $usuario = $this->usuario_services->mostrarInfoUsuarioId($idUsuario);
 
         if ($usuario['error'] || ! $usuario['usuario']) {
-            Log::warning('[hikvision-notification] Asistencia gestión omitida: usuario no encontrado', ['idUsuario' => $idUsuario]);
+            LogTerminales::colegio()->warning('[hikvision-notification] Asistencia gestión omitida: usuario no encontrado', ['idUsuario' => $idUsuario]);
             return;
         }
 
         $perfil = (int) $usuario['usuario']->perfil;
 
         if ($usuario['usuario']->esTipo(...AsistenciaGestionService::TIPOS_EXCLUIDOS_ASISTENCIA)) {
-            Log::info('[hikvision-notification] Asistencia gestión omitida: perfil excluido', [
+            LogTerminales::colegio()->info('[hikvision-notification] Asistencia gestión omitida: perfil excluido', [
                 'idUsuario' => $idUsuario,
                 'perfil' => $perfil,
             ]);
@@ -912,7 +913,7 @@ class HikvisionController extends Controller implements HasMiddleware
         $ventana = intdiv($momento->getTimestamp(), self::SEGUNDOS_DEBOUNCE_MARCACION);
         $claveDebounce = 'hikvision:marcacion:' . config('database.default') . ":{$idUsuario}:{$ventana}";
         if (!Cache::add($claveDebounce, true, now()->addDays(8))) {
-            Log::info('[hikvision-notification] Marcación descartada: doble reconocimiento dentro de la ventana de debounce', [
+            LogTerminales::colegio()->info('[hikvision-notification] Marcación descartada: doble reconocimiento dentro de la ventana de debounce', [
                 'idUsuario' => $idUsuario,
                 'momento' => $momento->toDateTimeString(),
             ]);
@@ -927,7 +928,7 @@ class HikvisionController extends Controller implements HasMiddleware
         );
 
         if ($resultado['error']) {
-            Log::error('[hikvision-notification] Fallo al registrar asistencia gestión', [
+            LogTerminales::colegio()->error('[hikvision-notification] Fallo al registrar asistencia gestión', [
                 'idUsuario' => $idUsuario,
                 'message' => $resultado['message'] ?? null,
             ]);
@@ -935,7 +936,7 @@ class HikvisionController extends Controller implements HasMiddleware
             return;
         }
 
-        Log::info('[hikvision-notification] Marcación de asistencia registrada', [
+        LogTerminales::colegio()->info('[hikvision-notification] Marcación de asistencia registrada', [
             'idUsuario' => $idUsuario,
             'tipo' => $resultado['data']['tipo'] ?? null,
             'message' => $resultado['message'],

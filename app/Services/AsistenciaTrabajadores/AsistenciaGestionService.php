@@ -473,10 +473,23 @@ class AsistenciaGestionService extends Service
                 ->update(['correo_llegada_tarde' => 'atrasado', 'correo_llegada_tarde_at' => now()]);
 
             $pendientes = AsistenciaGestion::where('correo_llegada_tarde', 'pendiente')
+                ->whereNull('correo_llegada_tarde_at')
                 ->where('fechareg', '<=', now()->subMinutes(self::MINUTOS_ESPERA_AVISO_LLEGADA_TARDE))
                 ->get();
 
             foreach ($pendientes as $asistencia) {
+                // Se reclama antes de enviar: si el correo está lento, la corrida dura más que el
+                // bloqueo de withoutOverlapping y arranca otra que lee los mismos pendientes. Solo
+                // una de las dos logra este UPDATE. Si el proceso muere a mitad del envío, el aviso
+                // queda reclamado y a las 2 h pasa a 'atrasado' (arriba).
+                $reclamado = AsistenciaGestion::where('id', $asistencia->id)
+                    ->where('correo_llegada_tarde', 'pendiente')
+                    ->whereNull('correo_llegada_tarde_at')
+                    ->update(['correo_llegada_tarde_at' => now()]);
+                if ($reclamado === 0) {
+                    continue;
+                }
+
                 try {
                     $this->notificarLlegadaTarde($asistencia);
                 } catch (\Throwable $e) {
@@ -548,11 +561,9 @@ class AsistenciaGestionService extends Service
             return;
         }
 
-        ['correos' => $correosDestino, 'nombres' => $nombresDestino] = $this->destinatariosAvisoLlegadaTarde($usuario, $config);
-
+        $correosDestino = $this->destinatariosAvisoLlegadaTarde($usuario, $config);
         $enviaTrabajador = $config->notificar_llegada_tarde_trabajador && $usuario->correo;
-        $destinos = array_merge($enviaTrabajador ? ['el propio trabajador'] : [], $nombresDestino);
-        $lista = $destinos ? implode(', ', $destinos) : 'nadie más';
+        $entradaAvisada = $asistencia->hora_asistencia->format('H:i:s');
 
         $resultados = [];
 
@@ -579,18 +590,29 @@ class AsistenciaGestionService extends Service
             default => 'enviado',
         };
         $asistencia->update(['correo_llegada_tarde' => $estado, 'correo_llegada_tarde_at' => now()]);
+
+        // Mientras salía el correo (segundos) pudo llegar una marcación anterior que deja la
+        // entrada a tiempo. registrarMarcacion() no corrigió porque aún estaba 'pendiente'.
+        // Aquí, no en app()->terminating(): en el comando, al terminar, la base en uso ya no es la
+        // de este colegio (EnCadaColegio la restaura).
+        if ($estado === 'enviado' && !$asistencia->refresh()->esTardanza()) {
+            try {
+                $this->corregirAvisoLlegadaTarde($asistencia, $entradaAvisada);
+            } catch (\Throwable $e) {
+                Log::error('Error al corregir el aviso de llegada tarde', ['id_asistencia' => $asistencia->id, 'error' => $e->getMessage()]);
+            }
+        }
     }
 
     /**
      * Correos (sin el del trabajador) a los que va el aviso de llegada tarde según la
-     * configuración, y a quiénes representan. Vacío si pasan del tope de destinatarios.
+     * configuración. Vacío si pasan del tope de destinatarios.
      *
-     * @return array{correos: array<int, string>, nombres: array<int, string>}
+     * @return array<int, string>
      */
     private function destinatariosAvisoLlegadaTarde(Usuario $usuario, ConfiguracionAsistencia $config): array
     {
         $correosDestino = [];
-        $nombresDestino = [];
 
         if ($config->notificar_recursos_humanos) {
             $correosRH = Usuario::where('estado', 'activo')
@@ -602,7 +624,6 @@ class AsistenciaGestionService extends Service
 
             if ($correosRH) {
                 $correosDestino = array_merge($correosDestino, $correosRH);
-                $nombresDestino[] = 'Recursos Humanos';
             }
         }
 
@@ -614,7 +635,6 @@ class AsistenciaGestionService extends Service
 
             if ($correosCoordinador) {
                 $correosDestino = array_merge($correosDestino, $correosCoordinador);
-                $nombresDestino[] = 'el coordinador de nivel';
             }
         }
 
@@ -630,7 +650,6 @@ class AsistenciaGestionService extends Service
 
             if ($correosDirector) {
                 $correosDestino = array_merge($correosDestino, $correosDirector);
-                $nombresDestino[] = 'el director administrativo';
             }
         }
 
@@ -642,10 +661,9 @@ class AsistenciaGestionService extends Service
                 'destinatarios' => count($correosDestino),
             ]);
             $correosDestino = [];
-            $nombresDestino = [];
         }
 
-        return ['correos' => $correosDestino, 'nombres' => $nombresDestino];
+        return $correosDestino;
     }
 
     /**
@@ -676,11 +694,21 @@ class AsistenciaGestionService extends Service
             return;
         }
 
+        // Se reclama antes de enviar: la marcación (registrarMarcacion) y el comando que acaba
+        // de mandar el aviso (notificarLlegadaTarde) pueden detectar el cambio a la vez, y solo
+        // uno debe mandar la corrección.
+        $reclamada = AsistenciaGestion::where('id', $asistencia->id)
+            ->where('correo_llegada_tarde', 'enviado')
+            ->update(['correo_llegada_tarde' => 'corregido', 'correo_llegada_tarde_at' => now()]);
+        if ($reclamada === 0) {
+            return;
+        }
+
         $nombre = trim("{$usuario->nombre} {$usuario->apellido}");
         $fecha = $asistencia->fecha_asistencia->toDateString();
         $antes = substr($entradaAvisada, 0, 5);
         $ahora = substr((string) $asistencia->hora_asistencia->format('H:i:s'), 0, 5);
-        ['correos' => $correosDestino] = $this->destinatariosAvisoLlegadaTarde($usuario, $config);
+        $correosDestino = $this->destinatariosAvisoLlegadaTarde($usuario, $config);
 
         $resultados = [];
 
@@ -700,9 +728,10 @@ class AsistenciaGestionService extends Service
             );
         }
 
-        // Si algún correo falla, queda 'enviado': el reporte no dice "corregido" a quien no se le avisó.
-        if ($resultados && !collect($resultados)->contains(fn ($r) => $r['error'] ?? true)) {
-            $asistencia->update(['correo_llegada_tarde' => 'corregido', 'correo_llegada_tarde_at' => now()]);
+        // Si no salió o algún correo falló, vuelve a 'enviado': el reporte no dice "corregido" a
+        // quien no se le avisó.
+        if (!$resultados || collect($resultados)->contains(fn ($r) => $r['error'] ?? true)) {
+            AsistenciaGestion::where('id', $asistencia->id)->update(['correo_llegada_tarde' => 'enviado']);
         }
     }
 
