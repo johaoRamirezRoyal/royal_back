@@ -18,13 +18,27 @@ class LlegadasTardeConfigService extends Service
 
     public function __construct(private MailService $mailService) {}
 
+    /**
+     * Devuelve la fila única; si una base (p. ej. sami_play) no la tiene sembrada, la crea
+     * con los valores por defecto de la migración en vez de fallar.
+     */
+    private function configuracionActual(): ConfiguracionLlegadasTarde
+    {
+        return ConfiguracionLlegadasTarde::find(self::ID_CONFIG)
+            ?? ConfiguracionLlegadasTarde::forceCreate([
+                'id' => self::ID_CONFIG,
+                'hora_limite' => '07:15:00',
+                'cantidad_limite' => 5,
+            ])->refresh();
+    }
+
     public function obtenerConfiguracion(): array
     {
         try {
             return [
                 'error' => false,
                 'message' => 'Configuración obtenida correctamente',
-                'data' => ConfiguracionLlegadasTarde::findOrFail(self::ID_CONFIG),
+                'data' => $this->configuracionActual(),
             ];
         } catch (Exception $e) {
             $this->sendError($e, 'Error al obtener la configuración de llegadas tarde');
@@ -45,7 +59,7 @@ class LlegadasTardeConfigService extends Service
     public function actualizarConfiguracion(array $datos, bool $notificarCoordinador): array
     {
         try {
-            $config = ConfiguracionLlegadasTarde::findOrFail(self::ID_CONFIG);
+            $config = $this->configuracionActual();
             $horaAnterior = $config->hora_limite;
 
             $config->update($datos);

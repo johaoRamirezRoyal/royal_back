@@ -99,13 +99,23 @@ class AnioEscolarServices extends Service
         return Anio::where('anio_inicio', $anioInicio)->first();
     }
 
+    /**
+     * Devuelve la fila única; si la base no la tiene sembrada (p. ej. sami_play), la crea
+     * con el valor por defecto de la migración (calendario B).
+     */
+    private function configuracionActual(): ConfiguracionAcademica
+    {
+        return ConfiguracionAcademica::find(self::ID_CONFIG)
+            ?? ConfiguracionAcademica::forceCreate(['id' => self::ID_CONFIG, 'tipo_calendario' => 'B'])->refresh();
+    }
+
     public function obtenerConfiguracionCalendario(): array
     {
         try {
             return [
                 'error' => false,
                 'message' => 'Configuración de calendario obtenida correctamente',
-                'data' => ConfiguracionAcademica::findOrFail(self::ID_CONFIG),
+                'data' => $this->configuracionActual(),
             ];
         } catch (\Exception $e) {
             $this->sendError($e, 'Error al obtener la configuración de calendario académico');
@@ -129,7 +139,7 @@ class AnioEscolarServices extends Service
                 ];
             }
 
-            $config = ConfiguracionAcademica::findOrFail(self::ID_CONFIG);
+            $config = $this->configuracionActual();
             $config->update(['tipo_calendario' => $tipoCalendario]);
 
             return [

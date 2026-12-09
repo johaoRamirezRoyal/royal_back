@@ -3,6 +3,7 @@
 namespace App\Services\Modulos;
 
 use App\Models\Modulos\ModuloVisita;
+use App\Models\Usuarios\Usuario;
 use App\Services\Service;
 use Exception;
 
@@ -11,6 +12,12 @@ class ModulosServices extends Service
     public function registrarVisita(int $idUsuario, string $modulo): array
     {
         try {
+            // Un Super Admin con otra base activa (SwitchActiveConnection) puede no existir en
+            // `usuarios` de esa base: la FK fallaría, así que no hay visita que registrar.
+            if (!Usuario::whereKey($idUsuario)->exists()) {
+                return ['error' => false, 'message' => 'Visita omitida', 'data' => null];
+            }
+
             ModuloVisita::create([
                 'id_usuario' => $idUsuario,
                 'modulo' => $modulo,

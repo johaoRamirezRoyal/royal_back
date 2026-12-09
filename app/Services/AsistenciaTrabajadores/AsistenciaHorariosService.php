@@ -14,6 +14,13 @@ class AsistenciaHorariosService extends Service
     // Fila única de configuración global (ver migración create_configuracion_asistencia_table).
     private const ID_CONFIG = 1;
 
+    /** Fila única; si la base no la tiene sembrada (p. ej. sami_play), la crea con los valores de la migración. */
+    private function configuracionActual(): ConfiguracionAsistencia
+    {
+        return ConfiguracionAsistencia::find(self::ID_CONFIG)
+            ?? ConfiguracionAsistencia::forceCreate(['id' => self::ID_CONFIG, 'hora_minima_salida_defecto' => '09:00:00'])->refresh();
+    }
+
     /** Valor global de hora_minima_salida_defecto, usado por AsistenciaGestionService cuando ningún horario aplica al grupo/día del usuario. */
     public function obtenerConfiguracion(): array
     {
@@ -21,7 +28,7 @@ class AsistenciaHorariosService extends Service
             return [
                 'error' => false,
                 'message' => 'Configuración obtenida correctamente',
-                'data' => ConfiguracionAsistencia::findOrFail(self::ID_CONFIG),
+                'data' => $this->configuracionActual(),
             ];
         } catch (Exception $e) {
             $this->sendError($e, 'Error al obtener la configuración de asistencia');
@@ -36,7 +43,7 @@ class AsistenciaHorariosService extends Service
     public function actualizarConfiguracion(array $datos): array
     {
         try {
-            $config = ConfiguracionAsistencia::findOrFail(self::ID_CONFIG);
+            $config = $this->configuracionActual();
             $config->update($datos);
 
             return [
