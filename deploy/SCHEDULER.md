@@ -58,7 +58,8 @@ php artisan asistencia:cerrar-vencidas
 
 ### Sin acceso al servidor: el log de cron (2026-12-02)
 
-Cada tarea que corre `schedule:run` deja líneas en `storage/logs/cron-AAAA-MM-DD.log` (canal
+Cada tarea que corre `schedule:run` deja líneas en `storage/logs/cron-AAAA-MM-DD.log` (el de
+hoy; los de días anteriores pasan a `storage/logs/historial/` cada noche; canal
 `cron`, 30 días con `LOG_CRON_DAYS`; `App\Listeners\RegistrarTareaProgramada`, que escucha los
 eventos del scheduler, así que una tarea nueva queda registrada sola):
 
@@ -123,8 +124,10 @@ La fuente es `routes/console.php`; `php artisan schedule:list` muestra la lista 
 ### Limpieza de logs (`logs-laravel:limpiar`)
 
 Con `LOG_STACK=single`, `laravel.log` es un único archivo que crecía para siempre. Cada noche el
-comando lo **rota** (lo renombra a `laravel-AAAA-MM-DD.log`; Laravel crea otro al escribir; uno
-vacío no se rota) y **borra** los `<nombre>-AAAA-MM-DD.log` de `storage/logs` más viejos que su
+comando lo **rota** (lo mueve a `historial/laravel-AAAA-MM-DD.log`; Laravel crea otro al
+escribir; uno vacío no se rota), **archiva** en `storage/logs/historial/` los logs con fecha de
+días anteriores (cron, mail —en `historial/mail/`— y los rotados), de modo que en
+`storage/logs` solo quedan los de hoy, y **borra** los `<nombre>-AAAA-MM-DD.log` de `storage/logs` más viejos que su
 retención: la `days` de su canal `daily` (cron: 30, mail: 14) o, sin canal, `LOG_DAILY_DAYS`
 (14). Lo saca de `config/logging.php`. Nunca toca un log en uso (sin fecha en el nombre), otro
 archivo ni nada fuera de `storage/logs`. Para correrlo a mano: `php artisan logs-laravel:limpiar`
