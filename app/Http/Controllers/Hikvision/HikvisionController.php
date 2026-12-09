@@ -36,6 +36,9 @@ class HikvisionController extends Controller implements HasMiddleware
     /** Ver momentoDelEvento(): límites para confiar en la hora que manda la terminal. */
     const MINUTOS_TOLERANCIA_FUTURO = 5;
     const DIAS_MAXIMOS_ATRASO = 7;
+    // Más viejo que esto no es un evento atrasado sino un reloj reiniciado (p. ej. a
+    // 2000-01-01 tras un corte de luz): el evento es en vivo y vale la hora del servidor.
+    const DIAS_RELOJ_REINICIADO = 365;
 
     protected hikvisionattendanceService $hikvision_service;
 
@@ -747,6 +750,9 @@ class HikvisionController extends Controller implements HasMiddleware
         }
 
         $momento = $this->momentoDelEvento($data['dateTime'] ?? null, $idUsuario);
+        if ($momento === null) {
+            return; // evento de hace más de DIAS_MAXIMOS_ATRASO días (ver momentoDelEvento)
+        }
 
         // El dispositivo ya no distingue entrada/salida (eventos de marcación biométrica
         // genéricos) — cada método decide por su cuenta, con un typecheck sobre el estado
@@ -768,9 +774,14 @@ class HikvisionController extends Controller implements HasMiddleware
      *
      * Se usa la hora del servidor solo si la del evento no es creíble: falta o no se puede
      * leer, va más de MINUTOS_TOLERANCIA_FUTURO por delante del servidor (reloj de la
-     * terminal adelantado) o tiene más de DIAS_MAXIMOS_ATRASO días.
+     * terminal adelantado) o tiene más de DIAS_RELOJ_REINICIADO días (reloj reiniciado).
+     *
+     * null = el evento es de hace más de DIAS_MAXIMOS_ATRASO días (una terminal que estuvo
+     * apagada o sin red y manda lo que guardó): se descarta. Antes se registraba con la hora
+     * del servidor, es decir como una entrada falsa de HOY, y podía disparar un aviso de
+     * tardanza.
      */
-    private function momentoDelEvento(?string $dateTime, int $idUsuario): Carbon
+    private function momentoDelEvento(?string $dateTime, int $idUsuario): ?Carbon
     {
         $ahora = now();
 
@@ -778,6 +789,18 @@ class HikvisionController extends Controller implements HasMiddleware
             $momento = $dateTime ? Carbon::parse($dateTime)->setTimezone(config('app.timezone')) : null;
         } catch (\Throwable) {
             $momento = null;
+        }
+
+        if ($momento !== null
+            && $momento->lessThan($ahora->copy()->subDays(self::DIAS_MAXIMOS_ATRASO))
+            && $momento->greaterThanOrEqualTo($ahora->copy()->subDays(self::DIAS_RELOJ_REINICIADO))) {
+            Log::warning('[hikvision-notification] Evento descartado: llegó con más de ' . self::DIAS_MAXIMOS_ATRASO . ' días de atraso', [
+                'idUsuario' => $idUsuario,
+                'dateTime' => $dateTime,
+                'servidor' => $ahora->toDateTimeString(),
+            ]);
+
+            return null;
         }
 
         $creible = $momento !== null

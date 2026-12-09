@@ -153,11 +153,13 @@ class AsistenciaGestionService extends Service
      * usuario no existe o ningún horario aplica a su grupo/día, cae al valor global de
      * configuracion_asistencia (editable desde Configuración de asistencia).
      */
-    private function horaMinimaSalidaParaUsuario(int $idUsuario): string
+    private function horaMinimaSalidaParaUsuario(int $idUsuario, string $fecha): string
     {
         $usuario = Usuario::find($idUsuario);
         $grupoId = $usuario ? hikvisionattendanceService::grupoDePerfil($usuario->perfil) : null;
-        $horario = AsistenciaGestion::horarioAplicable($grupoId);
+        // El horario del día de la marcación, no el de hoy: un evento del viernes que llega el
+        // sábado (terminal sin red) se evaluaba con el horario del sábado.
+        $horario = AsistenciaGestion::horarioAplicable($grupoId, Carbon::parse($fecha));
 
         return $horario->hora_minima_salida
             ?? ConfiguracionAsistencia::find(self::ID_CONFIG)?->hora_minima_salida_defecto
@@ -301,7 +303,7 @@ class AsistenciaGestionService extends Service
 
             AsistenciaGestionMarcacion::create(['id_asistencia' => $asistencia->id, 'hora' => $hora]);
 
-            $horaMinimaSalida = $this->horaMinimaSalidaParaUsuario($idUsuario);
+            $horaMinimaSalida = $this->horaMinimaSalidaParaUsuario($idUsuario, $fecha);
 
             if ($hora < $horaMinimaSalida) {
                 return [
@@ -312,10 +314,20 @@ class AsistenciaGestionService extends Service
             }
 
             // Atómico: solo reemplaza una salida anterior a esta marcación, así un evento
-            // que llegue desordenado no pisa una salida posterior.
+            // que llegue desordenado no pisa una salida posterior. Excepción: la salida que puso
+            // el cierre automático la reemplaza cualquier marcación real, aunque sea anterior
+            // (salió a las 15:00 y el cierre puso las 16:00 esperadas antes de que llegara el
+            // evento). En el mismo UPDATE se borra su nota, para que otra marcación simultánea
+            // no la tome todavía por automática.
+            $notaAutomatica = self::OBSERVACION_SALIDA_AUTOMATICA . '%';
             $actualizado = AsistenciaGestion::where('id', $asistencia->id)
-                ->where(fn ($q) => $q->whereNull('hora_salida')->orWhere('hora_salida', '<', $hora))
-                ->update(['hora_salida' => $hora]);
+                ->where(fn ($q) => $q->whereNull('hora_salida')
+                    ->orWhere('hora_salida', '<', $hora)
+                    ->orWhere('observacion', 'like', $notaAutomatica))
+                ->update([
+                    'hora_salida' => $hora,
+                    'observacion' => DB::raw("CASE WHEN observacion LIKE '{$notaAutomatica}' THEN NULL ELSE observacion END"),
+                ]);
 
             if ($actualizado === 0) {
                 return [
@@ -326,11 +338,6 @@ class AsistenciaGestionService extends Service
             }
 
             $asistencia->refresh();
-
-            // Una marcación real reemplazó la salida que puso el cierre automático: su nota ya no aplica.
-            if (str_starts_with((string) $asistencia->observacion, self::OBSERVACION_SALIDA_AUTOMATICA)) {
-                $asistencia->update(['observacion' => null]);
-            }
 
             return [
                 'error' => false,

@@ -91,7 +91,11 @@ solo deja pasar las IPs de las terminales y cambia `database.default` al colegio
   llegaron a las 14:04 y, con la hora del servidor, todos quedaron tarde (con correo), las
   entradas se volvieron salidas y el debounce descartó marcaciones reales.
   - Se cae a la hora del servidor (warning en el log) solo si `dateTime` falta o no se
-    lee, va más de 5 min adelantada o tiene más de 7 días.
+    lee, va más de 5 min adelantada o tiene más de 365 días (`DIAS_RELOJ_REINICIADO`: reloj
+    de la terminal reiniciado, el evento es en vivo).
+  - **Un evento de entre 7 y 365 días se descarta** (warning "Evento descartado"): es una
+    terminal que estuvo apagada o sin red. Hasta el 2026-12-09 se registraba con la hora del
+    servidor, como una entrada falsa de hoy que podía disparar un aviso de tardanza.
   - `fechareg` sigue siendo la hora de llegada: la diferencia con `hora_asistencia` es el
     atraso (no se loguea aparte).
   - **Reenvíos**: un evento con el mismo `serialNo` de la misma terminal (`macAddress`)
@@ -114,10 +118,14 @@ solo deja pasar las IPs de las terminales y cambia `database.default` al colegio
     Test: `tests/Feature/Hikvision/MarcacionAtrasadaTest.php`.
   - Toda marcación posterior se guarda en `asistencia_gestion_marcaciones` (no hay
     endpoint que la muestre, a propósito).
-  - **La salida es la ÚLTIMA marcación** desde `hora_minima_salida`. El `UPDATE` solo
-    reemplaza una salida anterior, así que un evento desordenado no la retrocede.
-  - Si una marcación real reemplaza la salida automática de `asistencia:cerrar-vencidas`,
-    se borra su observación (`OBSERVACION_SALIDA_AUTOMATICA`).
+  - **La salida es la ÚLTIMA marcación** desde `hora_minima_salida`, la del horario del
+    **día de la marcación** (no el de hoy: importa con eventos que llegan días después). El
+    `UPDATE` solo reemplaza una salida anterior, así que un evento desordenado no la
+    retrocede.
+  - La salida automática de `asistencia:cerrar-vencidas` la reemplaza **cualquier**
+    marcación real, aunque sea anterior (salió a las 15:00, el evento llegó tarde y el cierre
+    ya había puesto las 16:00). En el mismo `UPDATE` se borra su observación
+    (`OBSERVACION_SALIDA_AUTOMATICA`).
   - El cierre automático no toca una fila cuya entrada es a la hora de salida esperada o
     después (turno de tarde, un evento): la salida quedaría antes de la entrada. Se queda
     abierta.

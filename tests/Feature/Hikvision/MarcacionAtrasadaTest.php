@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Hikvision;
 
+use App\Http\Controllers\Hikvision\HikvisionController;
 use App\Models\AsistenciaGestion\AsistenciaGestion;
 use App\Services\AsistenciaTrabajadores\AsistenciaGestionService;
 use App\Services\MailService;
@@ -282,5 +283,47 @@ class MarcacionAtrasadaTest extends TestCase
         $top = $this->service->topUsuariosLlegadasTarde(['fecha_desde' => '2026-11-01'])['data'];
 
         $this->assertSame([['id_user' => 2944, 'nombre' => 'Luis', 'perfil' => 3, 'total_llegadas_tarde' => 1]], $top->all());
+    }
+
+    public function test_una_marcacion_real_reemplaza_la_salida_automatica_aunque_sea_anterior(): void
+    {
+        DB::table('asistencia_gestion')->insert([
+            'id_user' => 2943, 'fecha_asistencia' => '2026-11-09', 'hora_asistencia' => '07:00:00',
+            'hora_salida' => '16:00:00', 'observacion' => 'Salida marcada automáticamente: el usuario no registró su salida antes de la hora esperada (16:00).',
+        ]);
+
+        // Al día siguiente llegan las salidas reales que la terminal tenía guardadas.
+        $this->service->registrarMarcacion(2943, '2026-11-09', '15:00:00');
+        $this->service->registrarMarcacion(2943, '2026-11-09', '14:00:00'); // ya no es automática: no la pisa
+
+        $fila = $this->fila();
+        $this->assertSame('15:00:00', $fila->hora_salida?->format('H:i:s'));
+        $this->assertNull($fila->observacion);
+    }
+
+    public function test_la_hora_minima_de_salida_es_la_del_dia_de_la_marcacion(): void
+    {
+        // Horario de lunes a viernes con salida desde las 12:00; los fines de semana, el valor
+        // por defecto (09:00). 2026-11-06 es viernes y 2026-11-07, sábado.
+        DB::table('asistencia_horarios_estandar')->update(['dias_habiles' => json_encode([1, 2, 3, 4, 5])]);
+        DB::table('configuracion_asistencia')->insert(['hora_minima_salida_defecto' => '09:00:00']);
+        Carbon::setTestNow('2026-11-07 08:00:00');
+
+        $this->service->registrarMarcacion(2943, '2026-11-06', '07:00:00');
+        $this->service->registrarMarcacion(2943, '2026-11-06', '10:00:00'); // salió a una diligencia
+
+        $this->assertNull(AsistenciaGestion::where('id_user', 2943)->value('hora_salida'));
+    }
+
+    public function test_un_evento_de_hace_mas_de_7_dias_se_descarta_y_no_se_registra_hoy(): void
+    {
+        Carbon::setTestNow('2026-11-20 10:30:00');
+        $controller = (new \ReflectionClass(HikvisionController::class))->newInstanceWithoutConstructor();
+        $momento = fn (?string $dateTime) => (fn () => $this->momentoDelEvento($dateTime, 2943))->call($controller);
+
+        $this->assertNull($momento('2026-11-09T06:55:00-05:00')); // terminal sin red 11 días
+        $this->assertSame('2026-11-17 06:55:00', $momento('2026-11-17T06:55:00-05:00')?->toDateTimeString());
+        // Reloj reiniciado (corte de luz): el evento es en vivo, vale la hora del servidor.
+        $this->assertSame('2026-11-20 10:30:00', $momento('2000-01-01T00:05:00-05:00')?->toDateTimeString());
     }
 }
