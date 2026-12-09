@@ -2,6 +2,7 @@
 
 namespace App\Listeners;
 
+use App\Services\TareasProgramadas\AlertasTareasProgramadas;
 use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskSkipped;
@@ -20,10 +21,20 @@ use Illuminate\Support\Str;
  */
 class RegistrarTareaProgramada
 {
+    public function __construct(private AlertasTareasProgramadas $alertas) {}
+
     public function handle(ScheduledTaskStarting|ScheduledTaskFinished|ScheduledTaskFailed|ScheduledTaskSkipped $evento): void
     {
         $tarea = self::nombre($evento->task);
         $log = Log::channel('cron');
+
+        // Correo si falla (una vez, hasta que vuelva a terminar bien): ver AlertasTareasProgramadas.
+        if ($evento instanceof ScheduledTaskFinished) {
+            $codigo = $evento->task->exitCode;
+            $this->alertas->tareaTermino($tarea, $codigo === 0 || $codigo === null ? null : "Terminó con código {$codigo}.");
+        } elseif ($evento instanceof ScheduledTaskFailed) {
+            $this->alertas->tareaTermino($tarea, class_basename($evento->exception).': '.Str::limit($evento->exception->getMessage(), 200));
+        }
 
         match (true) {
             $evento instanceof ScheduledTaskStarting => $log->info("Empieza {$tarea}"),

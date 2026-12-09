@@ -76,6 +76,32 @@ cualquier acceso a los archivos (FTP, administrador de archivos). Las tareas con
 `withoutOverlapping()` que siguen corriendo de antes no dejan línea en ese minuto. De un fallo
 solo queda la clase y el comienzo del mensaje.
 
+### Avisos por correo (2026-12-09)
+
+`App\Services\TareasProgramadas\AlertasTareasProgramadas` manda un correo al grupo
+**SISTEMAS_TAREAS** ("Sistemas — Tareas programadas" en Administración > Correos
+institucionales). Las direcciones se leen siempre de la base principal (`mysql`), porque el
+scheduler es uno solo para todos los colegios. Si el grupo está vacío, no sale correo: solo
+queda una advertencia en el log de cron.
+
+- **Una tarea falla** (excepción o código distinto de 0): avisa una vez y no repite el aviso
+  de esa tarea hasta que vuelva a terminar bien; en ese momento manda "Volvió a funcionar".
+  Lo dispara `RegistrarTareaProgramada`.
+- **El scheduler deja de correr:** cada `schedule:run` deja un latido
+  (`RegistrarLatidoScheduler`, evento `CommandStarting`). El middleware
+  `RevisarLatidoScheduler` (grupo `api`, solo en `terminate()`) revisa como mucho cada 5 min
+  y, si el último latido tiene más de 10 min, avisa una vez; cuando vuelve el latido, avisa
+  que volvió. Depende de que lleguen peticiones a la API (las terminales Hikvision mandan
+  eventos todo el día). Si nunca hubo latido (desarrollo local o caché recién vaciada), no avisa.
+- **No cubre el servidor caído entero** (ni PHP ni la web responden): para eso hace falta un
+  monitor externo.
+
+El estado (latido y qué se avisó) vive en la caché `file` (`storage/framework/cache`), no en
+la de BD. Si se vacía esa caché (`php artisan cache:clear file`, o `cache:clear` cuando
+`CACHE_STORE=file`), se pierde el latido hasta el siguiente minuto y una falla ya avisada se
+puede volver a avisar. Los correos salen síncronos (no pasan por la
+cola), así que también llegan si el worker de colas está caído.
+
 ## Tareas programadas (2026-12-02)
 
 | Cuándo | Comando | Qué hace |

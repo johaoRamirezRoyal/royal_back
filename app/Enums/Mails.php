@@ -32,6 +32,7 @@ enum Mails
     case ADMISIONES_ESTADO;     // AdmisionesServices: cambio de estado de inscripción
     case RRHH_ASISTENCIA;       // AsistenciaGestionService: salida cerrada automáticamente
     case COMPRAS_VENTAS;        // SolicitudesServices: copia de los avisos de solicitudes de compra
+    case SISTEMAS_TAREAS;       // AlertasTareasProgramadas: tarea programada que falla o scheduler detenido
 
     /** Nombre legible del grupo para la pantalla "Correos institucionales" (Administración del sistema). */
     public function label(): string
@@ -56,16 +57,18 @@ enum Mails
             self::ADMISIONES_ESTADO => 'Admisiones — Cambio de estado de inscripción',
             self::RRHH_ASISTENCIA => 'RRHH — Salida marcada automáticamente',
             self::COMPRAS_VENTAS => 'Compras y ventas — Solicitudes de compra',
+            self::SISTEMAS_TAREAS => 'Sistemas — Tareas programadas (fallas y scheduler detenido)',
         };
     }
 
     /**
      * Correos activos del grupo (tabla `correos_institucionales`, columna `grupo` = nombre
-     * del case). Puede haber cero, uno o varios por grupo.
+     * del case). Puede haber cero, uno o varios por grupo. `$conexion`: la base de la que se leen
+     * (por defecto, la del colegio vigente).
      */
-    public function recipients(): array
+    public function recipients(?string $conexion = null): array
     {
-        return CorreoInstitucional::where('grupo', $this->name)
+        return CorreoInstitucional::on($conexion)->where('grupo', $this->name)
             ->where('activo', true)
             ->pluck('correo')
             ->all();
