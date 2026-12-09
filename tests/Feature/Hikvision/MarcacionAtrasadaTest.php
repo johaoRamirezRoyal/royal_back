@@ -326,4 +326,40 @@ class MarcacionAtrasadaTest extends TestCase
         // Reloj reiniciado (corte de luz): el evento es en vivo, vale la hora del servidor.
         $this->assertSame('2026-11-20 10:30:00', $momento('2000-01-01T00:05:00-05:00')?->toDateTimeString());
     }
+
+    public function test_un_aviso_que_ya_reclamo_otra_corrida_no_se_vuelve_a_enviar(): void
+    {
+        $this->conAvisoDeTardanza([]);
+        Carbon::setTestNow('2026-11-09 07:30:30');
+        $this->service->registrarMarcacion(2943, '2026-11-09', '07:30:00');
+        // Otra corrida (correo lento, venció el bloqueo) ya lo tomó y lo está enviando.
+        DB::table('asistencia_gestion')->update(['correo_llegada_tarde_at' => '2026-11-09 07:36:00']);
+
+        Carbon::setTestNow('2026-11-09 07:46:00');
+        $this->service->avisarLlegadasTardePendientes();
+
+        $this->assertSame('pendiente', $this->fila()->correo_llegada_tarde);
+    }
+
+    public function test_si_la_entrada_cambia_mientras_sale_el_aviso_se_manda_la_correccion(): void
+    {
+        $this->conAvisoDeTardanza([]);
+        $mail = $this->mock(MailService::class);
+        // Mientras sale el aviso llega la marcación de las 06:55 de otra terminal.
+        $mail->shouldReceive('sendGeneric')->once()->withArgs(fn ($to, $titulo) => $titulo === 'Llegada tarde registrada')
+            ->andReturnUsing(function () {
+                DB::table('asistencia_gestion')->update(['hora_asistencia' => '06:55:00']);
+
+                return ['error' => false];
+            });
+        $mail->shouldReceive('sendGeneric')->once()->withArgs(fn ($to, $titulo) => $titulo === 'Corrección: tu llegada no fue tarde')->andReturn(['error' => false]);
+        $this->service = app(AsistenciaGestionService::class);
+
+        Carbon::setTestNow('2026-11-09 07:30:30');
+        $this->service->registrarMarcacion(2943, '2026-11-09', '07:30:00');
+        Carbon::setTestNow('2026-11-09 07:36:00');
+        $this->service->avisarLlegadasTardePendientes();
+
+        $this->assertSame('corregido', $this->fila()->correo_llegada_tarde);
+    }
 }

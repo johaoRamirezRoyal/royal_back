@@ -129,7 +129,14 @@ solo deja pasar las IPs de las terminales y cambia `database.default` al colegio
   - El cierre automático no toca una fila cuya entrada es a la hora de salida esperada o
     después (turno de tarde, un evento): la salida quedaría antes de la entrada. Se queda
     abierta.
-- Las trazas quedan en `laravel.log` con el prefijo `[hikvision-notification]`.
+- Las trazas del webhook (prefijo `[hikvision-notification]`) **no van a `laravel.log`**: van
+  a `storage/logs/terminales/<colegio>/terminales-AAAA-MM-DD.log` (`App\Support\LogTerminales`).
+  `<colegio>` es la carpeta de la base que eligió el middleware (`mysql` → `royal`; las
+  demás, su connection). Lo de antes de saber el colegio (petición rechazada por IP, IP de
+  varios colegios) va a `terminales/sin-colegio/`. Retención: canal `terminales` de
+  `config/logging.php` (`LOG_TERMINALES_DAYS`, 30 días); `logs-laravel:limpiar` los archiva
+  en `historial/terminales/<colegio>/` y los borra al vencer. Los errores de los services
+  (p. ej. `sendError` de `registrarMarcacion`) siguen en `laravel.log`.
 
 ## `GET /asistencia-gestion`
 
@@ -173,8 +180,14 @@ Los dos últimos reemplazaron un selector libre de perfiles. Hay un tope de
   aviso (`enviado`) y la entrada deja de ser tardanza, `registrarMarcacion` manda, después de
   responder, "Corrección: tu llegada no fue tarde" al trabajador y "Corrección de llegada
   tarde" a los mismos destinatarios de la configuración actual, y deja `corregido`. Si un
-  correo falla, el estado sigue en `enviado`. Una entrada que sigue siendo tarde aunque se
-  adelante (07:40 → 07:30) no se corrige.
+  correo falla, el estado vuelve a `enviado`. Una entrada que sigue siendo tarde aunque se
+  adelante (07:40 → 07:30) no se corrige. Si la marcación llega justo mientras el comando
+  envía el aviso, el comando mismo manda la corrección al terminar.
+- **Nada sale dos veces**: el comando reclama cada aviso antes de enviarlo (pone
+  `correo_llegada_tarde_at` con un `UPDATE` que solo funciona si sigue `pendiente` y sin
+  fecha), porque con el correo lento una corrida puede durar más que el bloqueo de 10 min y
+  arrancar otra sobre los mismos pendientes. La corrección se reclama igual (`enviado` →
+  `corregido`). Un aviso reclamado cuyo proceso murió pasa a `atrasado` a las 2 h.
 - `AsistenciaGestion::horarioAplicable` guarda los horarios en caché por conexión: los
   comandos con `EnCadaColegio` recorren todas las bases en un mismo proceso.
 
