@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\AsistenciaGestion;
 
+use App\Services\AsistenciaTrabajadores\AsistenciaGestionService;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class FiltroAsistenciaGestionRequest extends FormRequest
 {
@@ -23,6 +25,11 @@ class FiltroAsistenciaGestionRequest extends FormRequest
             'hora_desde' => ['nullable', 'date_format:H:i:s'],
             'hora_hasta' => ['nullable', 'date_format:H:i:s'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            // Búsqueda y orden de la tabla del reporte (DataTable remoto: s, sort, dir). Sin
+            // validarlos, validated() los descartaba y el buscador no filtraba nada.
+            's' => ['nullable', 'string', 'max:100'],
+            'sort' => ['nullable', Rule::in(array_keys(AsistenciaGestionService::ORDENES_LISTADO))],
+            'dir' => ['nullable', Rule::in(['asc', 'desc'])],
         ];
     }
 
