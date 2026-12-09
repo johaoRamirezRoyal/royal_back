@@ -18,7 +18,9 @@ Route::get('/', [AsistenciaGestionController::class, 'obtenerAsistencia']);
 Route::get('/grafica', [AsistenciaGestionController::class, 'obtenerDatosGrafica']);
 Route::get('/grafica/top-tardanzas', [AsistenciaGestionController::class, 'topUsuariosLlegadasTarde']);
 Route::get('/grafica/distribucion-horas', [AsistenciaGestionController::class, 'distribucionHorasLlegada']);
-Route::delete('/', [AsistenciaGestionController::class, 'eliminarAsistencia']);
+// Borrar y editar la observación: solo quien ve la asistencia de todos (antes, cualquier
+// sesión podía borrar su propia llegada tarde).
+Route::delete('/', [AsistenciaGestionController::class, 'eliminarAsistencia'])->middleware(Permiso::ruta([Permiso::ASISTENCIA_TRABAJADORES]));
 
 // CONFIGURACIÓN — horarios estándar y bandas de puntualidad (solo RH/Administradores, ver
 // AsistenciaHorariosController). Antes de /{id}: si no, "configuracion" matchea el wildcard
@@ -28,7 +30,7 @@ Route::put('/configuracion', [AsistenciaHorariosController::class, 'actualizarCo
 
 Route::put('/{id}/revocar', [AsistenciaGestionController::class, 'revocarLlegadaTarde']);
 
-Route::put('/{id}', [AsistenciaGestionController::class, 'actualizarObservacion']);
+Route::put('/{id}', [AsistenciaGestionController::class, 'actualizarObservacion'])->middleware(Permiso::ruta([Permiso::ASISTENCIA_TRABAJADORES]));
 
 Route::prefix('/horarios')->group(function () {
     Route::get('/', [AsistenciaHorariosController::class, 'index'])->middleware(Permiso::ruta([Permiso::CONFIGURACION_ASISTENCIA]));

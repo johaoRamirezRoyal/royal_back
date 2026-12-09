@@ -129,7 +129,8 @@ solo deja pasar las IPs de las terminales y cambia `database.default` al colegio
   (`hikvisionattendanceService::grupoDePerfil()`: tipo de perfil y opción 171; ver
   `docs/contexto/permisos.md`).
 - Otros endpoints: `POST /manual`, `DELETE /`, `GET /grafica*`, `GET /qr/token` y
-  `POST /qr/marcar`. `POST /`, `/resumen`, `/ultimos-registros` y
+  `POST /qr/marcar`. `DELETE /` y `PUT /{id}` (observación) piden la opción 63 en la ruta;
+  sin ella, `GET /grafica*` solo devuelve los datos propios (como el listado). `POST /`, `/resumen`, `/ultimos-registros` y
   `/grafica/promedio-por-usuario` se eliminaron el 2026-10-22 por no tener consumidor;
   están en git.
 
@@ -152,7 +153,9 @@ Los dos últimos reemplazaron un selector libre de perfiles. Hay un tope de
   min (por `fechareg`), relee la entrada y, si ya no es tardanza o se apagó el aviso, deja
   el estado en `null` sin enviar nada. Motivo: con dos terminales (o terminal y QR), una sin
   red manda después una marcación anterior que deja la entrada a tiempo. **Sin el scheduler
-  corriendo, ningún aviso sale**: se quedan en `pendiente`.
+  corriendo, ningún aviso sale**: se quedan en `pendiente`, y pasados
+  `MINUTOS_MAXIMOS_ATRASO_AVISO` (2 h) se marcan `atrasado` sin enviarse. El bloqueo de
+  `withoutOverlapping` vence a los 10 min (por defecto son 24 h).
 - **Corrección** (desde 2026-12-09): si la marcación anterior llega después de enviado el
   aviso (`enviado`) y la entrada deja de ser tardanza, `registrarMarcacion` manda, después de
   responder, "Corrección: tu llegada no fue tarde" al trabajador y "Corrección de llegada

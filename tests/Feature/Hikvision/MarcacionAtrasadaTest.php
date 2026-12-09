@@ -214,4 +214,35 @@ class MarcacionAtrasadaTest extends TestCase
 
         $this->assertSame('corregido', $this->fila()->correo_llegada_tarde);
     }
+
+    public function test_un_aviso_atascado_mas_de_2_horas_no_se_envia(): void
+    {
+        $this->conAvisoDeTardanza([]);
+        Carbon::setTestNow('2026-11-09 07:30:30');
+        $this->service->registrarMarcacion(2943, '2026-11-09', '07:30:00');
+
+        // El scheduler estuvo detenido: la siguiente corrida es 3 h después.
+        Carbon::setTestNow('2026-11-09 10:30:30');
+        $this->service->avisarLlegadasTardePendientes();
+
+        $this->assertSame('atrasado', $this->fila()->correo_llegada_tarde);
+    }
+
+    public function test_si_otra_peticion_crea_la_fila_a_la_vez_la_marcacion_no_se_pierde(): void
+    {
+        // Simula la carrera: justo después de que esta petición ve "no hay fila", otra
+        // terminal crea la de las 07:30. Esta (06:55) choca con ella en firstOrCreate.
+        $creada = false;
+        DB::listen(function ($query) use (&$creada) {
+            if (!$creada && str_starts_with($query->sql, 'select') && str_contains($query->sql, 'asistencia_gestion')) {
+                $creada = true;
+                DB::table('asistencia_gestion')->insert(['id_user' => 2943, 'fecha_asistencia' => '2026-11-09', 'hora_asistencia' => '07:30:00']);
+            }
+        });
+
+        $this->service->registrarMarcacion(2943, '2026-11-09', '06:55:00');
+
+        $this->assertTrue($creada);
+        $this->assertSame('06:55:00', $this->fila()->hora_asistencia->format('H:i:s'));
+    }
 }

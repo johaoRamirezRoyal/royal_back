@@ -258,21 +258,18 @@ class AsistenciaGestionService extends Service
                     ['hora_asistencia' => $hora, 'fechareg' => now(), 'QR' => $metodo]
                 );
 
-                if (!$asistencia->wasRecentlyCreated) {
+                if ($asistencia->wasRecentlyCreated) {
+                    $this->programarAvisoLlegadaTarde($asistencia);
+
                     return [
                         'error' => false,
-                        'message' => 'Ya existe un registro de entrada para este usuario en esta fecha',
-                        'data' => null,
+                        'message' => 'Entrada registrada correctamente',
+                        'data' => array_merge($asistencia->toArray(), ['tipo' => 'Entry']),
                     ];
                 }
-
-                $this->programarAvisoLlegadaTarde($asistencia);
-
-                return [
-                    'error' => false,
-                    'message' => 'Entrada registrada correctamente',
-                    'data' => array_merge($asistencia->toArray(), ['tipo' => 'Entry']),
-                ];
+                // Otra petición creó la fila un instante antes (dos terminales mandando a la
+                // vez): esta marcación no se descarta, sigue como con una fila ya existente
+                // (puede ser anterior a esa entrada, o la salida).
             }
 
             // La entrada es la marcación MÁS TEMPRANA del día, no la primera en llegar: una
@@ -462,6 +459,13 @@ class AsistenciaGestionService extends Service
     public function avisarLlegadasTardePendientes(): array
     {
         try {
+            // Pendientes que se quedaron atascados (scheduler detenido, bloqueo vivo tras un
+            // proceso caído): no se avisan, un "llegaste tarde" horas después confunde más de
+            // lo que ayuda. Mismo criterio y estado que la marcación que llega con atraso.
+            AsistenciaGestion::where('correo_llegada_tarde', 'pendiente')
+                ->where('fechareg', '<', now()->subMinutes(self::MINUTOS_MAXIMOS_ATRASO_AVISO))
+                ->update(['correo_llegada_tarde' => 'atrasado', 'correo_llegada_tarde_at' => now()]);
+
             $pendientes = AsistenciaGestion::where('correo_llegada_tarde', 'pendiente')
                 ->where('fechareg', '<=', now()->subMinutes(self::MINUTOS_ESPERA_AVISO_LLEGADA_TARDE))
                 ->get();

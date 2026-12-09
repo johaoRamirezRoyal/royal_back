@@ -20,8 +20,10 @@ Schedule::command('asistencia:cerrar-vencidas')->everyFifteenMinutes();
 // Avisos de llegada tarde de trabajadores: se envían pasados unos minutos de la entrada
 // (AsistenciaGestionService::MINUTOS_ESPERA_AVISO_LLEGADA_TARDE), por si una terminal sin
 // red manda después una marcación anterior que deja la entrada a tiempo. Sin el scheduler
-// corriendo, los avisos se quedan en 'pendiente' y no sale ninguno.
-Schedule::command('asistencia:avisar-llegadas-tarde')->everyMinute()->withoutOverlapping();
+// corriendo, los avisos se quedan en 'pendiente' y no sale ninguno; pasadas 2 h se marcan
+// 'atrasado' sin enviarse. El bloqueo vence a los 10 min (por defecto son 24 h): si el
+// proceso muere a mitad de una corrida, los avisos no quedan detenidos un día.
+Schedule::command('asistencia:avisar-llegadas-tarde')->everyMinute()->withoutOverlapping(10);
 
 // Desactiva los periodos académicos cuya fecha_fin ya pasó (ver
 // PeriodoAcademicoServices::desactivarPeriodosVencidos). A diferencia del cierre de
