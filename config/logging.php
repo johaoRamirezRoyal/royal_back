@@ -84,6 +84,18 @@ return [
             'replace_placeholders' => true,
         ],
 
+        // Eventos de las terminales Hikvision (App\Support\LogTerminales): una carpeta por
+        // colegio, storage/logs/terminales/<colegio>/terminales-AAAA-MM-DD.log. Este `path` solo
+        // da el nombre del archivo, que logs-laravel:limpiar usa para la retención; la carpeta
+        // real la pone LogTerminales.
+        'terminales' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/terminales/terminales.log'),
+            'level' => 'info',
+            'days' => env('LOG_TERMINALES_DAYS', 30),
+            'replace_placeholders' => true,
+        ],
+
         'slack' => [
             'driver' => 'slack',
             'url' => env('LOG_SLACK_WEBHOOK_URL'),
