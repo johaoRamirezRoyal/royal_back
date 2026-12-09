@@ -118,6 +118,9 @@ solo deja pasar las IPs de las terminales y cambia `database.default` al colegio
     reemplaza una salida anterior, así que un evento desordenado no la retrocede.
   - Si una marcación real reemplaza la salida automática de `asistencia:cerrar-vencidas`,
     se borra su observación (`OBSERVACION_SALIDA_AUTOMATICA`).
+  - El cierre automático no toca una fila cuya entrada es a la hora de salida esperada o
+    después (turno de tarde, un evento): la salida quedaría antes de la entrada. Se queda
+    abierta.
 - Las trazas quedan en `laravel.log` con el prefijo `[hikvision-notification]`.
 
 ## `GET /asistencia-gestion`
@@ -130,7 +133,9 @@ solo deja pasar las IPs de las terminales y cambia `database.default` al colegio
   `docs/contexto/permisos.md`).
 - Otros endpoints: `POST /manual`, `DELETE /`, `GET /grafica*`, `GET /qr/token` y
   `POST /qr/marcar`. `DELETE /` y `PUT /{id}` (observación) piden la opción 63 en la ruta;
-  sin ella, `GET /grafica*` solo devuelve los datos propios (como el listado). `POST /`, `/resumen`, `/ultimos-registros` y
+  sin ella, `GET /grafica*` solo devuelve los datos propios (como el listado).
+  `GET /grafica/top-tardanzas` cuenta con `esTardanza()` (las franjas del horario), no con
+  la hora límite de los estudiantes. `POST /`, `/resumen`, `/ultimos-registros` y
   `/grafica/promedio-por-usuario` se eliminaron el 2026-10-22 por no tener consumidor;
   están en git.
 

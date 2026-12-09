@@ -41,6 +41,10 @@ class MarcacionAtrasadaTest extends TestCase
             $t->boolean('activo')->default(true);
             $t->text('dias_habiles')->nullable();
             $t->time('hora_minima_salida')->nullable();
+            $t->time('hora_salida_esperada')->nullable();
+            $t->time('hora_cierre_automatico')->nullable();
+            $t->boolean('notificar_trabajador')->default(false);
+            $t->boolean('notificar_rh')->default(false);
         });
         Schema::create('asistencia_puntualidad_bandas', function (Blueprint $t) {
             $t->increments('id');
@@ -244,5 +248,39 @@ class MarcacionAtrasadaTest extends TestCase
 
         $this->assertTrue($creada);
         $this->assertSame('06:55:00', $this->fila()->hora_asistencia->format('H:i:s'));
+    }
+
+    public function test_el_cierre_automatico_no_deja_la_salida_antes_de_la_entrada(): void
+    {
+        $this->conAvisoDeTardanza([]); // sin correos: el horario no avisa al trabajador ni a RH
+        DB::table('asistencia_horarios_estandar')->update(['hora_salida_esperada' => '16:00:00', 'hora_cierre_automatico' => '17:00:00']);
+        DB::table('usuarios')->insert(['id_user' => 2944, 'perfil' => 3]);
+        DB::table('asistencia_gestion')->insert([
+            ['id_user' => 2943, 'fecha_asistencia' => '2026-11-09', 'hora_asistencia' => '07:00:00'],
+            ['id_user' => 2944, 'fecha_asistencia' => '2026-11-09', 'hora_asistencia' => '17:20:00'], // turno de tarde
+        ]);
+        Carbon::setTestNow('2026-11-09 17:30:00');
+
+        $this->service->cerrarAsistenciasVencidas();
+
+        $salida = fn (int $id) => DB::table('asistencia_gestion')->where('id_user', $id)->value('hora_salida');
+        $this->assertSame('16:00:00', $salida(2943));
+        $this->assertNull($salida(2944));
+    }
+
+    public function test_el_top_de_tardanzas_usa_las_franjas_del_horario(): void
+    {
+        $this->conAvisoDeTardanza([]); // "Tarde" desde las 07:15:01
+        DB::table('usuarios')->insert(['id_user' => 2944, 'perfil' => 3, 'nombre' => 'Luis']);
+        DB::table('asistencia_gestion')->insert([
+            ['id_user' => 2943, 'fecha_asistencia' => '2026-11-09', 'hora_asistencia' => '07:10:00'], // a tiempo
+            ['id_user' => 2944, 'fecha_asistencia' => '2026-11-09', 'hora_asistencia' => '07:30:00'],
+            ['id_user' => 2944, 'fecha_asistencia' => '2026-11-10', 'hora_asistencia' => '07:40:00'],
+        ]);
+        DB::table('asistencia_gestion')->where('id_user', 2944)->where('hora_asistencia', '07:40:00')->update(['revocado' => true]);
+
+        $top = $this->service->topUsuariosLlegadasTarde(['fecha_desde' => '2026-11-01'])['data'];
+
+        $this->assertSame([['id_user' => 2944, 'nombre' => 'Luis', 'perfil' => 3, 'total_llegadas_tarde' => 1]], $top->all());
     }
 }

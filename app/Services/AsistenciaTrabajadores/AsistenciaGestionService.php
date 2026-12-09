@@ -10,7 +10,6 @@ use Carbon\Carbon;
 use App\Models\AsistenciaGestion\AsistenciaGestion;
 use App\Models\AsistenciaGestion\AsistenciaGestionMarcacion;
 use App\Models\AsistenciaGestion\ConfiguracionAsistencia;
-use App\Models\LlegadasTarde\ConfiguracionLlegadasTarde;
 use App\Models\Usuarios\Usuario;
 use App\Services\Hikvisionattendance\hikvisionattendanceService;
 use App\Services\MailService;
@@ -816,46 +815,36 @@ class AsistenciaGestionService extends Service
     {
         try {
             $limite = $filtros['top'] ?? 10;
-            // Mismo corte institucional configurable que ya usa
-            // HikvisionController::registrarLlegadaTardeSiAplica para decidir si una
-            // marcación es tarde — no un literal propio de este método. No se acepta
-            // override por request: antes tenía un `07:15:00` hardcodeado que no se
-            // movía aunque el admin cambiara la hora límite real desde el panel
-            // (hoy 07:05:00, ver configuracion_llegadas_tarde), desalineando este top del
-            // resto del sistema.
-            $horaLimite = ConfiguracionLlegadasTarde::find(1)?->hora_limite ?? '07:15:00';
 
-            $query = DB::table('asistencia_gestion as ag')
-                ->join('usuarios as u', 'u.id_user', '=', 'ag.id_user')
-                ->select(
-                    'ag.id_user',
-                    'u.nombre',
-                    'u.perfil',
-                    DB::raw('COUNT(*) as total_llegadas_tarde')
-                )
-                ->where('ag.hora_asistencia', '>', $horaLimite)
-                ->where('ag.revocado', false)
-                ->groupBy('ag.id_user', 'u.nombre', 'u.perfil');
+            // "Tarde" es la misma regla del reporte, el resumen y los avisos: esTardanza(), la
+            // franja del horario del grupo, sin las revocadas. Antes se comparaba con la hora
+            // límite de los ESTUDIANTES (configuracion_llegadas_tarde) y el top no coincidía con
+            // el reporte. Es un atributo calculado, así que se cuenta en PHP, por partes de 500.
+            $conteo = [];
+            AsistenciaGestion::with('usuario:id_user,nombre,perfil')
+                ->select(['id', 'id_user', 'fecha_asistencia', 'hora_asistencia', 'revocado'])
+                ->where('revocado', false)
+                ->whereNotNull('hora_asistencia')
+                ->when(!empty($filtros['id_perfil']), fn ($q) => $q->whereHas('usuario', fn ($u) => $u->where('perfil', $filtros['id_perfil'])))
+                ->when(!empty($filtros['id_usuario']), fn ($q) => $q->where('id_user', $filtros['id_usuario']))
+                ->when(!empty($filtros['fecha_desde']), fn ($q) => $q->where('fecha_asistencia', '>=', $filtros['fecha_desde']))
+                ->when(!empty($filtros['fecha_hasta']), fn ($q) => $q->where('fecha_asistencia', '<=', $filtros['fecha_hasta']))
+                ->lazyById(500)
+                ->each(function (AsistenciaGestion $asistencia) use (&$conteo) {
+                    if (!$asistencia->usuario || !$asistencia->esTardanza()) {
+                        return;
+                    }
 
-            if (!empty($filtros['id_perfil'])) {
-                $query->where('u.perfil', $filtros['id_perfil']);
-            }
+                    $conteo[$asistencia->id_user] ??= [
+                        'id_user' => $asistencia->id_user,
+                        'nombre' => $asistencia->usuario->nombre,
+                        'perfil' => $asistencia->usuario->perfil,
+                        'total_llegadas_tarde' => 0,
+                    ];
+                    $conteo[$asistencia->id_user]['total_llegadas_tarde']++;
+                });
 
-            if (!empty($filtros['id_usuario'])) {
-                $query->where('ag.id_user', $filtros['id_usuario']);
-            }
-
-            if (!empty($filtros['fecha_desde'])) {
-                $query->where('ag.fecha_asistencia', '>=', $filtros['fecha_desde']);
-            }
-
-            if (!empty($filtros['fecha_hasta'])) {
-                $query->where('ag.fecha_asistencia', '<=', $filtros['fecha_hasta']);
-            }
-
-            $resultados = $query->orderByDesc('total_llegadas_tarde')
-                ->limit($limite)
-                ->get();
+            $resultados = collect($conteo)->sortByDesc('total_llegadas_tarde')->take($limite)->values();
 
             return [
                 'error' => false,
@@ -1101,6 +1090,13 @@ class AsistenciaGestionService extends Service
                 // Sin hora_cierre_automatico configurada, el horario no tiene cierre
                 // automático: no se cae a hora_salida_esperada como trigger implícito.
                 if (!$horario || !$horario->hora_cierre_automatico || $horaActual < $horario->hora_cierre_automatico) {
+                    continue;
+                }
+
+                // Entró a la hora de salida esperada o después (turno de tarde, un evento): cerrar
+                // con esa hora dejaría la salida antes de la entrada y le diría que no marcó su
+                // salida. Se deja abierta.
+                if ($asistencia->hora_asistencia->format('H:i:s') >= $horario->hora_salida_esperada) {
                     continue;
                 }
 
