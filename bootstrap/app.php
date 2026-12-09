@@ -13,6 +13,7 @@ use App\Http\Middleware\RequirePermiso;
 use App\Http\Middleware\ResolveColegioAdmision;
 use App\Http\Middleware\RestrictToAdminEmails;
 use App\Http\Middleware\RestrictToHikvisionDevices;
+use App\Http\Middleware\RevisarLatidoScheduler;
 use App\Http\Middleware\SwitchActiveConnection;
 use App\Http\Middleware\ValidateSystem;
 use App\Http\Middleware\InscripcionDelAcudiente;
@@ -44,6 +45,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToGroup('api', LogDominioMiddleware::class);
         // Firma las URLs de archivos privados de Cloudinary en el JSON (ver ArchivosPrivados).
         $middleware->appendToGroup('api', FirmarArchivosPrivados::class);
+        // Solo en terminate(): avisa por correo si el scheduler dejó de correr (ver el middleware).
+        $middleware->appendToGroup('api', RevisarLatidoScheduler::class);
         $middleware->encryptCookies(except: ['token', 'admissions_token']);
         $middleware->alias([
             'auth' => Authenticate::class,
