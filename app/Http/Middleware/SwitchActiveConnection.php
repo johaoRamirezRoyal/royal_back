@@ -46,7 +46,11 @@ class SwitchActiveConnection
             $connection = $this->basesDatosService->conexionActiva($user->id_user);
 
             if ($connection !== 'mysql') {
+                // La de su institución la puso JwtFromCookie; si cambia, el indicador del
+                // frontend lo avisa (UsuarioResource `base_datos.cambiada`).
+                $propia = config('database.default');
                 Config::set('database.default', $connection);
+                $request->attributes->set('base_datos_cambiada', $connection !== $propia);
             }
         }
 
