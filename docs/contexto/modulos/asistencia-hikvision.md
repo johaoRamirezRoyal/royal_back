@@ -102,12 +102,15 @@ solo deja pasar las IPs de las terminales y cambia `database.default` al colegio
   - Es idempotente por alumno y día. Se asume que el estudiante marca una sola vez.
   - Corre en `app()->terminating()`, después de responder a la terminal: el correo y el
     WhatsApp al acudiente la hacían esperar, y la terminal reenviaba el evento.
-- **Trabajadores** (perfiles fuera de `PERFILES_EXCLUIDOS_ASISTENCIA = [16, 17, 28, 6]`,
+- **Trabajadores** (perfiles cuyo tipo no está en `TIPOS_EXCLUIDOS_ASISTENCIA`: estudiante,
+  proveedor, egresado, acudiente;
   `AsistenciaGestionService::registrarMarcacion`), con un debounce de 15 s por usuario
   medido con la hora del evento (ventanas fijas), para el doble reconocimiento:
   - **La entrada es la marcación MÁS TEMPRANA del día**, no la primera en llegar: una que
     llegue después pero sea anterior la reemplaza, y la entrada vieja sigue como marcación
-    (puede ser la salida). La primera en crear la fila dispara el aviso de tardanza.
+    (puede ser la salida). La primera en crear la fila deja el aviso de tardanza
+    `pendiente`; si ya se había enviado y la nueva entrada es a tiempo, se manda la
+    corrección (ver "Aviso de llegada tarde de trabajadores").
     Test: `tests/Feature/Hikvision/MarcacionAtrasadaTest.php`.
   - Toda marcación posterior se guarda en `asistencia_gestion_marcaciones` (no hay
     endpoint que la muestre, a propósito).
@@ -132,15 +135,32 @@ solo deja pasar las IPs de las terminales y cambia `database.default` al colegio
 
 ## Aviso de llegada tarde de trabajadores
 
-`notificarLlegadaTarde()` corre en `app()->terminating()`. Su configuración está en la
-fila única `configuracion_asistencia`:
+Su configuración está en la fila única `configuracion_asistencia`:
 - `notificar_llegada_tarde` es el interruptor maestro (apagado por defecto).
 - `notificar_llegada_tarde_trabajador` avisa también al propio trabajador.
-- `notificar_recursos_humanos` avisa al perfil 8 (todo el colegio).
-- `notificar_coordinador_nivel` avisa al perfil 26 del mismo `id_nivel`.
+- `notificar_recursos_humanos` avisa a los perfiles con la opción de aviso de llegadas
+  tarde (`Permiso::AVISO_LLEGADAS_TARDE_TRABAJADORES`, todo el colegio).
+- `notificar_coordinador_nivel` avisa a los perfiles con `Permiso::COORDINACION_NIVEL` del
+  mismo `id_nivel` y, si el trabajador es de los niveles 1 o 6, a Dirección administrativa.
 
 Los dos últimos reemplazaron un selector libre de perfiles. Hay un tope de
 `MAX_DESTINATARIOS_LLEGADA_TARDE = 30`.
+
+- **El aviso espera unos minutos** (desde 2026-12-09): al crear una entrada tarde, la fila
+  queda con `correo_llegada_tarde = 'pendiente'`. `asistencia:avisar-llegadas-tarde` (cada
+  minuto, todos los colegios) envía las que llevan `MINUTOS_ESPERA_AVISO_LLEGADA_TARDE = 5`
+  min (por `fechareg`), relee la entrada y, si ya no es tardanza o se apagó el aviso, deja
+  el estado en `null` sin enviar nada. Motivo: con dos terminales (o terminal y QR), una sin
+  red manda después una marcación anterior que deja la entrada a tiempo. **Sin el scheduler
+  corriendo, ningún aviso sale**: se quedan en `pendiente`.
+- **Corrección** (desde 2026-12-09): si la marcación anterior llega después de enviado el
+  aviso (`enviado`) y la entrada deja de ser tardanza, `registrarMarcacion` manda, después de
+  responder, "Corrección: tu llegada no fue tarde" al trabajador y "Corrección de llegada
+  tarde" a los mismos destinatarios de la configuración actual, y deja `corregido`. Si un
+  correo falla, el estado sigue en `enviado`. Una entrada que sigue siendo tarde aunque se
+  adelante (07:40 → 07:30) no se corrige.
+- `AsistenciaGestion::horarioAplicable` guarda los horarios en caché por conexión: los
+  comandos con `EnCadaColegio` recorren todas las bases en un mismo proceso.
 
 - **Marcación atrasada** (desde 2026-11-09): si una marcación de la terminal (`QR = 0`) llegó
   más de `MINUTOS_MAXIMOS_ATRASO_AVISO = 120` min después de hecha (`fechareg` frente a

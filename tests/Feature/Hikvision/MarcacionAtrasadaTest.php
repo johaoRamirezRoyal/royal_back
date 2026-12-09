@@ -4,6 +4,8 @@ namespace Tests\Feature\Hikvision;
 
 use App\Models\AsistenciaGestion\AsistenciaGestion;
 use App\Services\AsistenciaTrabajadores\AsistenciaGestionService;
+use App\Services\MailService;
+use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -27,6 +29,11 @@ class MarcacionAtrasadaTest extends TestCase
         Schema::create('usuarios', function (Blueprint $t) {
             $t->increments('id_user');
             $t->integer('perfil')->nullable();
+            $t->string('nombre')->nullable();
+            $t->string('apellido')->nullable();
+            $t->string('documento')->nullable();
+            $t->string('correo')->nullable();
+            $t->integer('id_nivel')->nullable();
         });
         Schema::create('asistencia_horarios_estandar', function (Blueprint $t) {
             $t->increments('id');
@@ -39,10 +46,16 @@ class MarcacionAtrasadaTest extends TestCase
             $t->increments('id');
             $t->integer('id_horario');
             $t->integer('orden')->default(0);
+            $t->string('nombre')->nullable();
+            $t->time('hora_desde')->nullable();
+            $t->time('hora_hasta')->nullable();
         });
         Schema::create('configuracion_asistencia', function (Blueprint $t) {
             $t->increments('id');
             $t->boolean('notificar_llegada_tarde')->default(false);
+            $t->boolean('notificar_llegada_tarde_trabajador')->default(false);
+            $t->boolean('notificar_recursos_humanos')->default(false);
+            $t->boolean('notificar_coordinador_nivel')->default(false);
             $t->time('hora_minima_salida_defecto')->nullable();
         });
         Schema::create('asistencia_gestion', function (Blueprint $t) {
@@ -53,6 +66,8 @@ class MarcacionAtrasadaTest extends TestCase
             $t->time('hora_salida')->nullable();
             $t->text('observacion')->nullable();
             $t->boolean('revocado')->default(false);
+            $t->string('correo_llegada_tarde', 20)->nullable();
+            $t->dateTime('correo_llegada_tarde_at')->nullable();
             $t->integer('QR')->default(0);
             $t->dateTime('fechareg')->nullable();
             $t->unique(['id_user', 'fecha_asistencia']);
@@ -126,5 +141,77 @@ class MarcacionAtrasadaTest extends TestCase
         $this->assertSame('06:22:49', $fila->hora_asistencia->format('H:i:s'));
         $this->assertSame('13:40:46', $fila->hora_salida?->format('H:i:s'));
         $this->assertSame(2, DB::table('asistencia_gestion_marcaciones')->count());
+    }
+
+    /**
+     * Aviso de llegada tarde solo al trabajador, con una banda "Tarde" desde las 07:15:01.
+     * El servicio se vuelve a resolver para que use el MailService falso.
+     *
+     * @param  array<int, string>  $asuntos  asuntos de los correos que se esperan, en orden
+     */
+    private function conAvisoDeTardanza(array $asuntos): void
+    {
+        DB::table('usuarios')->where('id_user', 2943)->update(['nombre' => 'Ana', 'correo' => 'ana@example.com']);
+        DB::table('configuracion_asistencia')->insert(['notificar_llegada_tarde' => true, 'notificar_llegada_tarde_trabajador' => true]);
+        DB::table('asistencia_puntualidad_bandas')->insert([
+            ['id_horario' => 1, 'orden' => 1, 'nombre' => 'A tiempo', 'hora_desde' => null, 'hora_hasta' => '07:15:00'],
+            ['id_horario' => 1, 'orden' => 2, 'nombre' => 'Tarde', 'hora_desde' => '07:15:01', 'hora_hasta' => null],
+        ]);
+
+        $mail = $this->mock(MailService::class);
+        foreach ($asuntos as $asunto) {
+            $mail->shouldReceive('sendGeneric')->once()->withArgs(fn ($to, $titulo) => $titulo === $asunto)->andReturn(['error' => false]);
+        }
+        if ($asuntos === []) {
+            $mail->shouldNotReceive('sendGeneric');
+        }
+
+        $this->service = app(AsistenciaGestionService::class);
+    }
+
+    public function test_el_aviso_de_tardanza_sale_pasada_la_espera(): void
+    {
+        $this->conAvisoDeTardanza(['Llegada tarde registrada']);
+        Carbon::setTestNow('2026-11-09 07:30:30');
+
+        $this->service->registrarMarcacion(2943, '2026-11-09', '07:30:00');
+        $this->assertSame('pendiente', $this->fila()->correo_llegada_tarde);
+
+        $this->service->avisarLlegadasTardePendientes(); // aún dentro de la espera: no sale
+        $this->assertSame('pendiente', $this->fila()->correo_llegada_tarde);
+
+        Carbon::setTestNow('2026-11-09 07:36:00');
+        $this->service->avisarLlegadasTardePendientes();
+        $this->assertSame('enviado', $this->fila()->correo_llegada_tarde);
+    }
+
+    public function test_una_marcacion_anterior_dentro_de_la_espera_cancela_el_aviso(): void
+    {
+        $this->conAvisoDeTardanza([]);
+        Carbon::setTestNow('2026-11-09 07:30:30');
+
+        $this->service->registrarMarcacion(2943, '2026-11-09', '07:30:00');
+        // Otra terminal que estaba sin red manda la de las 06:55.
+        $this->service->registrarMarcacion(2943, '2026-11-09', '06:55:00');
+
+        Carbon::setTestNow('2026-11-09 07:36:00');
+        $this->service->avisarLlegadasTardePendientes();
+        $this->assertNull($this->fila()->correo_llegada_tarde);
+    }
+
+    public function test_una_marcacion_anterior_despues_del_aviso_manda_la_correccion(): void
+    {
+        $this->conAvisoDeTardanza(['Llegada tarde registrada', 'Corrección: tu llegada no fue tarde']);
+        Carbon::setTestNow('2026-11-09 07:30:30');
+
+        $this->service->registrarMarcacion(2943, '2026-11-09', '07:30:00');
+        Carbon::setTestNow('2026-11-09 07:36:00');
+        $this->service->avisarLlegadasTardePendientes();
+
+        Carbon::setTestNow('2026-11-09 09:00:00');
+        $this->service->registrarMarcacion(2943, '2026-11-09', '06:55:00');
+        $this->app->terminate(); // la corrección sale después de responder
+
+        $this->assertSame('corregido', $this->fila()->correo_llegada_tarde);
     }
 }

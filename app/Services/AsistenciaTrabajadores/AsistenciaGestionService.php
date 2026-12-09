@@ -50,6 +50,10 @@ class AsistenciaGestionService extends Service
     // tardanza (trabajadores aquí; estudiantes en HikvisionController). Ver notificarLlegadaTarde.
     public const MINUTOS_MAXIMOS_ATRASO_AVISO = 120;
 
+    // Espera antes de enviar el aviso de llegada tarde de un trabajador, por si llega una
+    // marcación anterior de otra terminal que estaba sin red (ver programarAvisoLlegadaTarde).
+    public const MINUTOS_ESPERA_AVISO_LLEGADA_TARDE = 5;
+
     // Nombres de los Person Group de Hikvision (mismos groupId que hikvisionattendanceService::GRUPO_*).
     private const GRUPO_LABEL_POR_GROUP_ID = [
         2 => 'Admin. Dept.',
@@ -114,7 +118,7 @@ class AsistenciaGestionService extends Service
             }
 
             if ($asistencia->fecha_asistencia->isToday()) {
-                $this->notificarLlegadaTardeDespuesDeResponder($asistencia);
+                $this->programarAvisoLlegadaTarde($asistencia);
             }
 
             return [
@@ -262,7 +266,7 @@ class AsistenciaGestionService extends Service
                     ];
                 }
 
-                $this->notificarLlegadaTardeDespuesDeResponder($asistencia);
+                $this->programarAvisoLlegadaTarde($asistencia);
 
                 return [
                     'error' => false,
@@ -287,6 +291,14 @@ class AsistenciaGestionService extends Service
                         'entrada_anterior' => $entradaGuardada,
                         'entrada_nueva' => $hora,
                     ]);
+
+                    // Ya se avisó la tardanza de la entrada vieja y la nueva llega a tiempo. Si el
+                    // aviso sigue 'pendiente' no hace falta: avisarLlegadasTardePendientes() relee la entrada.
+                    $asistencia->refresh();
+                    if ($asistencia->correo_llegada_tarde === 'enviado' && !$asistencia->esTardanza()) {
+                        $this->corregirAvisoLlegadaTardeDespuesDeResponder($asistencia, $entradaGuardada);
+                    }
+
                     $hora = $entradaGuardada;
                 }
             }
@@ -423,28 +435,63 @@ class AsistenciaGestionService extends Service
 
 
     /**
-     * El correo se envía DESPUÉS de responder al dispositivo (terminating): el push de
-     * Hikvision no debe esperar al SMTP, y un fallo de correo nunca debe afectar el
-     * registro de la asistencia.
+     * El aviso de tardanza no sale en el momento: queda 'pendiente' y lo envía
+     * avisarLlegadasTardePendientes() pasados MINUTOS_ESPERA_AVISO_LLEGADA_TARDE. Si en ese
+     * rato llega una marcación anterior (otra terminal que estaba sin red), la entrada se
+     * corrige y el aviso ya no sale. Un fallo aquí nunca debe afectar el registro.
      */
-    private function notificarLlegadaTardeDespuesDeResponder(AsistenciaGestion $asistencia): void
+    private function programarAvisoLlegadaTarde(AsistenciaGestion $asistencia): void
     {
-        app()->terminating(function () use ($asistencia) {
-            try {
-                $this->notificarLlegadaTarde($asistencia);
-            } catch (\Throwable $e) {
-                Log::error('Error al notificar llegada tarde de trabajador', [
-                    'id_asistencia' => $asistencia->id,
-                    'error' => $e->getMessage(),
-                ]);
+        try {
+            if (ConfiguracionAsistencia::find(self::ID_CONFIG)?->notificar_llegada_tarde && $asistencia->esTardanza()) {
+                $asistencia->update(['correo_llegada_tarde' => 'pendiente']);
+            }
+        } catch (\Throwable $e) {
+            Log::error('Error al programar el aviso de llegada tarde', [
+                'id_asistencia' => $asistencia->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
 
+    /**
+     * Envía los avisos de llegada tarde que llevan MINUTOS_ESPERA_AVISO_LLEGADA_TARDE en
+     * 'pendiente' (ver programarAvisoLlegadaTarde). Lo corre cada minuto el comando
+     * asistencia:avisar-llegadas-tarde, en la base de cada colegio.
+     */
+    public function avisarLlegadasTardePendientes(): array
+    {
+        try {
+            $pendientes = AsistenciaGestion::where('correo_llegada_tarde', 'pendiente')
+                ->where('fechareg', '<=', now()->subMinutes(self::MINUTOS_ESPERA_AVISO_LLEGADA_TARDE))
+                ->get();
+
+            foreach ($pendientes as $asistencia) {
                 try {
+                    $this->notificarLlegadaTarde($asistencia);
+                } catch (\Throwable $e) {
+                    Log::error('Error al notificar llegada tarde de trabajador', [
+                        'id_asistencia' => $asistencia->id,
+                        'error' => $e->getMessage(),
+                    ]);
+                    // Sin 'pendiente': no se reintenta cada minuto.
                     $asistencia->update(['correo_llegada_tarde' => 'fallido', 'correo_llegada_tarde_at' => now()]);
-                } catch (\Throwable) {
-                    // sin más que hacer: el error ya quedó en el log
                 }
             }
-        });
+
+            return [
+                'error' => false,
+                'message' => count($pendientes) . ' aviso(s) de llegada tarde procesado(s)',
+                'data' => null,
+            ];
+        } catch (Exception $e) {
+            $this->sendError($e, 'Error al enviar los avisos de llegada tarde pendientes');
+            return [
+                'error' => true,
+                'message' => 'Error en el servidor al enviar los avisos de llegada tarde pendientes',
+                'data' => null,
+            ];
+        }
     }
 
     /**
@@ -459,16 +506,15 @@ class AsistenciaGestionService extends Service
      */
     private function notificarLlegadaTarde(AsistenciaGestion $asistencia): void
     {
+        // La entrada de la BD, no la de cuando se programó el aviso: una marcación anterior
+        // que llegó en la espera pudo haberla corregido.
+        $asistencia->refresh()->load('usuario');
         $config = ConfiguracionAsistencia::find(self::ID_CONFIG);
-
-        if (!$config || !$config->notificar_llegada_tarde) {
-            return;
-        }
-
-        $asistencia->load('usuario');
         $usuario = $asistencia->usuario;
 
-        if (!$usuario || !$asistencia->esTardanza()) {
+        // Ya no hay aviso que dar (se apagó, o la entrada dejó de ser tardanza): "—" en el reporte.
+        if (!$config?->notificar_llegada_tarde || !$usuario || !$asistencia->esTardanza()) {
+            $asistencia->update(['correo_llegada_tarde' => null, 'correo_llegada_tarde_at' => null]);
             return;
         }
 
@@ -492,6 +538,47 @@ class AsistenciaGestionService extends Service
             return;
         }
 
+        ['correos' => $correosDestino, 'nombres' => $nombresDestino] = $this->destinatariosAvisoLlegadaTarde($usuario, $config);
+
+        $enviaTrabajador = $config->notificar_llegada_tarde_trabajador && $usuario->correo;
+        $destinos = array_merge($enviaTrabajador ? ['el propio trabajador'] : [], $nombresDestino);
+        $lista = $destinos ? implode(', ', $destinos) : 'nadie más';
+
+        $resultados = [];
+
+        if ($enviaTrabajador) {
+            $resultados[] = $this->mailService->sendGeneric(
+                $usuario->correo,
+                'Llegada tarde registrada',
+                "Hola {$nombre},\n\nTe recordamos la importancia de cumplir con la jornada laboral para el correcto funcionamiento de nuestra institución.\n\nSi estás ingresando fuera de tu horario, te invitamos a ajustar tu llegada. Nota: Si cuentas con un permiso parcial o previo autorizado, por favor haz caso omiso de este aviso.\n\n¡Tu puntualidad cuenta!"
+            );
+        }
+
+        if ($correosDestino) {
+            $resultados[] = $this->mailService->sendGeneric(
+                $correosDestino,
+                "Llegada tarde: {$nombre}",
+                "{$nombre} (documento {$usuario->documento}) registró su llegada el {$fecha} a las {$hora}, fuera del horario de puntualidad ({$asistencia->puntualidad})."
+            );
+        }
+
+        // Persistido para la columna "Correo" del reporte: 'omitido' si no hubo a quién avisar.
+        $estado = match (true) {
+            empty($resultados) => 'omitido',
+            collect($resultados)->contains(fn ($r) => $r['error'] ?? true) => 'fallido',
+            default => 'enviado',
+        };
+        $asistencia->update(['correo_llegada_tarde' => $estado, 'correo_llegada_tarde_at' => now()]);
+    }
+
+    /**
+     * Correos (sin el del trabajador) a los que va el aviso de llegada tarde según la
+     * configuración, y a quiénes representan. Vacío si pasan del tope de destinatarios.
+     *
+     * @return array{correos: array<int, string>, nombres: array<int, string>}
+     */
+    private function destinatariosAvisoLlegadaTarde(Usuario $usuario, ConfiguracionAsistencia $config): array
+    {
         $correosDestino = [];
         $nombresDestino = [];
 
@@ -548,35 +635,65 @@ class AsistenciaGestionService extends Service
             $nombresDestino = [];
         }
 
-        $enviaTrabajador = $config->notificar_llegada_tarde_trabajador && $usuario->correo;
-        $destinos = array_merge($enviaTrabajador ? ['el propio trabajador'] : [], $nombresDestino);
-        $lista = $destinos ? implode(', ', $destinos) : 'nadie más';
+        return ['correos' => $correosDestino, 'nombres' => $nombresDestino];
+    }
+
+    /**
+     * Ya se avisó una llegada tarde y después llegó una marcación anterior (otra terminal
+     * que estaba sin red) que la deja a tiempo: se les escribe a los mismos destinatarios
+     * para que ignoren el aviso. Después de responder, como los demás correos.
+     */
+    private function corregirAvisoLlegadaTardeDespuesDeResponder(AsistenciaGestion $asistencia, string $entradaAvisada): void
+    {
+        app()->terminating(function () use ($asistencia, $entradaAvisada) {
+            try {
+                $this->corregirAvisoLlegadaTarde($asistencia, $entradaAvisada);
+            } catch (\Throwable $e) {
+                Log::error('Error al corregir el aviso de llegada tarde', [
+                    'id_asistencia' => $asistencia->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        });
+    }
+
+    private function corregirAvisoLlegadaTarde(AsistenciaGestion $asistencia, string $entradaAvisada): void
+    {
+        $config = ConfiguracionAsistencia::find(self::ID_CONFIG);
+        $usuario = $asistencia->usuario;
+
+        if (!$config || !$usuario) {
+            return;
+        }
+
+        $nombre = trim("{$usuario->nombre} {$usuario->apellido}");
+        $fecha = $asistencia->fecha_asistencia->toDateString();
+        $antes = substr($entradaAvisada, 0, 5);
+        $ahora = substr((string) $asistencia->hora_asistencia->format('H:i:s'), 0, 5);
+        ['correos' => $correosDestino] = $this->destinatariosAvisoLlegadaTarde($usuario, $config);
 
         $resultados = [];
 
-        if ($enviaTrabajador) {
+        if ($config->notificar_llegada_tarde_trabajador && $usuario->correo) {
             $resultados[] = $this->mailService->sendGeneric(
                 $usuario->correo,
-                'Llegada tarde registrada',
-                "Hola {$nombre},\n\nTe recordamos la importancia de cumplir con la jornada laboral para el correcto funcionamiento de nuestra institución.\n\nSi estás ingresando fuera de tu horario, te invitamos a ajustar tu llegada. Nota: Si cuentas con un permiso parcial o previo autorizado, por favor haz caso omiso de este aviso.\n\n¡Tu puntualidad cuenta!"
+                'Corrección: tu llegada no fue tarde',
+                "Hola {$nombre},\n\nTe escribimos por el aviso de llegada tarde del {$fecha}. La terminal envió con retraso una marcación tuya anterior: tu entrada quedó registrada a las {$ahora}, dentro del horario.\n\nPor favor ignora el aviso anterior. Disculpa la confusión."
             );
         }
 
         if ($correosDestino) {
             $resultados[] = $this->mailService->sendGeneric(
                 $correosDestino,
-                "Llegada tarde: {$nombre}",
-                "{$nombre} (documento {$usuario->documento}) registró su llegada el {$fecha} a las {$hora}, fuera del horario de puntualidad ({$asistencia->puntualidad})."
+                "Corrección de llegada tarde: {$nombre}",
+                "{$nombre} (documento {$usuario->documento}) no llegó tarde el {$fecha}. La entrada que se avisó ({$antes}) se corrigió a las {$ahora}, cuando llegó una marcación anterior que la terminal había enviado con retraso. Por favor ignora el aviso anterior."
             );
         }
 
-        // Persistido para la columna "Correo" del reporte: 'omitido' si no hubo a quién avisar.
-        $estado = match (true) {
-            empty($resultados) => 'omitido',
-            collect($resultados)->contains(fn ($r) => $r['error'] ?? true) => 'fallido',
-            default => 'enviado',
-        };
-        $asistencia->update(['correo_llegada_tarde' => $estado, 'correo_llegada_tarde_at' => now()]);
+        // Si algún correo falla, queda 'enviado': el reporte no dice "corregido" a quien no se le avisó.
+        if ($resultados && !collect($resultados)->contains(fn ($r) => $r['error'] ?? true)) {
+            $asistencia->update(['correo_llegada_tarde' => 'corregido', 'correo_llegada_tarde_at' => now()]);
+        }
     }
 
     /**

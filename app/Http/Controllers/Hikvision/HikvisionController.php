@@ -753,8 +753,8 @@ class HikvisionController extends Controller implements HasMiddleware
         // del día, si esta marcación aplica como entrada (llegada tarde solo tiene sentido
         // ahí) y es idempotente por día, así que llamarlo en cada evento es seguro.
         // Después de responder: la llegada tarde manda correo y WhatsApp al acudiente y, si
-        // el proveedor tarda, la terminal se queda esperando y reenvía el evento. Mismo
-        // mecanismo que el aviso de tardanza de trabajadores (notificarLlegadaTardeDespuesDeResponder).
+        // el proveedor tarda, la terminal se queda esperando y reenvía el evento. (El aviso de
+        // tardanza de trabajadores, en cambio, espera unos minutos: ver programarAvisoLlegadaTarde.)
         app()->terminating(fn () => $this->registrarLlegadaTardeSiAplica($idUsuario, $momento));
 
         $this->registrarAsistenciaGestionSiAplica($idUsuario, $momento);
