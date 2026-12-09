@@ -1138,10 +1138,18 @@ class AsistenciaGestionService extends Service
 
                 $horaEsperada = substr($horario->hora_salida_esperada, 0, 5);
 
-                $asistencia->update([
-                    'hora_salida' => $horario->hora_salida_esperada,
-                    'observacion' => self::OBSERVACION_SALIDA_AUTOMATICA . ": el usuario no registró su salida antes de la hora esperada ({$horaEsperada}).",
-                ]);
+                // Solo si sigue abierta: la lista se leyó al empezar y el ciclo tarda (correos), así
+                // que en el camino pudo llegar la salida real, o cerrarla otra corrida. Sin esto se
+                // pisaba la salida real y se repetían los correos.
+                $cerrada = AsistenciaGestion::where('id', $asistencia->id)
+                    ->whereNull('hora_salida')
+                    ->update([
+                        'hora_salida' => $horario->hora_salida_esperada,
+                        'observacion' => self::OBSERVACION_SALIDA_AUTOMATICA . ": el usuario no registró su salida antes de la hora esperada ({$horaEsperada}).",
+                    ]);
+                if ($cerrada === 0) {
+                    continue;
+                }
 
                 $usuario = $asistencia->usuario;
                 $nombreCompleto = trim(($usuario->nombre ?? '') . ' ' . ($usuario->apellido ?? ''));

@@ -362,4 +362,30 @@ class MarcacionAtrasadaTest extends TestCase
 
         $this->assertSame('corregido', $this->fila()->correo_llegada_tarde);
     }
+
+    public function test_el_cierre_automatico_no_pisa_una_salida_real_que_llega_mientras_corre(): void
+    {
+        $this->conAvisoDeTardanza([]); // ningún correo: la fila ya no está abierta cuando le toca
+        DB::table('asistencia_horarios_estandar')->update([
+            'hora_salida_esperada' => '16:00:00', 'hora_cierre_automatico' => '17:00:00', 'notificar_trabajador' => true,
+        ]);
+        DB::table('asistencia_gestion')->insert(['id_user' => 2943, 'fecha_asistencia' => '2026-11-09', 'hora_asistencia' => '07:00:00']);
+        Carbon::setTestNow('2026-11-09 17:05:00');
+
+        // Justo después de que el cierre lee las filas abiertas, llega la salida real de las 17:02.
+        $llego = false;
+        DB::listen(function ($query) use (&$llego) {
+            if (!$llego && str_starts_with($query->sql, 'select') && str_contains($query->sql, '"hora_salida" is null')) {
+                $llego = true;
+                DB::table('asistencia_gestion')->update(['hora_salida' => '17:02:00']);
+            }
+        });
+
+        $this->service->cerrarAsistenciasVencidas();
+
+        $this->assertTrue($llego);
+        $fila = $this->fila();
+        $this->assertSame('17:02:00', $fila->hora_salida?->format('H:i:s'));
+        $this->assertNull($fila->observacion);
+    }
 }

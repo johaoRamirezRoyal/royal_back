@@ -14,8 +14,9 @@ use Illuminate\Support\Facades\Schedule;
 // programadas cuando algo invoca `php artisan schedule:run` cada minuto. Ese disparo lo da
 // deploy/royal-back-scheduler.timer + deploy/royal-back-scheduler.service (instalar y
 // habilitar en el servidor), igual que ya existe deploy/royal-back-queue.service para el
-// queue worker.
-Schedule::command('asistencia:cerrar-vencidas')->everyFifteenMinutes();
+// queue worker. Sin dos corridas a la vez (con el correo lento una puede durar más de 15 min);
+// el bloqueo vence a los 30 min por si el proceso muere.
+Schedule::command('asistencia:cerrar-vencidas')->everyFifteenMinutes()->withoutOverlapping(30);
 
 // Avisos de llegada tarde de trabajadores: se envían pasados unos minutos de la entrada
 // (AsistenciaGestionService::MINUTOS_ESPERA_AVISO_LLEGADA_TARDE), por si una terminal sin
