@@ -378,7 +378,8 @@ Qué se cambió, el deploy y los pendientes:
   invoca; para probar un comando, córrelo directo. En producción lo llama cada minuto el
   timer de systemd (o el cron del hosting); instalación, lista de tareas y verificación en
   [`deploy/SCHEDULER.md`](../../deploy/SCHEDULER.md).
-- **Log de cron** (`storage/logs/cron-AAAA-MM-DD.log`, canal `cron`, 30 días con
+- **Log de cron** (`storage/logs/cron-AAAA-MM-DD.log` el de hoy; los anteriores en
+  `storage/logs/historial/`; canal `cron`, 30 días con
   `LOG_CRON_DAYS`): `App\Listeners\RegistrarTareaProgramada` escucha los eventos de
   `schedule:run` y deja una línea por tarea: `Empieza <comando>`, `Termina <comando> en N s
   (código 0)`, `Termina CON ERROR …` (código distinto de 0), `FALLA …` (excepción: clase y
@@ -389,9 +390,11 @@ Qué se cambió, el deploy y los pendientes:
   `withoutOverlapping()` que siguen corriendo de antes no se registran en ese minuto (Laravel
   no las dispara). No toca `routes/console.php`: una tarea nueva queda registrada sola.
 - **Limpieza de logs** (`logs-laravel:limpiar`, diario a las 23:55): con `LOG_STACK=single`,
-  `laravel.log` es un único archivo que crece para siempre. El comando lo **rota** (lo renombra a
-  `laravel-AAAA-MM-DD.log`; Laravel crea otro al escribir; uno vacío no se rota) y **borra** los
-  `<nombre>-AAAA-MM-DD.log` de `storage/logs` más viejos que su retención: la `days` de su canal
+  `laravel.log` es un único archivo que crece para siempre. El comando lo **rota** (lo mueve a
+  `historial/laravel-AAAA-MM-DD.log`; Laravel crea otro al escribir; uno vacío no se rota),
+  **archiva** en `storage/logs/historial/` los logs con fecha de días anteriores (cron, mail en
+  `historial/mail/`; el de hoy de cada canal sigue en uso y no se mueve) y **borra** los
+  `<nombre>-AAAA-MM-DD.log` de `storage/logs` (historial incluido) más viejos que su retención: la `days` de su canal
   `daily` (cron: 30 con `LOG_CRON_DAYS`, mail: 14) o, sin canal, `LOG_DAILY_DAYS` (14). Qué rotar
   y cuánto guardar sale de `config/logging.php`. Nunca toca un log en uso (sin fecha en el nombre),
   otro archivo ni nada fuera de `storage/logs`. El log de hoy sigue siendo `laravel.log`.
