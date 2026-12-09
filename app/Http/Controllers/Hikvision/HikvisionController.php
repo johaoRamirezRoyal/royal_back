@@ -25,7 +25,7 @@ class HikvisionController extends Controller implements HasMiddleware
     /** Control de acceso, Usuarios (alta/baja en terminales) o Super Admin. El webhook del dispositivo es público. Mismo permiso que su ruta: el controller no depende de que la ruta lo tenga. */
     public static function middleware(): array
     {
-        return [new Middleware(Permiso::ruta([Permiso::ASISTENCIA_TRABAJADORES, Permiso::USUARIOS], [Permiso::PERFIL_SUPER_ADMIN]), except: ['__invoke', 'testNotificationHikvision'])];
+        return [new Middleware(Permiso::ruta([Permiso::ASISTENCIA_TRABAJADORES, Permiso::USUARIOS], [Permiso::PERFIL_SUPER_ADMIN]), except: ['testNotificationHikvision'])];
     }
 
     // Perfil de Estudiante en la tabla perfiles
@@ -59,21 +59,6 @@ class HikvisionController extends Controller implements HasMiddleware
         $this->usuario_services = $usuariosServices;
         $this->llegadas_tarde_service = $llegadasTardeService;
         $this->asistencia_gestion_service = $asistenciaGestionService;
-    }
-
-    public function __invoke(Request $request)
-    {
-        $data = $this->extraerDatos($request);
-
-        if ($data) {
-            Log::info('[hikvision-email] Evento recibido', ['eventType' => $data['eventType'] ?? null]);
-        }
-
-        if ($data && ($data['eventType'] ?? '') === 'AccessControllerEvent') {
-            $this->testNotificationHikvision($data);
-        }
-
-        return response('', 200);
     }
 
     /**
