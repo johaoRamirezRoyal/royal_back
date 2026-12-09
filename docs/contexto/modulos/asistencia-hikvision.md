@@ -142,6 +142,13 @@ solo deja pasar las IPs de las terminales y cambia `database.default` al colegio
 
 - Filtros: `fecha`, `fecha_desde`/`fecha_hasta`, `id_nivel` (por `usuarios.id_nivel`),
   `id_usuario`, `hora_desde`/`hora_hasta` y `per_page`.
+- Buscador y orden de la tabla del reporte (`filterApiBase` en el frontend): `s` busca por
+  palabras, y cada una debe estar en el nombre, el apellido o el documento ("perez ana"
+  encuentra a Ana Pérez; tildes y mayúsculas las resuelve la intercalación de `usuarios`,
+  `latin1_swedish_ci`). `sort` acepta solo `ORDENES_LISTADO` (`id_user` = por nombre,
+  `fecha_asistencia`, `puntualidad` = por hora de entrada) y `dir` asc/desc; otro valor da 422.
+  Hasta el 2026-12-09 el request descartaba `s`, `sort` y `dir`: la tabla filtraba solo la
+  página visible y, como el nombre viene dentro de `usuario`, buscar un nombre la vaciaba.
 - **Solo con `fecha` exacta** devuelve `faltantes` (con `ultima_llegada`) y `resumen`.
 - Cada fila trae `estado`, `puntualidad`, `es_tardanza` y `usuario.grupo`
   (`hikvisionattendanceService::grupoDePerfil()`: tipo de perfil y opción 171; ver

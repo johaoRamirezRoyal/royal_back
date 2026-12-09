@@ -53,6 +53,15 @@ class AsistenciaGestionService extends Service
     // marcación anterior de otra terminal que estaba sin red (ver programarAvisoLlegadaTarde).
     public const MINUTOS_ESPERA_AVISO_LLEGADA_TARDE = 5;
 
+    // Columnas por las que la tabla del reporte puede ordenar (sort=<clave del frontend>).
+    // "puntualidad" es un atributo calculado (franja del horario): se ordena por la hora de
+    // entrada, que es de donde sale. "id_user" es la columna Trabajador: por su nombre.
+    public const ORDENES_LISTADO = [
+        'id_user' => 'trabajador',
+        'fecha_asistencia' => 'fecha_asistencia',
+        'puntualidad' => 'hora_asistencia',
+    ];
+
     // Nombres de los Person Group de Hikvision (mismos groupId que hikvisionattendanceService::GRUPO_*).
     private const GRUPO_LABEL_POR_GROUP_ID = [
         2 => 'Admin. Dept.',
@@ -387,9 +396,35 @@ class AsistenciaGestionService extends Service
                 $query->where('hora_asistencia', '<=', $filtros['hora_hasta']);
             }
 
+            // Buscador de la tabla, sobre todos los registros y no solo la página (el respaldo del
+            // frontend filtraba la página visible y no veía el nombre, que viene dentro de
+            // `usuario`). Cada palabra debe estar en el nombre, el apellido o el documento:
+            // "perez ana" encuentra a Ana Pérez.
+            $palabras = preg_split('/\s+/', trim((string) ($filtros['s'] ?? '')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            if ($palabras) {
+                $query->whereHas('usuario', function ($q) use ($palabras) {
+                    foreach ($palabras as $palabra) {
+                        $patron = '%' . addcslashes($palabra, '%_\\') . '%';
+                        $q->where(fn ($w) => $w->where('nombre', 'like', $patron)
+                            ->orWhere('apellido', 'like', $patron)
+                            ->orWhere('documento', 'like', $patron));
+                    }
+                });
+            }
+
             $filtrada = clone $query;
 
             $perPage = $filtros['per_page'] ?? 50;
+            $dir = ($filtros['dir'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
+            $orden = self::ORDENES_LISTADO[$filtros['sort'] ?? ''] ?? null;
+
+            if ($orden === 'trabajador') {
+                $nombre = fn (string $columna) => Usuario::select($columna)->whereColumn('usuarios.id_user', 'asistencia_gestion.id_user')->limit(1);
+                $query->orderBy($nombre('nombre'), $dir)->orderBy($nombre('apellido'), $dir);
+            } elseif ($orden !== null) {
+                $query->orderBy($orden, $dir);
+            }
+
             $resultados = $query->orderBy('fecha_asistencia', 'desc')
                 ->orderBy('hora_asistencia', 'desc')
                 ->paginate($perPage);
