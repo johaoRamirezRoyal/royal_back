@@ -33,6 +33,7 @@ enum Mails
     case RRHH_ASISTENCIA;       // AsistenciaGestionService: salida cerrada automáticamente
     case COMPRAS_VENTAS;        // SolicitudesServices: copia de los avisos de solicitudes de compra
     case SISTEMAS_TAREAS;       // AlertasTareasProgramadas: tarea programada que falla o scheduler detenido
+    case CARNETS;               // CarnetAvisos: el encargado de Carnets institucionales (reportes nuevos y carnets listos para imprimir)
 
     /** Nombre legible del grupo para la pantalla "Correos institucionales" (Administración del sistema). */
     public function label(): string
@@ -58,6 +59,7 @@ enum Mails
             self::RRHH_ASISTENCIA => 'RRHH — Salida marcada automáticamente',
             self::COMPRAS_VENTAS => 'Compras y ventas — Solicitudes de compra',
             self::SISTEMAS_TAREAS => 'Sistemas — Tareas programadas (fallas y scheduler detenido)',
+            self::CARNETS => 'Carnets institucionales — Reportes y carnets listos para imprimir',
         };
     }
 

@@ -158,7 +158,7 @@ esta tabla.
 | [`modulos/inventario.md`](docs/contexto/modulos/inventario.md) | reportes, visto bueno, listados, Áreas Comunes |
 | [`modulos/evaluaciones.md`](docs/contexto/modulos/evaluaciones.md) | Evaluaciones (Gestor de Calidad) y Encuestas |
 | [`modulos/instituciones.md`](docs/contexto/modulos/instituciones.md) | portal de jardines asociados y su admin |
-| [`modulos/carnets.md`](docs/contexto/modulos/carnets.md) | carnets institucionales: impresión, fotos, entregas y carnet digital |
+| [`modulos/carnets.md`](docs/contexto/modulos/carnets.md) | carnets institucionales: impresión, fotos, entregas y carnet digital; solicitudes y reportes (147/230), cobro de la reposición (valor, pagos 231/232, exención, bloqueo al imprimir), relación de pagos, carga inicial de entregas, correos (`CarnetAvisos`, grupo `Mails::CARNETS`) |
 | [`modulos/notas.md`](docs/contexto/modulos/notas.md) | notas: método por nivel, escala de desempeños, propósitos, referentes por grado y asignatura (con subreferentes), envío por asignatura y aprobación (opciones 152–154), periodos pasados y registro fuera de plazo, evaluación descriptiva (solo el director), planilla (el director califica sus asignaturas en la vista del curso), asistencia del boletín (a mano), título del propósito en el boletín, cierre y boletín (vista previa sin cerrar), registro de boletines (172–173), plazo de corrección, migraciones |
 | [`modulos/reservas.md`](docs/contexto/modulos/reservas.md) | reservas de salones: estados, salones con autorización del responsable |
 | [`modulos/acudientes.md`](docs/contexto/modulos/acudientes.md) | acudientes (opción 175): crear, editar, estado, enviar acceso al portal para padres |

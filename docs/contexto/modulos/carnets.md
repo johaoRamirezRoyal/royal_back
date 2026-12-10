@@ -110,13 +110,19 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
     el usuario, `seguimiento(null, 50, $idSolicita)`).
 - `listar` trae `solicitud_pendiente` (tipo de la PENDIENTE de cada persona, o null) y `solicitud_pago`
   (su cobro: POR_PAGAR, PAGADO, EXENTO o null).
-- `emitir` deja ATENDIDA ("Carnet emitido") la pendiente de cada carnet que imprime.
+- `emitir` deja ATENDIDAS las pendientes que se marcaron en el modal de impresión (`atender`: ids de
+  solicitud; `respuesta`, por defecto "Carnet emitido"), con `atenderAlEmitir()` (separado para su test:
+  ninguno, algunos, sin el campo). Sin el campo `atender` (cliente anterior), todas, como antes. `vistaPrevia` no bloquea por pago pendiente (`usuariosParaImprimir(..., bloquearSinPagar:
+  false)`) y trae `solicitud` {id, tipo, pago, valor} por carnet; `emitir` sí bloquea.
 - **Correos** (`CarnetAvisos`, con `GenericMail` por `MailService::send`): al crear una solicitud,
-  a los usuarios activos de los perfiles con la 144 otorgada en `cron_permisos` (`perfilesCon`: el
-  Super Admin no cuenta; si nadie la tiene otorgada, ese aviso no le llega a nadie) y, si es de un
+  al **encargado de Carnets** (`encargados()`): los correos del grupo `Mails::CARNETS` («Carnets
+  institucionales — Reportes y carnets listos para imprimir», en la pantalla Correos institucionales) más
+  los usuarios de perfiles con la 144 otorgada (`perfilesCon`: el Super Admin no cuenta, por eso el grupo;
+  sin ninguno de los dos, el aviso no le llega a nadie) y, si es de un
   estudiante, a sus acudientes activos (vínculo activo en `estudiantes_padres`, con copia al
   gestor). Al responderla (atender, rechazar o `emitir`, que la deja ATENDIDA con "Carnet emitido"):
-  a quien la pidió y a los acudientes. A los acudientes no les llega la observación (puede ser
+  a quien la pidió y a los acudientes; del rechazo, a la familia solo "cancelada, no se debe realizar ningún
+  pago", sin la razón. A los acudientes no les llega la observación (puede ser
   interna), salvo con «Otro», donde la descripción va como motivo; sí el tipo y la respuesta. Los avisos nunca lanzan: si fallan, solo queda en el log y
   la solicitud sigue guardada. Se envían **al terminar la petición** (`app()->terminating`, ya
   enviada la respuesta), así un SMTP lento no demora la solicitud ni una impresión en lote; sin
@@ -156,13 +162,23 @@ Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estánd
 - `POST /carnets/solicitudes` responde `{id, valor, puede_confirmar_pago}`: true si quien la pidió también
   cobra esa reposición (`puedeConfirmarPago`: 232, o 231 con el estudiante en su nivel; la misma regla
   que valida `PUT …/pago`). El front lo usa para ofrecer confirmar el pago enseguida. Las solicitudes anteriores a esto tienen `pago` null: sin cobro.
-- **Imprimir se bloquea** (`usuariosParaImprimir`, así que también la vista previa): si la persona
-  tiene una solicitud PENDIENTE por pagar, `emitir` responde "Reposición sin pagar: …".
+- **Imprimir se bloquea** en `emitir` (`usuariosParaImprimir`): si la persona tiene una solicitud
+  PENDIENTE por pagar, responde "Reposición sin pagar: …". La vista previa no se bloquea
+  (`bloquearSinPagar: false`): trae la solicitud para que el modal diga quién debe.
 - Una solicitud **PAGADA no se puede rechazar** (la familia pagó: se atiende imprimiendo), y una
   **POR_PAGAR no se puede atender** a mano (se cerraría sin cobro y dejaría imprimir).
+  **Todo rechazo exige la razón** (`respuesta`), que recibe quien la pidió; a la familia solo le llega que
+  la solicitud se canceló y que no debe pagar. La escritura de `responderSolicitud` repite el control del
+  pago que leyó antes: si la asistente confirma el pago justo en medio, el rechazo no se aplica ("se acaba
+  de pagar"); el test lo simula con `DB::listen`.
 - El valor es **mínimo 1**: una reposición que no se cobra se exenta con motivo, no se deja en $0.
 - Correos: la solicitud nueva le llega también a quien cobra (232, o 231 del nivel del estudiante) con
   el valor y el enlace a «Por pagar»; `pagoRegistrado` (con valor y recibo, o el motivo) a quien la
-  pidió, a los acudientes y a quien imprime (144), que ya puede imprimirla.
+  pidió, a los acudientes y al encargado (`encargados()`: grupo «Carnets institucionales» + 144), que ya
+  puede imprimirla.
+- **Relación de pagos** (144): `GET /carnets/pagos?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` (`pagosRegistrados`,
+  por `pago_fecha`, ambos días incluidos, del más antiguo al más reciente): pagos y exenciones para el PDF
+  `relacionPagosCarnets` que arma el front. El nombre en SQL de estas consultas es `nombreSql()` (uno solo
+  para solicitudes, seguimiento, por pagar, pagos y avisos).
 - Fuera de alcance: pago en línea y recibos generados por OMNIA (el recibo lo da tesorería). Una
   reimpresión que la 144 hace sin solicitud no genera cobro.
