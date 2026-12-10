@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\VerificaPermisos;
 use App\Http\Controllers\Controller;
 use App\Services\Carnets\CarnetService;
 use App\Services\Cursos\CursosServices;
+use App\Services\Usuarios\PermisosPerfil;
 use App\Support\Permiso;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,7 +14,8 @@ use Illuminate\Validation\Rule;
 
 /**
  * Solicitudes de carnet. Pedir (opción 147): el propio carnet, o el de un estudiante del curso
- * que dirige. Ver y responder (opción 144): quien administra Carnets.
+ * que dirige. Reportar (opción 230): el de cualquier estudiante. Ver y responder (opción 144):
+ * quien administra Carnets.
  */
 class CarnetSolicitudController extends Controller
 {
@@ -27,7 +29,7 @@ class CarnetSolicitudController extends Controller
     /** POST /api/carnets/solicitudes { tipo, observacion?, id_user? } — sin id_user, la propia. */
     public function store(Request $request): JsonResponse
     {
-        if ($rechazo = $this->sinAcceso($request, Permiso::CARNETS_SOLICITAR)) {
+        if ($rechazo = $this->sinAcceso($request, Permiso::CARNETS_SOLICITAR, Permiso::CARNETS_REPORTAR)) {
             return $rechazo;
         }
 
@@ -43,8 +45,18 @@ class CarnetSolicitudController extends Controller
         $yo = $request->user()->id_user;
         $para = (int) ($data['id_user'] ?? $yo);
 
-        // Para otro: solo el director de grupo, y solo para un estudiante de su curso.
-        if ($para !== $yo && ! $this->cursos->estudiantesDeMiCurso($yo, [$para])) {
+        if ($para === $yo) {
+            // El propio: solo con la 147 (la 230 es para estudiantes).
+            if ($rechazo = $this->sinAcceso($request, Permiso::CARNETS_SOLICITAR)) {
+                return $rechazo;
+            }
+        } elseif (PermisosPerfil::tiene($request, Permiso::CARNETS_REPORTAR)) {
+            // Reportar carnets (230): cualquier estudiante activo.
+            if (! $this->carnets->esEstudiante($para)) {
+                return $this->error('Solo se reportan carnets de estudiantes activos', 422);
+            }
+        } elseif (! PermisosPerfil::tiene($request, Permiso::CARNETS_SOLICITAR) || ! $this->cursos->estudiantesDeMiCurso($yo, [$para])) {
+            // Director de grupo (147): solo un estudiante de su curso.
             return $this->error('Solo puedes pedir tu carnet o el de un estudiante del curso que diriges', 403);
         }
 
@@ -71,6 +83,31 @@ class CarnetSolicitudController extends Controller
         $estudiantes = $this->cursos->estudiantesDeMiCurso($request->user()->id_user, null);
 
         return $this->apiResponse($estudiantes ? $this->carnets->seguimiento($estudiantes) : ['error' => false, 'message' => 'No diriges ningún curso', 'data' => []]);
+    }
+
+    /**
+     * GET /api/carnets/reportar?cursos[]=&s=&page=&per-page= (230): estudiantes activos con su
+     * carnet y la solicitud pendiente, para elegir a quién reportar.
+     */
+    public function estudiantes(Request $request): JsonResponse
+    {
+        $filtros = $request->validate([
+            'cursos' => 'nullable|array',
+            'cursos.*' => 'integer',
+            's' => 'nullable|string|max:100',
+            'sort' => 'nullable|string',
+            'dir' => 'nullable|string',
+        ]);
+        $filtros['tipo'] = 'estudiantes';
+        $filtros['per_page'] = min((int) $request->input('per-page', 10), 100);
+
+        return $this->paginatedResponse($this->carnets->listar($filtros));
+    }
+
+    /** GET /api/carnets/solicitudes/reportadas (230): seguimiento de las que pidió el usuario en sesión. */
+    public function reportadas(Request $request): JsonResponse
+    {
+        return $this->apiResponse($this->carnets->seguimiento(null, 50, $request->user()->id_user));
     }
 
     /** GET /api/carnets/solicitudes?estado=PENDIENTE|ATENDIDA|RECHAZADA&page=&per-page= (144). */

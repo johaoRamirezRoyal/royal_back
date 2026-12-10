@@ -101,5 +101,11 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
     dirige), de la más reciente a la más antigua, con quién respondió, cuándo y la respuesta;
   - con la **144**: `GET /carnets/solicitudes?estado=` (paginado) y `PUT /carnets/solicitudes/{id}
     {estado: ATENDIDA|RECHAZADA, respuesta?}` (solo sobre una PENDIENTE).
+  - con la **230** ("Carnets — Reportar carnets de estudiantes", coordinación): el mismo `POST`
+    con `id_user` de **cualquier estudiante activo** (`CarnetService::esEstudiante`; la 230 no
+    alcanza para el carnet propio, eso pide la 147), `GET /carnets/reportar` (el `listar` de la
+    144 forzado a estudiantes) y `GET /carnets/solicitudes/reportadas` (seguimiento de las que pidió
+    el usuario, `seguimiento(null, 50, $idSolicita)`).
+- `listar` trae `solicitud_pendiente` (tipo de la PENDIENTE de cada persona, o null).
 - `emitir` deja ATENDIDA ("Carnet emitido") la pendiente de cada carnet que imprime.
 - Test: `tests/Unit/Carnets/SolicitudesCarnetTest.php`.

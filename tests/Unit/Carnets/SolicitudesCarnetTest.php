@@ -79,6 +79,20 @@ class SolicitudesCarnetTest extends TestCase
         $this->assertSame(0, DB::table('carnet_solicitudes')->count());
     }
 
+    public function test_reportar_solo_estudiantes_y_seguimiento_de_quien_reporto(): void
+    {
+        // Opción 230: solo se reporta a estudiantes activos (el acudiente no lleva carnet).
+        $this->assertTrue($this->servicio->esEstudiante(1));
+        $this->assertFalse($this->servicio->esEstudiante(2));
+
+        $mia = $this->servicio->solicitar(1, 'PERDIDA', null, 9)['data']['id'];
+        DB::table('carnets')->insert(['id_user' => 3, 'estado' => 'ENTREGADO']);
+        $this->servicio->solicitar(3, 'DANO', null, 1); // la pidió otro
+
+        $reportadas = collect($this->servicio->seguimiento(null, 50, 9)['data']);
+        $this->assertSame([$mia], $reportadas->pluck('id')->map(fn ($v) => (int) $v)->all());
+    }
+
     public function test_responder_cierra_la_pendiente_una_sola_vez_y_queda_en_el_seguimiento(): void
     {
         $id = $this->servicio->solicitar(1, 'CAMBIO_DATOS', null, 1)['data']['id'];
