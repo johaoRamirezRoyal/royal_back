@@ -3,6 +3,7 @@
 namespace App\Services\Carnets;
 
 use App\Enums\TipoPerfil;
+use App\Enums\Mails;
 use App\Mail\GenericMail;
 use App\Models\Estudiantes\EstudiantesPadre;
 use App\Models\Usuarios\Perfil;
@@ -106,7 +107,7 @@ class CarnetAvisos
             'Atiéndela en Carnets institucionales, botón «Solicitudes».',
         ], fn ($l) => $l !== null));
 
-        $administradores = $this->correosCon(Permiso::CARNETS);
+        $administradores = $this->encargados();
         if ($administradores) {
             $this->mail->send($administradores, new GenericMail(
                 "Solicitud de carnet: {$s->nombre}", $contenido, $this->url('/carnets'), 'Ver solicitudes',
@@ -193,7 +194,7 @@ class CarnetAvisos
         $this->acudientes($s, $titulo, $contenido);
 
         // Quien imprime ya puede imprimirla.
-        $administradores = $this->correosCon(Permiso::CARNETS);
+        $administradores = $this->encargados();
         if ($administradores) {
             $this->mail->send($administradores, new GenericMail(
                 "Carnet listo para imprimir: {$s->nombre}",
@@ -201,6 +202,16 @@ class CarnetAvisos
                 $this->url('/carnets'), 'Ir a Carnets',
             ));
         }
+    }
+
+    /**
+     * El encargado de Carnets institucionales: los correos del grupo «Carnets institucionales» (pantalla
+     * Correos institucionales) y los usuarios de perfiles con la 144 otorgada. El grupo cubre al que
+     * administra los carnets como Super Admin, que no cuenta en perfilesCon.
+     */
+    private function encargados(): array
+    {
+        return array_values(array_unique([...Mails::CARNETS->recipients(), ...$this->correosCon(Permiso::CARNETS)]));
     }
 
     /** Correos de los usuarios activos de los perfiles con esa opción otorgada (sin el Super Admin, ver perfilesCon). */

@@ -94,6 +94,8 @@ class CarnetAvisosTest extends TestCase
             ['id_user' => 5, 'nombre' => 'Papá', 'apellido' => null, 'documento' => '555', 'perfil' => 6, 'estado' => 'activo', 'correo' => 'papa@familia.test', 'id_curso' => null],
             ['id_user' => 6, 'nombre' => 'Asistente', 'apellido' => null, 'documento' => '666', 'perfil' => 8, 'estado' => 'activo', 'correo' => 'cobra@colegio.test', 'id_curso' => null],
         ]);
+        // El encargado de Carnets registrado en Correos institucionales (sin perfil con la 144: p. ej. Super Admin).
+        DB::table('correos_institucionales')->insert(['grupo' => 'CARNETS', 'correo' => 'encargado.carnets@colegio.test', 'activo' => true]);
         DB::table('estudiantes_padres')->insert([
             ['id_estudiante' => 1, 'id_acudiente' => 4, 'activo' => 1],
             ['id_estudiante' => 1, 'id_acudiente' => 5, 'activo' => 0], // vínculo inactivo: no recibe
@@ -118,6 +120,8 @@ class CarnetAvisosTest extends TestCase
         $this->avisos->enviarPendientes();
         $this->avisos->enviarPendientes(); // volver a llamarla no repite correos
 
+        // El reporte le llega al encargado del grupo «Carnets institucionales», en el mismo correo que a la 144.
+        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('encargado.carnets@colegio.test') && $m->hasTo('carnets@colegio.test'));
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('carnets@colegio.test')
             && str_contains($m->contenido, 'Coordinadora pidió un carnet nuevo para Ana Ruiz')
             && str_contains($m->contenido, 'Nota interna del personal')
