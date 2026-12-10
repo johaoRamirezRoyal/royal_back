@@ -5,6 +5,7 @@ namespace App\Services\GestionAcademica;
 use App\Models\AnioEscolar\PeriodoAcademico;
 use App\Models\Areas\Cursos;
 use App\Models\GestionAcademica\Actividad;
+use App\Models\GestionAcademica\CierrePeriodo;
 use App\Models\GestionAcademica\DefinitivaAjuste;
 use App\Models\GestionAcademica\EscalaValoracion;
 use App\Models\GestionAcademica\NotaCuantitativa;
@@ -579,18 +580,16 @@ class NotasCuantitativasService extends Service
                 return ['error' => true, 'message' => 'Periodo no encontrado'];
             }
 
-            $planillas = PlanillaCuantitativa::where('id_curso', $idCurso)->where('id_periodo_academico', $idPeriodo)->get()->keyBy('id_asignatura');
-            $docentes = NotasService::consultaCarga()->join('usuarios as u', 'u.id_user', '=', 'da.id_docente')
-                ->where('c.id_curso', $idCurso)->distinct()->get(['da.id_asignatura', 'u.nombre', 'u.apellido'])
-                ->groupBy('id_asignatura')
-                ->map(fn ($filas) => $filas->map(fn ($u) => trim(preg_replace('/\s+/', ' ', "{$u->nombre} {$u->apellido}")))->implode(', '));
-            $asignaturas = DB::table('academico_asignatura')->whereIn('id', $docentes->keys()->merge($planillas->keys())->unique()->values())
-                ->orderBy('nombre')->get(['id', 'nombre']);
+            ['planillas' => $planillas, 'docentes' => $docentes, 'asignaturas' => $asignaturas] = self::asignaturasDelCurso($idCurso, $idPeriodo);
             $estudiantes = NotasService::estudiantesDe($idCurso, $idPeriodo);
             $ids = $estudiantes->pluck('id_user')->all();
             $calculos = $planillas->map(fn (PlanillaCuantitativa $p) => self::calcular($p, $ids));
             $calculo = $calculos->map(fn ($c) => $c['estudiantes']);
-            $cerrado = NotasService::errorSiCerrado($idCurso, $idPeriodo) !== null;
+            $cierre = CierrePeriodo::with('usuario:id_user,nombre,apellido')->where('id_curso', $idCurso)->where('id_periodo_academico', $idPeriodo)->first();
+            $cerrado = $cierre !== null;
+            $aprueba = NotasService::apruebaEnNivel($actor, $curso);
+            // Solo numérico: el cierre se hace aquí. En AMBAS se cierra desde la parte cualitativa (plan aprobado).
+            $soloNumerica = $curso->nivel?->metodo_calificacion === NivelAcademico::CUANTITATIVA;
             $n = fn (?int $c) => CalculoCuantitativo::aNumero($c);
 
             // La leyenda, con el sistema que hoy tiene el nivel (cada planilla calcula con el suyo).
@@ -604,7 +603,13 @@ class NotasCuantitativasService extends Service
                 'periodo' => ['id' => $periodo->id, 'nombre' => $periodo->nombre, 'fecha_limite_notas' => $periodo->fecha_limite_notas ?? $periodo->fecha_fin],
                 'periodo_editable' => NotasService::periodoEditable($periodo),
                 'cerrado' => $cerrado,
-                'puede' => ['ajustar' => NotasService::apruebaEnNivel($actor, $curso) && ! $cerrado],
+                'cierre' => $cierre ? ['fecha' => $cierre->fecha, 'usuario' => $cierre->usuario ? trim("{$cierre->usuario->nombre} {$cierre->usuario->apellido}") : null] : null,
+                'puede' => [
+                    'ajustar' => $aprueba && ! $cerrado,
+                    // 154 del nivel (como el cierre cualitativo); sin plan que aprobar.
+                    'cerrar' => $soloNumerica && $aprueba && ! $cerrado,
+                    'reabrir_cierre' => $soloNumerica && $aprueba && $cerrado,
+                ],
                 'rangos' => $leyenda ? array_map(fn ($r) => [
                     'id_escala' => $r['id_escala'], 'nombre' => collect($leyenda['rangos'])->firstWhere('id_escala', $r['id_escala'])['nombre'] ?? '—',
                     'abreviatura' => collect($leyenda['rangos'])->firstWhere('id_escala', $r['id_escala'])['abreviatura'] ?? null,
@@ -630,6 +635,88 @@ class NotasCuantitativasService extends Service
         } catch (Throwable $e) {
             return self::fallo($e);
         }
+    }
+
+    /**
+     * Las asignaturas numéricas de un curso en un periodo: las que tienen carga activa en el curso y
+     * las que ya tienen planilla, por nombre, con sus docentes (id_asignatura → "Nombre, Nombre").
+     *
+     * @return array{planillas: \Illuminate\Support\Collection, docentes: \Illuminate\Support\Collection, asignaturas: \Illuminate\Support\Collection}
+     */
+    private static function asignaturasDelCurso(int $idCurso, int $idPeriodo): array
+    {
+        $planillas = PlanillaCuantitativa::where('id_curso', $idCurso)->where('id_periodo_academico', $idPeriodo)->get()->keyBy('id_asignatura');
+        $docentes = NotasService::consultaCarga()->join('usuarios as u', 'u.id_user', '=', 'da.id_docente')
+            ->where('c.id_curso', $idCurso)->distinct()->get(['da.id_asignatura', 'u.nombre', 'u.apellido'])
+            ->groupBy('id_asignatura')
+            ->map(fn ($filas) => $filas->map(fn ($u) => trim(preg_replace('/\s+/', ' ', "{$u->nombre} {$u->apellido}")))->implode(', '));
+        $asignaturas = DB::table('academico_asignatura')->whereIn('id', $docentes->keys()->merge($planillas->keys())->unique()->values())
+            ->orderBy('nombre')->get(['id', 'nombre']);
+
+        return ['planillas' => $planillas, 'docentes' => $docentes, 'asignaturas' => $asignaturas];
+    }
+
+    /**
+     * Lo numérico del boletín (el bloque `cuantitativa` de la foto del cierre), por estudiante: la leyenda
+     * del sistema y, por asignatura, cada componente con su promedio, la definitiva que vale (el ajuste si
+     * lo hay), la calculada y el desempeño. Todo sale de la configuración guardada en cada planilla, no
+     * del sistema vivo. Una asignatura sin planilla o incompleta va con `definitiva` null: el boletín
+     * muestra "—" y el cierre la cuenta en `sin_definitiva` (decisión 5: avisa, no impide).
+     *
+     * @param  array<int, int>  $idsEstudiante
+     * @return array<int, array{bloque: array, sin_definitiva: int}> por id_estudiante
+     */
+    public static function paraBoletin(Cursos $curso, PeriodoAcademico $periodo, array $idsEstudiante): array
+    {
+        ['planillas' => $planillas, 'docentes' => $docentes, 'asignaturas' => $asignaturas] = self::asignaturasDelCurso($curso->id, $periodo->id);
+        $calculos = $planillas->map(fn (PlanillaCuantitativa $p) => self::calcular($p, $idsEstudiante)['estudiantes']);
+        $n = fn (?int $c) => CalculoCuantitativo::aNumero($c);
+
+        // La leyenda: la de la primera planilla; sin planillas, la del sistema que hoy tiene el nivel.
+        $nivel = NivelAcademico::find($curso->id_nivel, ['id', 'id_sistema_evaluacion']);
+        $sistemaVivo = $planillas->isEmpty() && $nivel?->id_sistema_evaluacion ? SistemaEvaluacion::with(['componentes', 'rangos'])->find($nivel->id_sistema_evaluacion) : null;
+        $config = $planillas->first()?->configuracion ?? ($sistemaVivo ? self::fotoConfiguracion($sistemaVivo) : null);
+        $equivalencias = $config ? EscalaValoracion::whereIn('id', array_column($config['rangos'], 'id_escala'))->pluck('equivalencia_nacional', 'id') : collect();
+        $leyenda = [
+            'sistema' => $config ? ['nombre' => $config['sistema']['nombre'] ?? null, 'minima' => $n($config['minima']), 'maxima' => $n($config['maxima']), 'decimales' => $config['decimales']] : null,
+            'rangos' => $config ? array_map(fn ($r) => [
+                'nombre' => collect($config['rangos'])->firstWhere('id_escala', $r['id_escala'])['nombre'] ?? '—',
+                'abreviatura' => collect($config['rangos'])->firstWhere('id_escala', $r['id_escala'])['abreviatura'] ?? null,
+                'desde' => $n($r['desde']), 'hasta' => $n($r['hasta']),
+                'equivalencia_nacional' => $equivalencias[$r['id_escala']] ?? null,
+            ], CalculoCuantitativo::rangosConHasta($config)) : [],
+        ];
+
+        $porEstudiante = [];
+        foreach ($idsEstudiante as $id) {
+            $filas = $asignaturas->map(function ($a) use ($planillas, $calculos, $docentes, $id, $n) {
+                $planilla = $planillas->get($a->id);
+                $r = $planilla ? $calculos[$a->id][$id]['resultado'] : null;
+                $promedios = $r ? (array) $r['componentes'] : [];
+                $desempeno = $r['desempeno_final'] ?? null;
+
+                return [
+                    'asignatura' => $a->nombre,
+                    'docente' => $docentes[$a->id] ?? null,
+                    'decimales' => $planilla ? $planilla->configuracion['decimales'] : null,
+                    'componentes' => $planilla ? array_map(fn ($c) => [
+                        'nombre' => $c['nombre'], 'abreviatura' => $c['abreviatura'] ?? null, 'porcentaje' => $n($c['porcentaje']),
+                        'promedio' => $promedios[$c['id']]['promedio'] ?? null,
+                    ], $planilla->configuracion['componentes']) : [],
+                    'definitiva' => $r['final'] ?? null,
+                    'calculada' => $r['definitiva'] ?? null,
+                    'ajustada' => ($r['ajuste'] ?? null) !== null,
+                    'estado' => $r['estado'] ?? CalculoCuantitativo::SIN_NOTAS,
+                    'desempeno' => $desempeno ? ['nombre' => $desempeno['nombre'], 'abreviatura' => $desempeno['abreviatura'], 'color' => $desempeno['color']] : null,
+                ];
+            })->values()->all();
+            $porEstudiante[$id] = [
+                'bloque' => $leyenda + ['asignaturas' => $filas],
+                'sin_definitiva' => count(array_filter($filas, fn ($f) => $f['definitiva'] === null)),
+            ];
+        }
+
+        return $porEstudiante;
     }
 
     /**

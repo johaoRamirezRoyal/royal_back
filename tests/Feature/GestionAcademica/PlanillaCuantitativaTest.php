@@ -100,6 +100,7 @@ class PlanillaCuantitativaTest extends TestCase
             $t->decimal('valor_anterior', 6, 2)->nullable(), $t->decimal('valor_nuevo', 6, 2)->nullable(), $t->string('motivo')->nullable(),
             $t->integer('id_usuario'), $t->boolean('fuera_de_plazo')->default(false), $t->timestamp('created_at')->nullable(),
         ]);
+        $tabla('academico_escala_valoracion', fn (Blueprint $t) => $t->string('equivalencia_nacional')->nullable());
         $tabla('academico_definitiva_ajuste', fn (Blueprint $t) => [
             $t->integer('id_planilla'), $t->integer('id_estudiante'), $t->decimal('valor', 6, 2), $t->string('motivo'), $t->integer('id_usuario'), $t->timestamps(),
         ]);
@@ -205,6 +206,38 @@ class PlanillaCuantitativaTest extends TestCase
         $this->assertSame(409, $r['status']);
         $this->assertSame(0, DB::table('academico_nota_cuantitativa')->count());
         $this->assertSame(0, $this->historial());
+    }
+
+    /** Bloque numérico del boletín (fase 5): componentes, definitiva, desempeño y "—" si falta. */
+    public function test_bloque_del_boletin(): void
+    {
+        DB::table('academico_escala_valoracion')->insert([['id' => 1, 'equivalencia_nacional' => 'BAJO'], ['id' => 2, 'equivalencia_nacional' => 'ALTO']]);
+        $this->guardar([[self::E1, $this->a1, '4'], [self::E1, $this->a2, '3'], [self::E1, $this->b1, '5'], [self::E2, $this->a1, '2']]);
+
+        $curso = \App\Models\Areas\Cursos::find(self::CURSO);
+        $periodo = \App\Models\AnioEscolar\PeriodoAcademico::find(self::PERIODO);
+        $r = NotasCuantitativasService::paraBoletin($curso, $periodo, [self::E1, self::E2]);
+
+        $b = $r[self::E1]['bloque'];
+        $this->assertEquals(['nombre' => 'SIEE', 'minima' => 1, 'maxima' => 5, 'decimales' => 1], $b['sistema']);
+        $this->assertSame(['Bajo', 'Alto'], array_column($b['rangos'], 'nombre'));
+        $this->assertSame('ALTO', $b['rangos'][1]['equivalencia_nacional']);
+        $mate = $b['asignaturas'][0];
+        $this->assertSame('Matemáticas', $mate['asignatura']);
+        $this->assertSame('Docente Prueba', $mate['docente']);
+        $this->assertEquals([3.5, 5], array_column($mate['componentes'], 'promedio'));
+        $this->assertEquals([50, 50], array_column($mate['componentes'], 'porcentaje'));
+        $this->assertEquals(4.3, $mate['definitiva']); // (3,5 + 5) / 2 = 4,25 → un decimal, mitad hacia arriba
+        $this->assertSame('COMPLETA', $mate['estado']);
+        $this->assertSame('Alto', $mate['desempeno']['nombre']);
+        $this->assertSame(0, $r[self::E1]['sin_definitiva']);
+
+        // E2 solo tiene una nota: sin definitiva (el boletín muestra "—") y cuenta para el aviso del cierre.
+        $e2 = $r[self::E2]['bloque']['asignaturas'][0];
+        $this->assertNull($e2['definitiva']);
+        $this->assertSame('PARCIAL', $e2['estado']);
+        $this->assertNull($e2['desempeno']);
+        $this->assertSame(1, $r[self::E2]['sin_definitiva']);
     }
 
     public function test_quitar_en_lote_desactiva_las_que_tienen_notas_y_borra_las_demas(): void

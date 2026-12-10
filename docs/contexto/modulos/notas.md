@@ -186,6 +186,20 @@ desempeños: academico_escala_valoracion ──< academico_escala_valoracion_niv
 - **Vista previa** (`GET /boletines?vista_previa=1`, mismo acceso que `GET /boletines`): con el
   periodo abierto, las fotos tal como quedarían si se cerrara ahora (`fotosDelCurso` con `now()`).
   No guarda nada; el frontend la pinta con la marca de agua "VISTA PREVIA".
+- **Cierre con nota numérica** (fases 5 y 6, 2026-12-10). `cerrar` y la vista previa aceptan cualquier
+  curso con grado y método (`sinNotas`); el plan aprobado solo se exige si hay referentes
+  (`conReferentes`: nivel cualitativo o Ambas y grado no descriptivo). `fotosDelCurso` agrega a cada
+  foto el bloque `cuantitativa` (`NotasCuantitativasService::paraBoletin`: leyenda de la primera
+  planilla y, por asignatura con carga o planilla, componentes con promedio, definitiva que vale,
+  calculada, `ajustada`, estado y desempeño) y cuenta `sin_definitiva`. Nivel **Cuantitativa**: foto
+  `tipo: "CUANTITATIVA"` (`fotoCuantitativa`: ficha, asistencia y observación general, sin
+  propósitos). Nivel **Ambas**: la foto de referentes (o descriptiva) más el bloque. **Decisión 5:** una
+  asignatura sin definitiva no impide cerrar (el boletín pone "—"); el mensaje dice cuántas quedaron.
+  `cerrarNivel` incluye los cursos numéricos (`esCursoConNotas`) y salta los solo numéricos sin ninguna
+  planilla ("Sin notas numéricas en el periodo"); `registroBoletines` también los lista. La vista
+  numérica del curso (`GET /curso-cuantitativo`) trae `cierre` y `puede.cerrar` / `reabrir_cierre`
+  (solo nivel Cuantitativa: en Ambas se cierra desde la vista de referentes). Prueba:
+  `test_bloque_del_boletin` en `tests/Feature/GestionAcademica/PlanillaCuantitativaTest.php`.
 
 ## Evaluación descriptiva (2026-11-17)
 
@@ -238,7 +252,7 @@ Años escolares y periodos académicos (validación de fechas, cruces): ver `ges
 - Los periodos se listan por año vigente **sin filtrar `activo`** (el cron
   `periodos:desactivar-vencidos` los apaga al pasar `fecha_fin`).
 
-## Notas cuantitativas (en construcción, fases 1 a 4: 2026-12-03)
+## Notas cuantitativas (fases 1 a 4: 2026-12-03; cierre y boletín, fases 5 y 6: 2026-12-10)
 
 Plan completo, decisiones pendientes y fases: `frontend/docs/plan-notas-cuantitativas.md`. Hecho:
 la configuración, el motor de cálculo, la planilla del docente y Notas del curso con el ajuste de
@@ -497,5 +511,5 @@ conservando el ajuste. El periodo de prueba no había empezado: se movieron `fec
 - **PDF del boletín en el servidor** (para mandarlo por correo o dárselo al acudiente):
   `DocumentoPdfService::generar('boletin', ['boletines' => [$datos]], $correo)` y `pnpm
   build:documentos` para que `render.cjs` lo incluya. Hoy no hace falta: lo arma el navegador.
-- Parte cuantitativa (nota numérica, rangos por desempeño para `AMBAS`) y vista del acudiente /
-  estudiante.
+- Parte cuantitativa: en un nivel solo Cuantitativa, las observaciones generales y la asistencia a
+  mano (hoy esas rutas son de la parte cualitativa, `sinCualitativa`). Vista del acudiente / estudiante.
