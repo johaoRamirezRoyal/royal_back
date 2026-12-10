@@ -180,7 +180,8 @@ desempeños: academico_escala_valoracion ──< academico_escala_valoracion_niv
   misma lógica del cierre por curso (`guardarCierre`). Salta los ya cerrados y los de grados con
   los referentes sin aprobar; cada curso va en su transacción, así que un error en uno no deshace
   los demás. Responde `{ cerrados: [{ curso, boletines, sin_nota }], saltados: [{ curso, motivo }] }`.
-  En la página de Referentes, botón "Cerrar periodo del nivel" en cada nivel (`puede_cerrar`).
+  El botón "Cerrar periodo del nivel" está en el Registro de boletines (2026-12-10; antes en
+  Referentes, que ahora solo enlaza allí cuando `puede_cerrar`).
   `GET /referentes/grados` trae además `id_nivel` y `cursos_cerrados` por grado.
 - **Reabrir el cierre** (`reabrirCierre`, 154 del nivel): borra el cierre y sus boletines (en
   cascada); al cerrar de nuevo se generan otra vez.
