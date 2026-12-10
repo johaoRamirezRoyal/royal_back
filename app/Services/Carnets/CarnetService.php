@@ -222,7 +222,7 @@ class CarnetService extends Service
      * o REIMPRESO si ya tenía uno. El vigente anterior (por entregar o ENTREGADO) queda ANULADO.
      * Todos deben tener foto.
      */
-    public function emitir(array $ids, int $idUsuarioEmite): array
+    public function emitir(array $ids, int $idUsuarioEmite, ?array $atender = null, ?string $respuesta = null): array
     {
         $usuarios = $this->usuariosParaImprimir($ids);
         if (is_string($usuarios)) {
@@ -257,10 +257,12 @@ class CarnetService extends Service
                 return [$u->id_user => $nuevo];
             }));
 
-            // Emitir resuelve la solicitud pendiente de cada uno (si la había) y se le avisa a quien la pidió.
-            $pendientes = DB::table('carnet_solicitudes')->whereIn('id_user', $usuarios->pluck('id_user'))->where('estado', 'PENDIENTE')->pluck('id');
+            // Los reportes pendientes de quienes se imprimen que quien imprime marcó como atendidos en el
+            // modal (`$atender`, ids de solicitud). Sin `$atender` (cliente anterior), todos, como antes.
+            $pendientes = DB::table('carnet_solicitudes')->whereIn('id_user', $usuarios->pluck('id_user'))->where('estado', 'PENDIENTE')
+                ->when($atender !== null, fn ($q) => $q->whereIn('id', $atender))->pluck('id');
             DB::table('carnet_solicitudes')->whereIn('id', $pendientes)
-                ->update(['estado' => 'ATENDIDA', 'id_atiende' => $idUsuarioEmite, 'fecha_atencion' => $ahora, 'respuesta' => 'Carnet emitido']);
+                ->update(['estado' => 'ATENDIDA', 'id_atiende' => $idUsuarioEmite, 'fecha_atencion' => $ahora, 'respuesta' => trim((string) $respuesta) ?: 'Carnet emitido']);
             $pendientes->each(fn ($id) => $this->avisos->solicitudRespondida((int) $id));
 
             $vigencia = $this->vigencia();
@@ -281,25 +283,38 @@ class CarnetService extends Service
      * Lo que saldría impreso, sin emitir nada: mismas validaciones y mismos datos que emitir,
      * con `carnet` en null (el dibujo no lo usa).
      */
+    /**
+     * Lo que saldría impreso, sin emitir. No se bloquea por una reposición por pagar (eso lo hace
+     * `emitir`): cada carnet trae `solicitud` (la PENDIENTE de esa persona: id, tipo, pago, valor), para
+     * que el modal diga quién tiene el pago pendiente y qué reportes se atienden al imprimir.
+     */
     public function vistaPrevia(array $ids): array
     {
-        $usuarios = $this->usuariosParaImprimir($ids);
+        $usuarios = $this->usuariosParaImprimir($ids, bloquearSinPagar: false);
         if (is_string($usuarios)) {
             return ['error' => true, 'message' => $usuarios];
         }
 
         $vigencia = $this->vigencia();
         $plantillas = $this->plantillas->enUso();
+        $pendientes = DB::table('carnet_solicitudes')->whereIn('id_user', $usuarios->pluck('id_user'))->where('estado', 'PENDIENTE')
+            ->orderBy('id')->get(['id', 'id_user', 'tipo', 'pago', 'valor'])->keyBy('id_user');
 
         return [
             'error' => false,
             'message' => 'Vista previa',
-            'data' => $usuarios->map(fn ($u) => $this->datosCarnet($u, null, $vigencia, $plantillas))->values(),
+            'data' => $usuarios->map(function ($u) use ($vigencia, $plantillas, $pendientes) {
+                $s = $pendientes->get($u->id_user);
+
+                return [...$this->datosCarnet($u, null, $vigencia, $plantillas), 'solicitud' => $s ? [
+                    'id' => (int) $s->id, 'tipo' => $s->tipo, 'pago' => $s->pago, 'valor' => $s->valor === null ? null : (int) $s->valor,
+                ] : null];
+            })->values(),
         ];
     }
 
     /** Usuarios a imprimir en el orden de impresión, o el mensaje de por qué no se puede. Todos deben tener foto. */
-    private function usuariosParaImprimir(array $ids): \Illuminate\Support\Collection|string
+    private function usuariosParaImprimir(array $ids, bool $bloquearSinPagar = true): \Illuminate\Support\Collection|string
     {
         $usuarios = $this->poblacion(null)
             ->whereIn('id_user', $ids)
@@ -317,7 +332,7 @@ class CarnetService extends Service
         }
 
         // Una reposición solicitada no se imprime hasta que su pago esté confirmado o exento.
-        $sinPagar = DB::table('carnet_solicitudes')->whereIn('id_user', $usuarios->pluck('id_user'))
+        $sinPagar = ! $bloquearSinPagar ? [] : DB::table('carnet_solicitudes')->whereIn('id_user', $usuarios->pluck('id_user'))
             ->where('estado', 'PENDIENTE')->where('pago', 'POR_PAGAR')->pluck('id_user')->all();
         if ($sinPagar) {
             return 'Reposición sin pagar: ' . $usuarios->whereIn('id_user', $sinPagar)->map(fn ($u) => trim("$u->nombre $u->apellido"))->join(', ')

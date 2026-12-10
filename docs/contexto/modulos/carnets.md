@@ -110,7 +110,10 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
     el usuario, `seguimiento(null, 50, $idSolicita)`).
 - `listar` trae `solicitud_pendiente` (tipo de la PENDIENTE de cada persona, o null) y `solicitud_pago`
   (su cobro: POR_PAGAR, PAGADO, EXENTO o null).
-- `emitir` deja ATENDIDA ("Carnet emitido") la pendiente de cada carnet que imprime.
+- `emitir` deja ATENDIDAS las pendientes que se marcaron en el modal de impresión (`atender`: ids de
+  solicitud; `respuesta`, por defecto "Carnet emitido"). Sin el campo `atender` (cliente anterior), todas,
+  como antes. `vistaPrevia` no bloquea por pago pendiente (`usuariosParaImprimir(..., bloquearSinPagar:
+  false)`) y trae `solicitud` {id, tipo, pago, valor} por carnet; `emitir` sí bloquea.
 - **Correos** (`CarnetAvisos`, con `GenericMail` por `MailService::send`): al crear una solicitud,
   a los usuarios activos de los perfiles con la 144 otorgada en `cron_permisos` (`perfilesCon`: el
   Super Admin no cuenta; si nadie la tiene otorgada, ese aviso no le llega a nadie) y, si es de un
