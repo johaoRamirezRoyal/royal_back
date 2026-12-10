@@ -111,3 +111,12 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
 - `listar` trae `solicitud_pendiente` (tipo de la PENDIENTE de cada persona, o null).
 - `emitir` deja ATENDIDA ("Carnet emitido") la pendiente de cada carnet que imprime.
 - Test: `tests/Unit/Carnets/SolicitudesCarnetTest.php`.
+
+## Carga inicial de entregas (2026-12-10)
+
+Migración `2026_12_10_130000_marcar_carnets_entregados_estudiantes_con_foto`: a los estudiantes
+activos con `foto_carnet` les crea la versión 1 ENTREGADA si no tenían carnet, y pasa a ENTREGADO
+el último si estaba IMPRESO o REIMPRESO. No toca ENTREGADOS, PERDIDOS, ANULADOS ni solicitudes.
+Cada cambio lleva un movimiento con la observación de la marca (`MARCA` de la migración) y sin
+usuario; `id_usuario_emite` = 0 (el sistema). `down()` revierte usando esos movimientos. Test:
+`tests/Unit/Carnets/CargaInicialEntregadosTest.php`.
