@@ -727,6 +727,10 @@ class CarnetService extends Service
         if ($estado === 'RECHAZADA' && $pago === 'PAGADO') {
             return ['error' => true, 'message' => 'Esta reposición ya está pagada: no se puede rechazar. Imprime el carnet para atenderla.', 'status' => 422];
         }
+        // Rechazar una por pagar exige la razón: es la respuesta que leen quien la pidió y la familia.
+        if ($estado === 'RECHAZADA' && $pago === 'POR_PAGAR' && trim((string) $respuesta) === '') {
+            return ['error' => true, 'message' => 'Escribe la razón del rechazo: se le envía a quien hizo el reporte y a la familia.', 'status' => 422];
+        }
         // Atenderla por pagar la cerraría sin cobro y dejaría imprimir: primero el pago o la exención.
         if ($estado === 'ATENDIDA' && $pago === 'POR_PAGAR') {
             return ['error' => true, 'message' => 'Esta reposición está por pagar: primero la asistente de nivel debe confirmar el pago o exentarla.', 'status' => 422];

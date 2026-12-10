@@ -163,6 +163,7 @@ Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estánd
   tiene una solicitud PENDIENTE por pagar, `emitir` responde "Reposición sin pagar: …".
 - Una solicitud **PAGADA no se puede rechazar** (la familia pagó: se atiende imprimiendo), y una
   **POR_PAGAR no se puede atender** a mano (se cerraría sin cobro y dejaría imprimir).
+  Rechazar una POR_PAGAR exige la razón (`respuesta`), que reciben quien la pidió y la familia.
 - El valor es **mínimo 1**: una reposición que no se cobra se exenta con motivo, no se deja en $0.
 - Correos: la solicitud nueva le llega también a quien cobra (232, o 231 del nivel del estudiante) con
   el valor y el enlace a «Por pagar»; `pagoRegistrado` (con valor y recibo, o el motivo) a quien la

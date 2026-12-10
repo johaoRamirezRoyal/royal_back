@@ -124,6 +124,9 @@ class SolicitudesCarnetTest extends TestCase
         $id = $this->servicio->solicitar(1, 'DANO', null, 1)['data']['id'];
         // Por pagar no se atiende: se cerraría sin cobro y dejaría imprimir.
         $this->assertTrue($this->servicio->responderSolicitud($id, 'ATENDIDA', null, 9)['error']);
+        // Rechazarla por pagar pide la razón.
+        $this->assertStringContainsString('razón', $this->servicio->responderSolicitud($id, 'RECHAZADA', '  ', 9)['message']);
+        $this->assertSame('PENDIENTE', DB::table('carnet_solicitudes')->where('id', $id)->value('estado'));
 
         $this->assertFalse($this->servicio->registrarPago($id, 'PAGADO', ' 1234 ', null, 9)['error']);
         $this->assertSame('1234', DB::table('carnet_solicitudes')->where('id', $id)->value('pago_recibo'));
