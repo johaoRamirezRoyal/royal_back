@@ -115,7 +115,7 @@ class CarnetService extends Service
             // Agrupado: solicitar() comprueba y luego inserta, así que dos reportes simultáneos pueden dejar
             // dos PENDIENTE; sin el groupBy la persona saldría repetida en la tabla.
             $pendiente = DB::table('carnet_solicitudes')->where('estado', 'PENDIENTE')
-                ->select(['id_user', DB::raw('MAX(tipo) AS tipo')])->groupBy('id_user');
+                ->select(['id_user', DB::raw('MAX(tipo) AS tipo'), DB::raw('MAX(pago) AS pago')])->groupBy('id_user');
             $sort = in_array($filtros['sort'] ?? '', ['nombre', 'apellido', 'documento'], true) ? $filtros['sort'] : 'nombre';
             $dir = strtolower($filtros['dir'] ?? '') === 'desc' ? 'desc' : 'asc';
 
@@ -128,7 +128,7 @@ class CarnetService extends Service
                     'usuarios.perfil', 'usuarios.id_nivel', 'usuarios.id_curso', 'usuarios.foto_carnet',
                     'c.id as carnet_id', 'c.version as carnet_version', 'c.estado as carnet_estado',
                     'c.fecha_emision as carnet_fecha_emision', 'c.fecha_entrega as carnet_fecha_entrega',
-                    'sp.tipo as solicitud_pendiente',
+                    'sp.tipo as solicitud_pendiente', 'sp.pago as solicitud_pago',
                 ])
                 ->with(['nivelRelacion:id,nombre', 'cursoRelacion:id,nombre'])
                 ->when($filtros['cursos'] ?? null, fn ($q, $cursos) => $q->whereIn('usuarios.id_curso', (array) $cursos))
@@ -155,6 +155,7 @@ class CarnetService extends Service
                 'curso' => $u->cursoRelacion?->nombre,
                 'foto' => $u->foto_carnet ?: null,
                 'solicitud_pendiente' => $u->solicitud_pendiente,
+                'solicitud_pago' => $u->solicitud_pago, // cobro de esa solicitud (POR_PAGAR, PAGADO, EXENTO o null)
                 'carnet' => $u->carnet_id ? [
                     'id' => $u->carnet_id,
                     'version' => (int) $u->carnet_version,

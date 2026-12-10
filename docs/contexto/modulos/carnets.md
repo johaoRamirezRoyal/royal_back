@@ -108,7 +108,8 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
     alcanza para el carnet propio, eso pide la 147), `GET /carnets/reportar` (el `listar` de la
     144 forzado a estudiantes) y `GET /carnets/solicitudes/reportadas` (seguimiento de las que pidió
     el usuario, `seguimiento(null, 50, $idSolicita)`).
-- `listar` trae `solicitud_pendiente` (tipo de la PENDIENTE de cada persona, o null).
+- `listar` trae `solicitud_pendiente` (tipo de la PENDIENTE de cada persona, o null) y `solicitud_pago`
+  (su cobro: POR_PAGAR, PAGADO, EXENTO o null).
 - `emitir` deja ATENDIDA ("Carnet emitido") la pendiente de cada carnet que imprime.
 - **Correos** (`CarnetAvisos`, con `GenericMail` por `MailService::send`): al crear una solicitud,
   a los usuarios activos de los perfiles con la 144 otorgada en `cron_permisos` (`perfilesCon`: el
