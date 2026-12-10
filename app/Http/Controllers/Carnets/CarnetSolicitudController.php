@@ -112,6 +112,38 @@ class CarnetSolicitudController extends Controller
         return $this->apiResponse($this->carnets->seguimiento(null, 50, $request->user()->id_user));
     }
 
+    /** GET /api/carnets/valor-reposicion (144, 147 o 230): el valor estándar; null si aún no se definió. */
+    public function valor(): JsonResponse
+    {
+        return $this->apiResponse(['error' => false, 'message' => 'Valor de la reposición', 'data' => ['valor' => $this->carnets->valorReposicion()]]);
+    }
+
+    /** PUT /api/carnets/valor-reposicion { valor } (144). */
+    public function cambiarValor(Request $request): JsonResponse
+    {
+        $data = $request->validate(['valor' => ['required', 'integer', 'min:0', 'max:10000000']], [
+            'valor.required' => 'Escribe el valor de la reposición',
+            'valor.integer' => 'El valor debe ser un número entero, sin puntos ni signos',
+        ]);
+
+        return $this->apiResponse($this->carnets->cambiarValorReposicion((int) $data['valor']));
+    }
+
+    /** PUT /api/carnets/solicitudes/{id}/pago { pago: PAGADO|EXENTO, recibo?, motivo? } (144). */
+    public function pago(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate([
+            'pago' => ['required', Rule::in(['PAGADO', 'EXENTO'])],
+            'recibo' => ['nullable', 'required_if:pago,PAGADO', 'string', 'max:60'],
+            'motivo' => ['nullable', 'required_if:pago,EXENTO', 'string', 'max:255'],
+        ], [
+            'recibo.required_if' => 'Escribe el número del recibo de pago',
+            'motivo.required_if' => 'Escribe por qué esta reposición no se cobra',
+        ]);
+
+        return $this->apiResponse($this->carnets->registrarPago($id, $data['pago'], $data['recibo'] ?? null, $data['motivo'] ?? null, $request->user()->id_user));
+    }
+
     /** GET /api/carnets/solicitudes?estado=PENDIENTE|ATENDIDA|RECHAZADA&page=&per-page= (144). */
     public function index(Request $request): JsonResponse
     {

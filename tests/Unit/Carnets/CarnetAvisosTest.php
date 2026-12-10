@@ -75,6 +75,7 @@ class CarnetAvisosTest extends TestCase
             $t->boolean('activo');
         });
         (require database_path('migrations/2026_11_04_120000_create_carnet_solicitudes_table.php'))->up();
+        (require database_path('migrations/2026_12_10_140000_cobro_reposicion_carnets.php'))->up();
 
         DB::table('perfiles')->insert([['id_perfil' => 16, 'tipo' => 'ESTUDIANTE'], ['id_perfil' => 5, 'tipo' => 'ADMINISTRATIVO'], ['id_perfil' => 6, 'tipo' => 'ACUDIENTE']]);
         DB::table('cron_modulos')->insert(['id' => 10]);
@@ -100,6 +101,7 @@ class CarnetAvisosTest extends TestCase
     {
         return DB::table('carnet_solicitudes')->insertGetId([
             'id_user' => 1, 'tipo' => 'PERDIDA', 'observacion' => 'Nota interna del personal', 'estado' => 'PENDIENTE', 'id_solicita' => 3, 'fecha' => now(),
+            'valor' => 15000, 'pago' => 'POR_PAGAR',
             ...$cambios,
         ]);
     }
@@ -113,7 +115,8 @@ class CarnetAvisosTest extends TestCase
             && str_contains($m->contenido, 'Nota interna del personal')
             && $m->urlBoton === 'https://omnia.test/carnets');
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test')
-            && ! str_contains($m->contenido, 'Nota interna'));
+            && ! str_contains($m->contenido, 'Nota interna')
+            && str_contains($m->contenido, 'Valor de la reposición: $15.000'));
         Mail::assertNotSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('papa@familia.test'));
         Mail::assertSentCount(2);
     }
@@ -142,6 +145,20 @@ class CarnetAvisosTest extends TestCase
             && str_contains($m->contenido, 'Ya tiene uno vigente'));
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test'));
         Mail::assertSentCount(2);
+    }
+
+    public function test_al_confirmar_el_pago_avisa_con_el_recibo_y_al_exentar_con_el_motivo(): void
+    {
+        $pagada = $this->solicitud(['pago' => 'PAGADO', 'pago_recibo' => 'R-88']);
+        $this->avisos->pagoRegistrado($pagada);
+        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test')
+            && str_contains($m->contenido, '$15.000, recibo R-88'));
+
+        $exenta = $this->solicitud(['pago' => 'EXENTO', 'pago_motivo' => 'El carnet salió con el nombre mal escrito']);
+        $this->avisos->pagoRegistrado($exenta);
+        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('coord@colegio.test')
+            && str_contains($m->contenido, 'no tendrá costo. Motivo: El carnet salió con el nombre mal escrito'));
+        Mail::assertSentCount(4); // quien la pidió y la acudiente, en cada una
     }
 
     public function test_una_pendiente_no_se_avisa_como_respondida_y_un_fallo_no_lanza(): void

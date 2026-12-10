@@ -128,3 +128,21 @@ el último si estaba IMPRESO o REIMPRESO. No toca ENTREGADOS, PERDIDOS, ANULADOS
 Cada cambio lleva un movimiento con la observación de la marca (`MARCA` de la migración) y sin
 usuario; `id_usuario_emite` = 0 (el sistema). `down()` revierte usando esos movimientos. Test:
 `tests/Unit/Carnets/CargaInicialEntregadosTest.php`.
+
+## Cobro de la reposición (2026-12-10)
+
+Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estándar** en pesos
+(`configuracion_carnets.valor_reposicion`, singleton `ConfiguracionCarnets::actual()`): lo leen 144/147/230
+(`GET /carnets/valor-reposicion`) y lo cambia la 144 (`PUT`). Sin valor (null), `solicitar` responde
+422: no se aceptan solicitudes.
+- Cada solicitud guarda su cobro: `valor` (el vigente al pedirla; no cambia con la tarifa) y `pago`
+  `POR_PAGAR` → `PAGADO` (`pago_recibo` obligatorio) | `EXENTO` (`pago_motivo` obligatorio), con
+  `pago_fecha` e `id_pago`. Lo registra la 144: `PUT /carnets/solicitudes/{id}/pago {pago, recibo?, motivo?}`,
+  solo sobre una PENDIENTE por pagar. Las solicitudes anteriores a esto tienen `pago` null: sin cobro.
+- **Imprimir se bloquea** (`usuariosParaImprimir`, así que también la vista previa): si la persona
+  tiene una solicitud PENDIENTE por pagar, `emitir` responde "Reposición sin pagar: …".
+- Una solicitud **PAGADA no se puede rechazar** (la familia pagó: se atiende imprimiendo).
+- Correos (`CarnetAvisos::pagoRegistrado`): al confirmar el pago (con valor y recibo) o al exentar
+  (con el motivo), a quien la pidió y a los acudientes. Los avisos de solicitud nueva llevan el valor.
+- Fuera de alcance: pago en línea y recibos generados por OMNIA (el recibo lo da tesorería). Una
+  reimpresión que la 144 hace sin solicitud no genera cobro.

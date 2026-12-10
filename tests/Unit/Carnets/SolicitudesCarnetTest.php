@@ -37,6 +37,8 @@ class SolicitudesCarnetTest extends TestCase
             $t->string('estado');
         });
         (require database_path('migrations/2026_11_04_120000_create_carnet_solicitudes_table.php'))->up();
+        (require database_path('migrations/2026_12_10_140000_cobro_reposicion_carnets.php'))->up();
+        DB::table('configuracion_carnets')->update(['valor_reposicion' => 15000]);
         // Quién lleva carnet se decide por perfiles.tipo, no por el número de perfil.
         Schema::create('perfiles', function (Blueprint $t) {
             $t->integer('id_perfil');
@@ -94,6 +96,34 @@ class SolicitudesCarnetTest extends TestCase
 
         $reportadas = collect($this->servicio->seguimiento(null, 50, 9)['data']);
         $this->assertSame([$mia], $reportadas->pluck('id')->map(fn ($v) => (int) $v)->all());
+    }
+
+    public function test_sin_valor_definido_no_se_acepta_y_con_valor_queda_por_pagar(): void
+    {
+        DB::table('configuracion_carnets')->update(['valor_reposicion' => null]);
+        $this->assertStringContainsString('valor de la reposición', $this->servicio->solicitar(1, 'PERDIDA', null, 1)['message']);
+
+        $this->servicio->cambiarValorReposicion(15000);
+        $id = $this->servicio->solicitar(1, 'PERDIDA', null, 1)['data']['id'];
+        $this->servicio->cambiarValorReposicion(20000); // la solicitud ya creada conserva su valor
+
+        $s = DB::table('carnet_solicitudes')->find($id);
+        $this->assertSame(15000, (int) $s->valor);
+        $this->assertSame('POR_PAGAR', $s->pago);
+    }
+
+    public function test_pago_y_exencion_solo_sobre_una_por_pagar_y_pagada_no_se_rechaza(): void
+    {
+        $id = $this->servicio->solicitar(1, 'DANO', null, 1)['data']['id'];
+
+        $this->assertFalse($this->servicio->registrarPago($id, 'PAGADO', ' 1234 ', null, 9)['error']);
+        $this->assertSame('1234', DB::table('carnet_solicitudes')->where('id', $id)->value('pago_recibo'));
+        $this->assertTrue($this->servicio->registrarPago($id, 'EXENTO', null, 'Error del colegio', 9)['error']); // ya no está por pagar
+
+        $rechazo = $this->servicio->responderSolicitud($id, 'RECHAZADA', null, 9);
+        $this->assertTrue($rechazo['error']);
+        $this->assertSame('PENDIENTE', DB::table('carnet_solicitudes')->where('id', $id)->value('estado'));
+        $this->assertFalse($this->servicio->responderSolicitud($id, 'ATENDIDA', null, 9)['error']);
     }
 
     public function test_responder_cierra_la_pendiente_una_sola_vez_y_queda_en_el_seguimiento(): void

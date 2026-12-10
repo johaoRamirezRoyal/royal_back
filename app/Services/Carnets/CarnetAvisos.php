@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * Correos de las solicitudes de carnet:
  * - al crearla: a quienes administran los carnets (opción 144) y, si es de un estudiante, a sus acudientes;
- * - al responderla (atender, rechazar o emitir el carnet): a quien la pidió y a los acudientes.
+ * - al responderla (atender, rechazar o emitir el carnet): a quien la pidió y a los acudientes;
+ * - al confirmar el pago de la reposición o exentarla: a quien la pidió y a los acudientes.
  *
  * Nunca lanzan: la solicitud ya quedó guardada y un aviso que falla (consulta o correo) solo se
  * registra en el log. A los acudientes no les llega la observación (la escribe el personal y puede
@@ -44,6 +45,11 @@ class CarnetAvisos
         $this->sinRomper('respondida', $idSolicitud, fn () => $this->avisarRespondida($idSolicitud));
     }
 
+    public function pagoRegistrado(int $idSolicitud): void
+    {
+        $this->sinRomper('pago', $idSolicitud, fn () => $this->avisarPago($idSolicitud));
+    }
+
     private function sinRomper(string $momento, int $idSolicitud, callable $aviso): void
     {
         try {
@@ -66,6 +72,7 @@ class CarnetAvisos
             "{$quien} (documento {$s->documento}" . ($s->curso ? ", {$s->curso}" : '') . ').',
             'Motivo: ' . (self::TIPOS[$s->tipo] ?? $s->tipo) . '.',
             $s->observacion ? "Observación: «{$s->observacion}»" : null,
+            $s->valor !== null ? 'Valor de la reposición: ' . $this->pesos($s->valor) . ', por pagar. Confirma el pago (o exéntala) antes de imprimir.' : null,
             '',
             'Atiéndela en Carnets institucionales, botón «Solicitudes».',
         ], fn ($l) => $l !== null));
@@ -78,13 +85,14 @@ class CarnetAvisos
             ));
         }
 
-        $this->acudientes($s, "Solicitud de carnet de {$s->nombre}", implode("\n", [
+        $this->acudientes($s, "Solicitud de carnet de {$s->nombre}", implode("\n", array_filter([
             "Se registró una solicitud de carnet nuevo para {$s->nombre}.",
             // Con «Otro» el tipo no dice nada: la descripción (obligatoria) es el motivo.
             $s->tipo === 'OTRO' && $s->observacion ? "Motivo: {$s->observacion}" : 'Motivo: ' . (self::TIPOS[$s->tipo] ?? $s->tipo) . '.',
+            $s->valor !== null ? 'Valor de la reposición: ' . $this->pesos($s->valor) . '. El carnet se imprime cuando la institución confirme el pago.' : null,
             '',
             'Te avisaremos por este medio cuando la institución la responda.',
-        ]));
+        ], fn ($l) => $l !== null)));
     }
 
     private function avisarRespondida(int $idSolicitud): void
@@ -115,6 +123,30 @@ class CarnetAvisos
         ])));
     }
 
+    private function avisarPago(int $idSolicitud): void
+    {
+        $s = $this->solicitud($idSolicitud);
+        if (! $s || ! in_array($s->pago, ['PAGADO', 'EXENTO'], true)) {
+            return;
+        }
+
+        [$titulo, $linea] = $s->pago === 'PAGADO'
+            ? ["Pago confirmado: carnet de {$s->nombre}", 'Se confirmó el pago de la reposición del carnet de ' . $s->nombre . ' (' . $this->pesos((int) $s->valor) . ", recibo {$s->pago_recibo})."]
+            : ["Reposición sin costo: carnet de {$s->nombre}", "La reposición del carnet de {$s->nombre} no tendrá costo. Motivo: {$s->pago_motivo}"];
+        $contenido = $linea . "\nCon esto, la institución ya puede imprimir el carnet nuevo.";
+
+        if ($s->correo_solicita && $s->estado_solicita === 'activo') {
+            $this->mail->send($s->correo_solicita, new GenericMail($titulo, $contenido));
+        }
+        $this->acudientes($s, $titulo, $contenido);
+    }
+
+    /** 15000 → "$15.000". */
+    private function pesos(int $valor): string
+    {
+        return '$' . number_format($valor, 0, ',', '.');
+    }
+
     /** Solo si el carnet es de un estudiante; copia al gestor, como toda notificación a las familias. */
     private function acudientes(object $s, string $titulo, string $contenido): void
     {
@@ -139,6 +171,7 @@ class CarnetAvisos
             ->leftJoin('usuarios as q', 'q.id_user', '=', 's.id_solicita')
             ->where('s.id', $id)
             ->first(['s.id', 's.id_user', 's.id_solicita', 's.tipo', 's.observacion', 's.estado', 's.respuesta', 'u.documento', 'u.perfil',
+                's.valor', 's.pago', 's.pago_recibo', 's.pago_motivo',
                 'c.nombre as curso', 'q.correo as correo_solicita', 'q.estado as estado_solicita', $nombre('u', 'nombre'), $nombre('q', 'solicita')]);
     }
 
