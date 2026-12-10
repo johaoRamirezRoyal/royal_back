@@ -42,6 +42,7 @@ Route::middleware(Permiso::ruta([Permiso::CARNETS]))->group(function () {
     Route::get('/solicitudes', [CarnetSolicitudController::class, 'index']);
     Route::put('/solicitudes/{id}', [CarnetSolicitudController::class, 'responder'])->whereNumber('id');
     Route::put('/valor-reposicion', [CarnetSolicitudController::class, 'cambiarValor']);
+    Route::get('/pagos', [CarnetSolicitudController::class, 'pagos']);
     Route::get('/', [CarnetController::class, 'index']);
     Route::post('/emitir', [CarnetController::class, 'emitir']);
     Route::post('/vista-previa', [CarnetController::class, 'vistaPrevia']);

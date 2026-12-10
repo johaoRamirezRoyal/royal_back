@@ -30,6 +30,13 @@ class SolicitudesCarnetTest extends TestCase
             $t->string('apellido')->nullable();
             $t->integer('perfil');
             $t->string('estado')->default('activo');
+            $t->string('documento')->nullable();
+            $t->integer('id_curso')->nullable();
+        });
+        Schema::create('curso', function (Blueprint $t) {
+            $t->integer('id');
+            $t->string('nombre');
+            $t->integer('id_nivel')->nullable();
         });
         Schema::create('carnets', function (Blueprint $t) {
             $t->id();
@@ -126,6 +133,24 @@ class SolicitudesCarnetTest extends TestCase
         $this->assertTrue($rechazo['error']);
         $this->assertSame('PENDIENTE', DB::table('carnet_solicitudes')->where('id', $id)->value('estado'));
         $this->assertFalse($this->servicio->responderSolicitud($id, 'ATENDIDA', null, 9)['error']);
+    }
+
+    public function test_relacion_de_pagos_solo_pagados_y_exentos_del_rango(): void
+    {
+        DB::table('carnets')->insert(['id_user' => 3, 'estado' => 'ENTREGADO']);
+        $pagada = $this->servicio->solicitar(1, 'PERDIDA', null, 1)['data']['id'];
+        $exenta = $this->servicio->solicitar(3, 'DANO', null, 3)['data']['id'];
+        $this->servicio->registrarPago($pagada, 'PAGADO', 'R-1', null, 9);
+        $this->servicio->registrarPago($exenta, 'EXENTO', null, 'Error del colegio', 9);
+        // Otra por pagar (no sale) y un pago fuera del rango.
+        DB::table('carnet_solicitudes')->where('id', $exenta)->update(['pago_fecha' => '2026-11-30 23:59:59']);
+        DB::table('carnet_solicitudes')->where('id', $pagada)->update(['pago_fecha' => '2026-12-01 00:00:00']);
+
+        $hoy = $this->servicio->pagosRegistrados('2026-12-01', '2026-12-31')['data'];
+        $this->assertSame([$pagada], collect($hoy)->pluck('id')->map(fn ($v) => (int) $v)->all()); // el límite inferior se incluye
+
+        $todo = collect($this->servicio->pagosRegistrados('2026-11-30', '2026-12-01')['data']);
+        $this->assertSame(['EXENTO', 'PAGADO'], $todo->pluck('pago')->all()); // del más antiguo al más reciente
     }
 
     public function test_responder_cierra_la_pendiente_una_sola_vez_y_queda_en_el_seguimiento(): void

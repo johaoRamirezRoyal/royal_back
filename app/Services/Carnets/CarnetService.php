@@ -639,6 +639,27 @@ class CarnetService extends Service
         return ['error' => false, 'message' => 'Reposiciones por pagar', 'data' => $filas];
     }
 
+    /**
+     * Pagos y exenciones de reposiciones registrados entre dos fechas (por `pago_fecha`, incluidas
+     * las dos), del más antiguo al más reciente: para la relación de pagos en PDF (opción 144).
+     */
+    public function pagosRegistrados(string $desde, string $hasta): array
+    {
+        $nombre = fn (string $t, string $como) => DB::raw("TRIM(CONCAT(COALESCE({$t}.nombre, ''), ' ', COALESCE({$t}.apellido, ''))) as {$como}");
+
+        $filas = DB::table('carnet_solicitudes as s')
+            ->join('usuarios as u', 'u.id_user', '=', 's.id_user')
+            ->leftJoin('curso as c', 'c.id', '=', 'u.id_curso')
+            ->leftJoin('usuarios as pg', 'pg.id_user', '=', 's.id_pago')
+            ->whereIn('s.pago', ['PAGADO', 'EXENTO'])
+            ->whereBetween('s.pago_fecha', ["{$desde} 00:00:00", "{$hasta} 23:59:59"])
+            ->orderBy('s.pago_fecha')->orderBy('s.id')
+            ->get(['s.id', 's.tipo', 's.valor', 's.pago', 's.pago_recibo', 's.pago_motivo', 's.pago_fecha', 'u.documento', 'c.nombre as curso',
+                $nombre('u', 'nombre'), $nombre('pg', 'pago_por')]);
+
+        return ['error' => false, 'message' => 'Pagos de reposiciones', 'data' => $filas];
+    }
+
     /** Nivel académico (curso.id_nivel) del estudiante de la solicitud; null si no tiene curso. */
     public function nivelDeSolicitud(int $id): ?int
     {

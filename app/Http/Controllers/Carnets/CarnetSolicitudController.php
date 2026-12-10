@@ -119,6 +119,21 @@ class CarnetSolicitudController extends Controller
         return $this->apiResponse($this->carnets->seguimiento(null, 50, $request->user()->id_user));
     }
 
+    /** GET /api/carnets/pagos?desde=AAAA-MM-DD&hasta=AAAA-MM-DD (144): pagos y exenciones del rango, para la relación en PDF. */
+    public function pagos(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'desde' => ['required', 'date_format:Y-m-d'],
+            'hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:desde'],
+        ], [
+            'desde.required' => 'Elige desde qué fecha',
+            'hasta.required' => 'Elige hasta qué fecha',
+            'hasta.after_or_equal' => 'La fecha final no puede ser anterior a la inicial',
+        ]);
+
+        return $this->apiResponse($this->carnets->pagosRegistrados($data['desde'], $data['hasta']));
+    }
+
     /** GET /api/carnets/valor-reposicion (144, 147 o 230): el valor estándar; null si aún no se definió. */
     public function valor(): JsonResponse
     {
