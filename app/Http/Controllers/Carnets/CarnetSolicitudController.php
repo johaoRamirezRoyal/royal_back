@@ -35,11 +35,13 @@ class CarnetSolicitudController extends Controller
 
         $data = $request->validate([
             'tipo' => ['required', Rule::in(CarnetService::TIPOS_SOLICITUD)],
-            'observacion' => ['nullable', 'string', 'max:255'],
+            // Con "Otro" el tipo no dice nada: hay que describir el motivo.
+            'observacion' => ['nullable', 'required_if:tipo,OTRO', 'string', 'max:255'],
             'id_user' => ['nullable', 'integer'],
         ], [
             'tipo.required' => 'Elige el tipo de solicitud',
             'tipo.in' => 'El tipo de solicitud no es válido',
+            'observacion.required_if' => 'Con el tipo «Otro», describe el motivo de la solicitud',
         ]);
 
         $yo = $request->user()->id_user;
