@@ -124,7 +124,7 @@ class SolicitudesCarnetTest extends TestCase
         $id = $this->servicio->solicitar(1, 'DANO', null, 1)['data']['id'];
         // Por pagar no se atiende: se cerraría sin cobro y dejaría imprimir.
         $this->assertTrue($this->servicio->responderSolicitud($id, 'ATENDIDA', null, 9)['error']);
-        // Rechazarla por pagar pide la razón.
+        // Rechazarla pide la razón (todo rechazo).
         $this->assertStringContainsString('razón', $this->servicio->responderSolicitud($id, 'RECHAZADA', '  ', 9)['message']);
         $this->assertSame('PENDIENTE', DB::table('carnet_solicitudes')->where('id', $id)->value('estado'));
 
@@ -136,6 +136,16 @@ class SolicitudesCarnetTest extends TestCase
         $this->assertTrue($rechazo['error']);
         $this->assertSame('PENDIENTE', DB::table('carnet_solicitudes')->where('id', $id)->value('estado'));
         $this->assertFalse($this->servicio->responderSolicitud($id, 'ATENDIDA', null, 9)['error']);
+    }
+
+    public function test_rechazar_una_exenta_tambien_pide_la_razon(): void
+    {
+        $id = $this->servicio->solicitar(1, 'PERDIDA', null, 1)['data']['id'];
+        $this->servicio->registrarPago($id, 'EXENTO', null, 'Error del colegio', 9);
+
+        $this->assertTrue($this->servicio->responderSolicitud($id, 'RECHAZADA', null, 9)['error']);
+        $this->assertFalse($this->servicio->responderSolicitud($id, 'RECHAZADA', 'Apareció el carnet', 9)['error']);
+        $this->assertSame('Apareció el carnet', DB::table('carnet_solicitudes')->where('id', $id)->value('respuesta'));
     }
 
     public function test_relacion_de_pagos_solo_pagados_y_exentos_del_rango(): void

@@ -163,9 +163,12 @@ class CarnetAvisosTest extends TestCase
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('coord@colegio.test')
             && $m->titulo === 'Tu solicitud de carnet fue rechazada'
             && str_contains($m->contenido, 'Ya tiene uno vigente'));
-        // El rechazo no le llega a la familia.
-        Mail::assertNotSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test'));
-        Mail::assertSentCount(1);
+        // A la familia solo le llega que se canceló y que no pague, sin la razón.
+        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test')
+            && str_contains($m->contenido, 'fue cancelada')
+            && str_contains($m->contenido, 'No se debe realizar ningún pago')
+            && ! str_contains($m->contenido, 'Ya tiene uno vigente'));
+        Mail::assertSentCount(2);
 
         // Atendida, sí.
         $atendida = $this->solicitud(['estado' => 'ATENDIDA', 'respuesta' => 'Carnet emitido', 'id_atiende' => 2, 'fecha_atencion' => now()]);

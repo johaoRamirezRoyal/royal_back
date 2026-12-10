@@ -19,8 +19,8 @@ use Illuminate\Support\Facades\Log;
  * Correos de las solicitudes de carnet:
  * - al crearla: a quienes administran los carnets (opción 144), a quienes cobran la reposición (232, o
  *   231 del nivel del estudiante) y, si es de un estudiante, a sus acudientes;
- * - al responderla (atender, rechazar o emitir el carnet): a quien la pidió y, solo si se atiende, a los
- *   acudientes (el rechazo no le llega a la familia);
+ * - al responderla (atender, rechazar o emitir el carnet): a quien la pidió y a los acudientes; del
+ *   rechazo, a la familia solo que se canceló y que no debe pagar (sin la razón);
  * - al confirmar el pago de la reposición o exentarla: a quien la pidió, a los acudientes y a quienes
  *   imprimen (144), que ya pueden imprimirla.
  *
@@ -61,6 +61,9 @@ class CarnetAvisos
     /**
      * Los correos salen al terminar la petición (`terminating`), ya enviada la respuesta: un SMTP
      * lento no demora la solicitud ni una impresión en lote. Sin worker de colas.
+     * Ojo: solo sirve en una petición HTTP. Desde un comando que recorre colegios (EnCadaColegio), al
+     * terminar la base en uso ya es otra y los avisos leerían el colegio equivocado: ahí hay que llamar
+     * enviarPendientes() antes de cambiar de colegio (ver AsistenciaGestionService).
      */
     private function despues(string $momento, int $idSolicitud, callable $aviso): void
     {
@@ -166,13 +169,19 @@ class CarnetAvisos
             ));
         }
 
-        // A la familia solo le llega si se atiende: el rechazo (y su razón) es para quien hizo el reporte.
-        // Si la pidió el propio estudiante, sus acudientes igual se enteran por aquí.
+        // Si la pidió el propio estudiante, sus acudientes igual se enteran por aquí. Del rechazo, la familia
+        // solo sabe que se canceló y que no debe pagar (se le había dicho el valor): la razón es para quien
+        // hizo el reporte.
         if ($s->estado === 'ATENDIDA') {
             $this->acudientes($s, "Solicitud de carnet de {$s->nombre}: {$resultado}", implode("\n", array_filter([
                 "La solicitud de carnet nuevo para {$s->nombre} fue {$resultado}.",
                 $respuesta,
             ])));
+        } else {
+            $this->acudientes($s, "Solicitud de carnet de {$s->nombre}: cancelada", implode("\n", [
+                "La solicitud de carnet nuevo para {$s->nombre} fue cancelada.",
+                'No se debe realizar ningún pago por esta reposición.',
+            ]));
         }
     }
 
