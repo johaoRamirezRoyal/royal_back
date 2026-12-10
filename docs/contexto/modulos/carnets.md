@@ -119,7 +119,7 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
   Super Admin no cuenta; si nadie la tiene otorgada, ese aviso no le llega a nadie) y, si es de un
   estudiante, a sus acudientes activos (vínculo activo en `estudiantes_padres`, con copia al
   gestor). Al responderla (atender, rechazar o `emitir`, que la deja ATENDIDA con "Carnet emitido"):
-  a quien la pidió y a los acudientes. A los acudientes no les llega la observación (puede ser
+  a quien la pidió y, **solo si se atiende**, a los acudientes (el rechazo no le llega a la familia). A los acudientes no les llega la observación (puede ser
   interna), salvo con «Otro», donde la descripción va como motivo; sí el tipo y la respuesta. Los avisos nunca lanzan: si fallan, solo queda en el log y
   la solicitud sigue guardada. Se envían **al terminar la petición** (`app()->terminating`, ya
   enviada la respuesta), así un SMTP lento no demora la solicitud ni una impresión en lote; sin
@@ -163,7 +163,7 @@ Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estánd
   tiene una solicitud PENDIENTE por pagar, `emitir` responde "Reposición sin pagar: …".
 - Una solicitud **PAGADA no se puede rechazar** (la familia pagó: se atiende imprimiendo), y una
   **POR_PAGAR no se puede atender** a mano (se cerraría sin cobro y dejaría imprimir).
-  Rechazar una POR_PAGAR exige la razón (`respuesta`), que reciben quien la pidió y la familia.
+  Rechazar una POR_PAGAR exige la razón (`respuesta`), que recibe quien la pidió.
 - El valor es **mínimo 1**: una reposición que no se cobra se exenta con motivo, no se deja en $0.
 - Correos: la solicitud nueva le llega también a quien cobra (232, o 231 del nivel del estudiante) con
   el valor y el enlace a «Por pagar»; `pagoRegistrado` (con valor y recibo, o el motivo) a quien la

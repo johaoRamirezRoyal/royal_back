@@ -18,7 +18,8 @@ use Illuminate\Support\Facades\Log;
  * Correos de las solicitudes de carnet:
  * - al crearla: a quienes administran los carnets (opción 144), a quienes cobran la reposición (232, o
  *   231 del nivel del estudiante) y, si es de un estudiante, a sus acudientes;
- * - al responderla (atender, rechazar o emitir el carnet): a quien la pidió y a los acudientes;
+ * - al responderla (atender, rechazar o emitir el carnet): a quien la pidió y, solo si se atiende, a los
+ *   acudientes (el rechazo no le llega a la familia);
  * - al confirmar el pago de la reposición o exentarla: a quien la pidió, a los acudientes y a quienes
  *   imprimen (144), que ya pueden imprimirla.
  *
@@ -139,7 +140,7 @@ class CarnetAvisos
             $s->tipo === 'OTRO' && $s->observacion ? "Motivo: {$s->observacion}" : 'Motivo: ' . (self::TIPOS[$s->tipo] ?? $s->tipo) . '.',
             $s->valor !== null ? 'Valor de la reposición: ' . $this->pesos($s->valor) . '. El carnet se imprime cuando la institución confirme el pago.' : null,
             '',
-            'Te avisaremos por este medio cuando la institución la responda.',
+            'Te avisaremos por este medio cuando se atienda.',
         ], fn ($l) => $l !== null)));
     }
 
@@ -164,11 +165,14 @@ class CarnetAvisos
             ));
         }
 
+        // A la familia solo le llega si se atiende: el rechazo (y su razón) es para quien hizo el reporte.
         // Si la pidió el propio estudiante, sus acudientes igual se enteran por aquí.
-        $this->acudientes($s, "Solicitud de carnet de {$s->nombre}: {$resultado}", implode("\n", array_filter([
-            "La solicitud de carnet nuevo para {$s->nombre} fue {$resultado}.",
-            $respuesta,
-        ])));
+        if ($s->estado === 'ATENDIDA') {
+            $this->acudientes($s, "Solicitud de carnet de {$s->nombre}: {$resultado}", implode("\n", array_filter([
+                "La solicitud de carnet nuevo para {$s->nombre} fue {$resultado}.",
+                $respuesta,
+            ])));
+        }
     }
 
     private function avisarPago(int $idSolicitud): void
