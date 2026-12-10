@@ -2158,7 +2158,7 @@ class NotasService extends Service
                 $p[] = ['texto' => "Referentes de {$c->grado?->nombre} sin aprobar", 'bloquea' => true];
             }
             if (self::soloNumerico($c) && ! $conPlanilla->has($c->id)) {
-                $p[] = ['texto' => 'Sin notas numéricas en el periodo (el cierre del nivel lo salta)', 'bloquea' => false];
+                $p[] = ['texto' => 'Ninguna nota numérica en el periodo: el cierre del nivel lo salta', 'bloquea' => false];
             }
             $faltan = max(0, (int) ($estudiantes[$c->id] ?? 0) - (int) ($observaciones[$c->id] ?? 0));
             if ($faltan > 0) {

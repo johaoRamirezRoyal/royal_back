@@ -333,7 +333,7 @@ class PlanillaCuantitativaTest extends TestCase
 
         // Sin ninguna planilla: aviso (el cierre del nivel lo salta), no bloqueo.
         DB::table('academico_planilla_cuantitativa')->update(['id_periodo_academico' => 999]);
-        $this->assertSame('Sin notas numéricas en el periodo (el cierre del nivel lo salta)', $curso($coord)['pendientes'][0]['texto']);
+        $this->assertSame('Ninguna nota numérica en el periodo: el cierre del nivel lo salta', $curso($coord)['pendientes'][0]['texto']);
         DB::table('academico_planilla_cuantitativa')->update(['id_periodo_academico' => self::PERIODO]);
 
         $this->assertFalse($notas->cerrar($coord, self::CURSO, self::PERIODO)['error']);
