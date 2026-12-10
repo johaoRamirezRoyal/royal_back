@@ -126,6 +126,8 @@ final class Permiso
     public const HOJA_DE_VIDA_OBSERVACIONES = 228;      // "Hoja de vida — Consultar observaciones" (lista de estudiantes y todas las observaciones de uno, solo lectura; no abre Observaciones)
     public const HOJA_DE_VIDA_ACTAS = 229;              // "Hoja de vida — Consultar actas" (lista de estudiantes y todas las actas de uno, solo lectura; no abre Registro de actas)
     public const CARNETS_REPORTAR = 230;                // "Carnets — Reportar carnets de estudiantes" (solicitar el carnet de cualquier estudiante y seguir las que pidió)
+    public const CARNETS_PAGOS_NIVEL = 231;             // "Carnets — Confirmar pago de reposiciones (su nivel)" (asistente de nivel: confirma el pago o exenta las de estudiantes de su nivel)
+    public const CARNETS_PAGOS_TODOS = 232;             // "Carnets — Confirmar pago de reposiciones (todos los niveles)"
 
     /** Cualquiera de estas abre la lista de estudiantes de la hoja de vida y su ficha. */
     public const HOJA_DE_VIDA_ENTRADA = [self::HOJA_DE_VIDA_CONSULTAR, self::HOJA_DE_VIDA_ACUDIENTES, self::HOJA_DE_VIDA_OBSERVACIONES, self::HOJA_DE_VIDA_ACTAS];

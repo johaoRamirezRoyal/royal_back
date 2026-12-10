@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\VerificaPermisos;
 use App\Http\Controllers\Controller;
 use App\Services\Carnets\CarnetService;
 use App\Services\Cursos\CursosServices;
+use App\Services\GestionAcademica\NotasService;
 use App\Services\Usuarios\PermisosPerfil;
 use App\Support\Permiso;
 use Illuminate\Http\JsonResponse;
@@ -62,7 +63,13 @@ class CarnetSolicitudController extends Controller
             return $this->error('Solo puedes pedir tu carnet o el de un estudiante del curso que diriges', 403);
         }
 
-        return $this->apiResponse($this->carnets->solicitar($para, $data['tipo'], $data['observacion'] ?? null, $yo));
+        $resultado = $this->carnets->solicitar($para, $data['tipo'], $data['observacion'] ?? null, $yo);
+        // Si quien reporta también cobra esa reposición, el front le ofrece confirmar el pago enseguida.
+        if (! $resultado['error']) {
+            $resultado['data']['puede_confirmar_pago'] = $this->puedeConfirmarPago($request, $resultado['data']['id']);
+        }
+
+        return $this->apiResponse($resultado);
     }
 
     /** GET /api/carnets/solicitudes/mias — seguimiento de las solicitudes del carnet propio. */
@@ -110,6 +117,79 @@ class CarnetSolicitudController extends Controller
     public function reportadas(Request $request): JsonResponse
     {
         return $this->apiResponse($this->carnets->seguimiento(null, 50, $request->user()->id_user));
+    }
+
+    /** GET /api/carnets/valor-reposicion (144, 147 o 230): el valor estándar; null si aún no se definió. */
+    public function valor(): JsonResponse
+    {
+        return $this->apiResponse(['error' => false, 'message' => 'Valor de la reposición', 'data' => ['valor' => $this->carnets->valorReposicion()]]);
+    }
+
+    /** PUT /api/carnets/valor-reposicion { valor } (144). */
+    public function cambiarValor(Request $request): JsonResponse
+    {
+        // Mínimo 1: una reposición que no se cobra se exenta (con motivo), no se deja en $0.
+        $data = $request->validate(['valor' => ['required', 'integer', 'min:1', 'max:10000000']], [
+            'valor.required' => 'Escribe el valor de la reposición',
+            'valor.integer' => 'El valor debe ser un número entero, sin puntos ni signos',
+            'valor.min' => 'El valor debe ser mayor que cero. Para no cobrar una reposición, exéntala.',
+        ]);
+
+        return $this->apiResponse($this->carnets->cambiarValorReposicion((int) $data['valor']));
+    }
+
+    /**
+     * Niveles en que el usuario confirma pagos: null = todos (232); con solo la 231, los de su
+     * usuario (id_nivel / id_nivel_2, como en Notas).
+     */
+    private function nivelesDePago(Request $request): ?array
+    {
+        return PermisosPerfil::tiene($request, Permiso::CARNETS_PAGOS_TODOS)
+            ? null
+            : app(NotasService::class)->nivelesDeUsuario($request->user()->id_user);
+    }
+
+    /** ¿El usuario confirma el pago de esa solicitud? 232, o 231 si el estudiante es de su nivel. */
+    private function puedeConfirmarPago(Request $request, int $idSolicitud): bool
+    {
+        if (! PermisosPerfil::tiene($request, Permiso::CARNETS_PAGOS_NIVEL, Permiso::CARNETS_PAGOS_TODOS)) {
+            return false;
+        }
+        $niveles = $this->nivelesDePago($request);
+
+        return $niveles === null || in_array($this->carnets->nivelDeSolicitud($idSolicitud), $niveles, true);
+    }
+
+    /** GET /api/carnets/solicitudes/por-pagar (231 o 232): reposiciones pendientes de pago de sus niveles. */
+    public function porPagar(Request $request): JsonResponse
+    {
+        $niveles = $this->nivelesDePago($request);
+        // Con la 231 y sin nivel académico (p. ej. nivel "Administrativo"), la lista saldría vacía y
+        // parecería que no hay nada por cobrar: se dice por qué.
+        if ($niveles === []) {
+            return $this->error('Tu usuario no tiene un nivel académico asignado (Preescolar, Primaria o Secundaria). Pide que te lo asignen para ver las reposiciones de tu nivel.', 422);
+        }
+
+        return $this->apiResponse($this->carnets->porPagar($niveles));
+    }
+
+    /** PUT /api/carnets/solicitudes/{id}/pago { pago: PAGADO|EXENTO, recibo?, motivo? } (231 o 232, quien recibe el pago). */
+    public function pago(Request $request, int $id): JsonResponse
+    {
+        if (! $this->puedeConfirmarPago($request, $id)) {
+            return $this->error('Esa reposición es de un estudiante de otro nivel', 403);
+        }
+
+        $data = $request->validate([
+            'pago' => ['required', Rule::in(['PAGADO', 'EXENTO'])],
+            'recibo' => ['nullable', 'required_if:pago,PAGADO', 'string', 'max:60'],
+            'motivo' => ['nullable', 'required_if:pago,EXENTO', 'string', 'max:255'],
+        ], [
+            'recibo.required_if' => 'Escribe el número del recibo de pago',
+            'motivo.required_if' => 'Escribe por qué esta reposición no se cobra',
+        ]);
+
+        return $this->apiResponse($this->carnets->registrarPago($id, $data['pago'], $data['recibo'] ?? null, $data['motivo'] ?? null, $request->user()->id_user));
     }
 
     /** GET /api/carnets/solicitudes?estado=PENDIENTE|ATENDIDA|RECHAZADA&page=&per-page= (144). */

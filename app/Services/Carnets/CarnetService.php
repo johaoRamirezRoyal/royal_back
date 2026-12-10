@@ -5,6 +5,7 @@ namespace App\Services\Carnets;
 use App\Enums\TipoPerfil;
 use App\Models\Usuarios\Perfil;
 use App\Models\Carnets\Carnet;
+use App\Models\Carnets\ConfiguracionCarnets;
 use App\Models\Usuarios\Usuario;
 use App\Services\AnioEscolar\AnioEscolarServices;
 use App\Services\FileStorageService;
@@ -47,6 +48,9 @@ class CarnetService extends Service
      */
     public const TIPOS_SOLICITUD = ['PERDIDA', 'DANO', 'CAMBIO_DATOS', 'OTRO'];
 
+    /** El cobro de cada solicitud, en el seguimiento y en el listado de la 144. */
+    private const CAMPOS_PAGO = ['s.valor', 's.pago', 's.pago_recibo', 's.pago_motivo', 's.pago_fecha'];
+
     /** Desde cada estado, a cuáles se puede pasar a mano. PERDIDO y ANULADO son finales. */
     private const TRANSICIONES = [
         'IMPRESO' => ['ENTREGADO', 'PERDIDO', 'ANULADO'],
@@ -58,6 +62,7 @@ class CarnetService extends Service
         private FileStorageService $archivos,
         private AnioEscolarServices $anios,
         private CarnetPlantillaService $plantillas,
+        private CarnetAvisos $avisos,
     ) {
     }
 
@@ -110,7 +115,7 @@ class CarnetService extends Service
             // Agrupado: solicitar() comprueba y luego inserta, así que dos reportes simultáneos pueden dejar
             // dos PENDIENTE; sin el groupBy la persona saldría repetida en la tabla.
             $pendiente = DB::table('carnet_solicitudes')->where('estado', 'PENDIENTE')
-                ->select(['id_user', DB::raw('MAX(tipo) AS tipo')])->groupBy('id_user');
+                ->select(['id_user', DB::raw('MAX(tipo) AS tipo'), DB::raw('MAX(pago) AS pago')])->groupBy('id_user');
             $sort = in_array($filtros['sort'] ?? '', ['nombre', 'apellido', 'documento'], true) ? $filtros['sort'] : 'nombre';
             $dir = strtolower($filtros['dir'] ?? '') === 'desc' ? 'desc' : 'asc';
 
@@ -123,7 +128,7 @@ class CarnetService extends Service
                     'usuarios.perfil', 'usuarios.id_nivel', 'usuarios.id_curso', 'usuarios.foto_carnet',
                     'c.id as carnet_id', 'c.version as carnet_version', 'c.estado as carnet_estado',
                     'c.fecha_emision as carnet_fecha_emision', 'c.fecha_entrega as carnet_fecha_entrega',
-                    'sp.tipo as solicitud_pendiente',
+                    'sp.tipo as solicitud_pendiente', 'sp.pago as solicitud_pago',
                 ])
                 ->with(['nivelRelacion:id,nombre', 'cursoRelacion:id,nombre'])
                 ->when($filtros['cursos'] ?? null, fn ($q, $cursos) => $q->whereIn('usuarios.id_curso', (array) $cursos))
@@ -150,6 +155,7 @@ class CarnetService extends Service
                 'curso' => $u->cursoRelacion?->nombre,
                 'foto' => $u->foto_carnet ?: null,
                 'solicitud_pendiente' => $u->solicitud_pendiente,
+                'solicitud_pago' => $u->solicitud_pago, // cobro de esa solicitud (POR_PAGAR, PAGADO, EXENTO o null)
                 'carnet' => $u->carnet_id ? [
                     'id' => $u->carnet_id,
                     'version' => (int) $u->carnet_version,
@@ -251,9 +257,11 @@ class CarnetService extends Service
                 return [$u->id_user => $nuevo];
             }));
 
-            // Emitir resuelve la solicitud pendiente de cada uno (si la había).
-            DB::table('carnet_solicitudes')->whereIn('id_user', $usuarios->pluck('id_user'))->where('estado', 'PENDIENTE')
+            // Emitir resuelve la solicitud pendiente de cada uno (si la había) y se le avisa a quien la pidió.
+            $pendientes = DB::table('carnet_solicitudes')->whereIn('id_user', $usuarios->pluck('id_user'))->where('estado', 'PENDIENTE')->pluck('id');
+            DB::table('carnet_solicitudes')->whereIn('id', $pendientes)
                 ->update(['estado' => 'ATENDIDA', 'id_atiende' => $idUsuarioEmite, 'fecha_atencion' => $ahora, 'respuesta' => 'Carnet emitido']);
+            $pendientes->each(fn ($id) => $this->avisos->solicitudRespondida((int) $id));
 
             $vigencia = $this->vigencia();
             $plantillas = $this->plantillas->enUso();
@@ -306,6 +314,14 @@ class CarnetService extends Service
         $sinFoto = $usuarios->filter(fn ($u) => !$u->foto_carnet);
         if ($sinFoto->isNotEmpty()) {
             return 'Sin foto de carnet: ' . $sinFoto->map(fn ($u) => trim("$u->nombre $u->apellido"))->join(', ') . '.';
+        }
+
+        // Una reposición solicitada no se imprime hasta que su pago esté confirmado o exento.
+        $sinPagar = DB::table('carnet_solicitudes')->whereIn('id_user', $usuarios->pluck('id_user'))
+            ->where('estado', 'PENDIENTE')->where('pago', 'POR_PAGAR')->pluck('id_user')->all();
+        if ($sinPagar) {
+            return 'Reposición sin pagar: ' . $usuarios->whereIn('id_user', $sinPagar)->map(fn ($u) => trim("$u->nombre $u->apellido"))->join(', ')
+                . '. Se imprime cuando la asistente de nivel confirme el pago o la exente (Reportes de carnets, «Por pagar»).';
         }
 
         return $usuarios->toBase();
@@ -530,6 +546,11 @@ class CarnetService extends Service
         if (DB::table('carnet_solicitudes')->where('id_user', $idUser)->where('estado', 'PENDIENTE')->exists()) {
             return ['error' => true, 'message' => 'Ya hay una solicitud de carnet pendiente para esta persona', 'status' => 422];
         }
+        // Toda reposición se cobra con el valor estándar vigente; sin valor definido no se acepta.
+        $valor = ConfiguracionCarnets::actual()->valor_reposicion;
+        if ($valor === null) {
+            return ['error' => true, 'message' => 'Aún no se ha definido el valor de la reposición del carnet. Quien administra los carnets debe configurarlo.', 'status' => 422];
+        }
 
         $id = DB::table('carnet_solicitudes')->insertGetId([
             'id_user' => $idUser,
@@ -538,9 +559,12 @@ class CarnetService extends Service
             'estado' => 'PENDIENTE',
             'id_solicita' => $idSolicita,
             'fecha' => now(),
+            'valor' => $valor,
+            'pago' => 'POR_PAGAR',
         ]);
+        $this->avisos->solicitudCreada($id);
 
-        return ['error' => false, 'message' => 'Solicitud de carnet enviada', 'data' => ['id' => $id]];
+        return ['error' => false, 'message' => 'Solicitud de carnet enviada', 'data' => ['id' => $id, 'valor' => $valor]];
     }
 
     /**
@@ -555,13 +579,14 @@ class CarnetService extends Service
             ->join('usuarios as u', 'u.id_user', '=', 's.id_user')
             ->leftJoin('usuarios as q', 'q.id_user', '=', 's.id_solicita')
             ->leftJoin('usuarios as a', 'a.id_user', '=', 's.id_atiende')
+            ->leftJoin('usuarios as pg', 'pg.id_user', '=', 's.id_pago')
             ->when($idsUsuario !== null, fn ($q) => $q->whereIn('s.id_user', $idsUsuario))
             ->when($idSolicita !== null, fn ($q) => $q->where('s.id_solicita', $idSolicita))
             ->orderByDesc('s.fecha')
             ->orderByDesc('s.id')
             ->limit($limite)
             ->get(['s.id', 's.id_user', 's.tipo', 's.observacion', 's.estado', 's.fecha', 's.respuesta', 's.fecha_atencion',
-                $nombre('u', 'nombre'), $nombre('q', 'solicita'), $nombre('a', 'atiende')]);
+                ...self::CAMPOS_PAGO, $nombre('u', 'nombre'), $nombre('q', 'solicita'), $nombre('a', 'atiende'), $nombre('pg', 'pago_por')]);
 
         return ['error' => false, 'message' => 'Seguimiento de solicitudes', 'data' => $filas];
     }
@@ -581,24 +606,106 @@ class CarnetService extends Service
             ->leftJoin('curso as c', 'c.id', '=', 'u.id_curso')
             ->leftJoin('usuarios as q', 'q.id_user', '=', 's.id_solicita')
             ->leftJoin('usuarios as a', 'a.id_user', '=', 's.id_atiende')
+            ->leftJoin('usuarios as pg', 'pg.id_user', '=', 's.id_pago')
             ->where('s.estado', $estado)
             ->when($estado === 'PENDIENTE', fn ($q) => $q->orderBy('s.fecha'), fn ($q) => $q->orderByDesc('s.fecha_atencion'))
             ->select(['s.id', 's.id_user', 's.tipo', 's.observacion', 's.estado', 's.fecha', 's.respuesta', 's.fecha_atencion', 'u.documento', 'c.nombre as curso',
-                $nombre('u', 'nombre'), $nombre('q', 'solicita'), $nombre('a', 'atiende')])
+                ...self::CAMPOS_PAGO, $nombre('u', 'nombre'), $nombre('q', 'solicita'), $nombre('a', 'atiende'), $nombre('pg', 'pago_por')])
             ->paginate($porPagina);
 
         return ['error' => false, 'message' => 'Solicitudes de carnet', 'data' => $paginador];
     }
 
+    /**
+     * Reposiciones pendientes por pagar (opciones 231/232), la más antigua primero, con lo que
+     * necesita quien cobra. `$niveles` (nivel_academico.id del curso del estudiante): solo esas;
+     * null = todas. Un estudiante sin curso solo lo ve quien tiene todos los niveles.
+     */
+    public function porPagar(?array $niveles): array
+    {
+        $nombre = fn (string $t, string $como) => DB::raw("TRIM(CONCAT(COALESCE({$t}.nombre, ''), ' ', COALESCE({$t}.apellido, ''))) as {$como}");
+
+        $filas = DB::table('carnet_solicitudes as s')
+            ->join('usuarios as u', 'u.id_user', '=', 's.id_user')
+            ->leftJoin('curso as c', 'c.id', '=', 'u.id_curso')
+            ->leftJoin('usuarios as q', 'q.id_user', '=', 's.id_solicita')
+            ->where('s.estado', 'PENDIENTE')->where('s.pago', 'POR_PAGAR')
+            ->when($niveles !== null, fn ($q) => $q->whereIn('c.id_nivel', $niveles))
+            ->orderBy('s.fecha')->orderBy('s.id')
+            ->limit(200)
+            ->get(['s.id', 's.id_user', 's.tipo', 's.observacion', 's.estado', 's.fecha', 'u.documento', 'c.nombre as curso',
+                ...self::CAMPOS_PAGO, $nombre('u', 'nombre'), $nombre('q', 'solicita')]);
+
+        return ['error' => false, 'message' => 'Reposiciones por pagar', 'data' => $filas];
+    }
+
+    /** Nivel académico (curso.id_nivel) del estudiante de la solicitud; null si no tiene curso. */
+    public function nivelDeSolicitud(int $id): ?int
+    {
+        $nivel = DB::table('carnet_solicitudes as s')->join('usuarios as u', 'u.id_user', '=', 's.id_user')
+            ->leftJoin('curso as c', 'c.id', '=', 'u.id_curso')->where('s.id', $id)->value('c.id_nivel');
+
+        return $nivel === null ? null : (int) $nivel;
+    }
+
+    public function valorReposicion(): ?int
+    {
+        return ConfiguracionCarnets::actual()->valor_reposicion;
+    }
+
+    /** Cambia el valor estándar; las solicitudes ya creadas conservan el suyo. */
+    public function cambiarValorReposicion(int $valor): array
+    {
+        ConfiguracionCarnets::actual()->update(['valor_reposicion' => $valor, 'fecha_updated' => now()]);
+
+        return ['error' => false, 'message' => 'Valor de la reposición actualizado', 'data' => ['valor' => $valor]];
+    }
+
+    /**
+     * Confirma el pago (con el número de recibo) o exenta (con el motivo) una solicitud pendiente que
+     * está por pagar. Desde ahí se puede imprimir su carnet.
+     */
+    public function registrarPago(int $id, string $pago, ?string $recibo, ?string $motivo, int $idUsuario): array
+    {
+        $total = DB::table('carnet_solicitudes')->where('id', $id)->where('estado', 'PENDIENTE')->where('pago', 'POR_PAGAR')->update([
+            'pago' => $pago,
+            'pago_recibo' => $pago === 'PAGADO' ? trim((string) $recibo) : null,
+            'pago_motivo' => $pago === 'EXENTO' ? trim((string) $motivo) : null,
+            'pago_fecha' => now(),
+            'id_pago' => $idUsuario,
+        ]);
+
+        if (! $total) {
+            return ['error' => true, 'message' => 'La solicitud no existe, ya fue respondida o no está por pagar', 'status' => 422];
+        }
+        $this->avisos->pagoRegistrado($id);
+
+        return ['error' => false, 'message' => $pago === 'PAGADO' ? 'Pago confirmado' : 'Reposición exenta', 'data' => null];
+    }
+
     /** Atiende (o rechaza) una solicitud pendiente. */
     public function responderSolicitud(int $id, string $estado, ?string $respuesta, int $idUsuario): array
     {
+        $pago = DB::table('carnet_solicitudes')->where('id', $id)->where('estado', 'PENDIENTE')->value('pago');
+        // Ya pagada, la familia pagó por un carnet: se atiende imprimiéndolo, no se rechaza.
+        if ($estado === 'RECHAZADA' && $pago === 'PAGADO') {
+            return ['error' => true, 'message' => 'Esta reposición ya está pagada: no se puede rechazar. Imprime el carnet para atenderla.', 'status' => 422];
+        }
+        // Atenderla por pagar la cerraría sin cobro y dejaría imprimir: primero el pago o la exención.
+        if ($estado === 'ATENDIDA' && $pago === 'POR_PAGAR') {
+            return ['error' => true, 'message' => 'Esta reposición está por pagar: primero la asistente de nivel debe confirmar el pago o exentarla.', 'status' => 422];
+        }
+
         $total = DB::table('carnet_solicitudes')->where('id', $id)->where('estado', 'PENDIENTE')->update([
             'estado' => $estado,
             'respuesta' => $respuesta ? trim($respuesta) : null,
             'id_atiende' => $idUsuario,
             'fecha_atencion' => now(),
         ]);
+
+        if ($total) {
+            $this->avisos->solicitudRespondida($id);
+        }
 
         return $total
             ? ['error' => false, 'message' => $estado === 'ATENDIDA' ? 'Solicitud atendida' : 'Solicitud rechazada', 'data' => null]

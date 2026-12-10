@@ -108,8 +108,20 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
     alcanza para el carnet propio, eso pide la 147), `GET /carnets/reportar` (el `listar` de la
     144 forzado a estudiantes) y `GET /carnets/solicitudes/reportadas` (seguimiento de las que pidió
     el usuario, `seguimiento(null, 50, $idSolicita)`).
-- `listar` trae `solicitud_pendiente` (tipo de la PENDIENTE de cada persona, o null).
+- `listar` trae `solicitud_pendiente` (tipo de la PENDIENTE de cada persona, o null) y `solicitud_pago`
+  (su cobro: POR_PAGAR, PAGADO, EXENTO o null).
 - `emitir` deja ATENDIDA ("Carnet emitido") la pendiente de cada carnet que imprime.
+- **Correos** (`CarnetAvisos`, con `GenericMail` por `MailService::send`): al crear una solicitud,
+  a los usuarios activos de los perfiles con la 144 otorgada en `cron_permisos` (`perfilesCon`: el
+  Super Admin no cuenta; si nadie la tiene otorgada, ese aviso no le llega a nadie) y, si es de un
+  estudiante, a sus acudientes activos (vínculo activo en `estudiantes_padres`, con copia al
+  gestor). Al responderla (atender, rechazar o `emitir`, que la deja ATENDIDA con "Carnet emitido"):
+  a quien la pidió y a los acudientes. A los acudientes no les llega la observación (puede ser
+  interna), salvo con «Otro», donde la descripción va como motivo; sí el tipo y la respuesta. Los avisos nunca lanzan: si fallan, solo queda en el log y
+  la solicitud sigue guardada. Se envían **al terminar la petición** (`app()->terminating`, ya
+  enviada la respuesta), así un SMTP lento no demora la solicitud ni una impresión en lote; sin
+  worker de colas. En los tests se disparan con `enviarPendientes()`.
+  Test: `tests/Unit/Carnets/CarnetAvisosTest.php`.
 - Test: `tests/Unit/Carnets/SolicitudesCarnetTest.php`.
 
 ## Carga inicial de entregas (2026-12-10)
@@ -120,3 +132,37 @@ el último si estaba IMPRESO o REIMPRESO. No toca ENTREGADOS, PERDIDOS, ANULADOS
 Cada cambio lleva un movimiento con la observación de la marca (`MARCA` de la migración) y sin
 usuario; `id_usuario_emite` = 0 (el sistema). `down()` revierte usando esos movimientos. Test:
 `tests/Unit/Carnets/CargaInicialEntregadosTest.php`.
+
+## Cobro de la reposición (2026-12-10)
+
+Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estándar** en pesos
+(`configuracion_carnets.valor_reposicion`, singleton `ConfiguracionCarnets::actual()`): lo leen 144/147/230
+(`GET /carnets/valor-reposicion`) y lo cambia la 144 (`PUT`). Sin valor (null), `solicitar` responde
+422: no se aceptan solicitudes.
+- Cada solicitud guarda su cobro: `valor` (el vigente al pedirla; no cambia con la tarifa) y `pago`
+  `POR_PAGAR` → `PAGADO` (`pago_recibo` obligatorio) | `EXENTO` (`pago_motivo` obligatorio), con
+  `pago_fecha` e `id_pago`. Lo registra **quien recibe el pago, no quien imprime**: opción 231 (su
+  nivel: `NotasService::nivelesDeUsuario` contra `curso.id_nivel` del estudiante; sin curso, solo la
+  232) o 232 (todos). `GET /carnets/solicitudes/por-pagar` y `PUT /carnets/solicitudes/{id}/pago
+  {pago, recibo?, motivo?}`, solo sobre una PENDIENTE por pagar (migración
+  `2026_12_10_150000_seed_opciones_pagos_carnets`, sin grants).
+- Con solo la 231 y sin nivel académico (el nivel del usuario no corresponde a ninguno, p. ej.
+  "Administrativo"), `por-pagar` responde 422 con el porqué en vez de una lista vacía. Revisa que las
+  asistentes tengan su `id_nivel`.
+- El aviso "por cobrar" recorre a los usuarios de los perfiles con la 231 y calcula los niveles de cada
+  uno (2–3 consultas por usuario). Pensado para otorgarla a las asistentes; en un perfil grande (p. ej.
+  Docente) serían cientos de consultas por reporte. Corre al terminar la petición, así que no demora al
+  usuario; si llega a pesar, filtrar por nivel en SQL.
+- `POST /carnets/solicitudes` responde `{id, valor, puede_confirmar_pago}`: true si quien la pidió también
+  cobra esa reposición (`puedeConfirmarPago`: 232, o 231 con el estudiante en su nivel; la misma regla
+  que valida `PUT …/pago`). El front lo usa para ofrecer confirmar el pago enseguida. Las solicitudes anteriores a esto tienen `pago` null: sin cobro.
+- **Imprimir se bloquea** (`usuariosParaImprimir`, así que también la vista previa): si la persona
+  tiene una solicitud PENDIENTE por pagar, `emitir` responde "Reposición sin pagar: …".
+- Una solicitud **PAGADA no se puede rechazar** (la familia pagó: se atiende imprimiendo), y una
+  **POR_PAGAR no se puede atender** a mano (se cerraría sin cobro y dejaría imprimir).
+- El valor es **mínimo 1**: una reposición que no se cobra se exenta con motivo, no se deja en $0.
+- Correos: la solicitud nueva le llega también a quien cobra (232, o 231 del nivel del estudiante) con
+  el valor y el enlace a «Por pagar»; `pagoRegistrado` (con valor y recibo, o el motivo) a quien la
+  pidió, a los acudientes y a quien imprime (144), que ya puede imprimirla.
+- Fuera de alcance: pago en línea y recibos generados por OMNIA (el recibo lo da tesorería). Una
+  reimpresión que la 144 hace sin solicitud no genera cobro.
