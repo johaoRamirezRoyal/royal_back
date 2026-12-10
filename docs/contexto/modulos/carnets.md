@@ -141,14 +141,18 @@ Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estánd
 422: no se aceptan solicitudes.
 - Cada solicitud guarda su cobro: `valor` (el vigente al pedirla; no cambia con la tarifa) y `pago`
   `POR_PAGAR` → `PAGADO` (`pago_recibo` obligatorio) | `EXENTO` (`pago_motivo` obligatorio), con
-  `pago_fecha` e `id_pago`. Lo registra la 144: `PUT /carnets/solicitudes/{id}/pago {pago, recibo?, motivo?}`,
-  solo sobre una PENDIENTE por pagar. Las solicitudes anteriores a esto tienen `pago` null: sin cobro.
+  `pago_fecha` e `id_pago`. Lo registra **quien recibe el pago, no quien imprime**: opción 231 (su
+  nivel: `NotasService::nivelesDeUsuario` contra `curso.id_nivel` del estudiante; sin curso, solo la
+  232) o 232 (todos). `GET /carnets/solicitudes/por-pagar` y `PUT /carnets/solicitudes/{id}/pago
+  {pago, recibo?, motivo?}`, solo sobre una PENDIENTE por pagar (migración
+  `2026_12_10_150000_seed_opciones_pagos_carnets`, sin grants). Las solicitudes anteriores a esto tienen `pago` null: sin cobro.
 - **Imprimir se bloquea** (`usuariosParaImprimir`, así que también la vista previa): si la persona
   tiene una solicitud PENDIENTE por pagar, `emitir` responde "Reposición sin pagar: …".
 - Una solicitud **PAGADA no se puede rechazar** (la familia pagó: se atiende imprimiendo), y una
   **POR_PAGAR no se puede atender** a mano (se cerraría sin cobro y dejaría imprimir).
 - El valor es **mínimo 1**: una reposición que no se cobra se exenta con motivo, no se deja en $0.
-- Correos (`CarnetAvisos::pagoRegistrado`): al confirmar el pago (con valor y recibo) o al exentar
-  (con el motivo), a quien la pidió y a los acudientes. Los avisos de solicitud nueva llevan el valor.
+- Correos: la solicitud nueva le llega también a quien cobra (232, o 231 del nivel del estudiante) con
+  el valor y el enlace a «Por pagar»; `pagoRegistrado` (con valor y recibo, o el motivo) a quien la
+  pidió, a los acudientes y a quien imprime (144), que ya puede imprimirla.
 - Fuera de alcance: pago en línea y recibos generados por OMNIA (el recibo lo da tesorería). Una
   reimpresión que la 144 hace sin solicitud no genera cobro.

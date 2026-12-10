@@ -321,7 +321,7 @@ class CarnetService extends Service
             ->where('estado', 'PENDIENTE')->where('pago', 'POR_PAGAR')->pluck('id_user')->all();
         if ($sinPagar) {
             return 'Reposición sin pagar: ' . $usuarios->whereIn('id_user', $sinPagar)->map(fn ($u) => trim("$u->nombre $u->apellido"))->join(', ')
-                . '. Confirma el pago o exenta la reposición en «Solicitudes».';
+                . '. Se imprime cuando la asistente de nivel confirme el pago o la exente (Reportes de carnets, «Por pagar»).';
         }
 
         return $usuarios->toBase();
@@ -616,6 +616,38 @@ class CarnetService extends Service
         return ['error' => false, 'message' => 'Solicitudes de carnet', 'data' => $paginador];
     }
 
+    /**
+     * Reposiciones pendientes por pagar (opciones 231/232), la más antigua primero, con lo que
+     * necesita quien cobra. `$niveles` (nivel_academico.id del curso del estudiante): solo esas;
+     * null = todas. Un estudiante sin curso solo lo ve quien tiene todos los niveles.
+     */
+    public function porPagar(?array $niveles): array
+    {
+        $nombre = fn (string $t, string $como) => DB::raw("TRIM(CONCAT(COALESCE({$t}.nombre, ''), ' ', COALESCE({$t}.apellido, ''))) as {$como}");
+
+        $filas = DB::table('carnet_solicitudes as s')
+            ->join('usuarios as u', 'u.id_user', '=', 's.id_user')
+            ->leftJoin('curso as c', 'c.id', '=', 'u.id_curso')
+            ->leftJoin('usuarios as q', 'q.id_user', '=', 's.id_solicita')
+            ->where('s.estado', 'PENDIENTE')->where('s.pago', 'POR_PAGAR')
+            ->when($niveles !== null, fn ($q) => $q->whereIn('c.id_nivel', $niveles))
+            ->orderBy('s.fecha')->orderBy('s.id')
+            ->limit(200)
+            ->get(['s.id', 's.id_user', 's.tipo', 's.observacion', 's.estado', 's.fecha', 'u.documento', 'c.nombre as curso',
+                ...self::CAMPOS_PAGO, $nombre('u', 'nombre'), $nombre('q', 'solicita')]);
+
+        return ['error' => false, 'message' => 'Reposiciones por pagar', 'data' => $filas];
+    }
+
+    /** Nivel académico (curso.id_nivel) del estudiante de la solicitud; null si no tiene curso. */
+    public function nivelDeSolicitud(int $id): ?int
+    {
+        $nivel = DB::table('carnet_solicitudes as s')->join('usuarios as u', 'u.id_user', '=', 's.id_user')
+            ->leftJoin('curso as c', 'c.id', '=', 'u.id_curso')->where('s.id', $id)->value('c.id_nivel');
+
+        return $nivel === null ? null : (int) $nivel;
+    }
+
     public function valorReposicion(): ?int
     {
         return ConfiguracionCarnets::actual()->valor_reposicion;
@@ -661,7 +693,7 @@ class CarnetService extends Service
         }
         // Atenderla por pagar la cerraría sin cobro y dejaría imprimir: primero el pago o la exención.
         if ($estado === 'ATENDIDA' && $pago === 'POR_PAGAR') {
-            return ['error' => true, 'message' => 'Esta reposición está por pagar: confirma el pago o exéntala primero.', 'status' => 422];
+            return ['error' => true, 'message' => 'Esta reposición está por pagar: primero la asistente de nivel debe confirmar el pago o exentarla.', 'status' => 422];
         }
 
         $total = DB::table('carnet_solicitudes')->where('id', $id)->where('estado', 'PENDIENTE')->update([

@@ -7,6 +7,7 @@ use App\Mail\GenericMail;
 use App\Models\Estudiantes\EstudiantesPadre;
 use App\Models\Usuarios\Perfil;
 use App\Models\Usuarios\Usuario;
+use App\Services\GestionAcademica\NotasService;
 use App\Services\MailService;
 use App\Services\Usuarios\PermisosPerfil;
 use App\Support\Permiso;
@@ -15,9 +16,11 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Correos de las solicitudes de carnet:
- * - al crearla: a quienes administran los carnets (opción 144) y, si es de un estudiante, a sus acudientes;
+ * - al crearla: a quienes administran los carnets (opción 144), a quienes cobran la reposición (232, o
+ *   231 del nivel del estudiante) y, si es de un estudiante, a sus acudientes;
  * - al responderla (atender, rechazar o emitir el carnet): a quien la pidió y a los acudientes;
- * - al confirmar el pago de la reposición o exentarla: a quien la pidió y a los acudientes.
+ * - al confirmar el pago de la reposición o exentarla: a quien la pidió, a los acudientes y a quienes
+ *   imprimen (144), que ya pueden imprimirla.
  *
  * Nunca lanzan: la solicitud ya quedó guardada y un aviso que falla (consulta o correo) solo se
  * registra en el log. A los acudientes no les llega la observación (la escribe el personal y puede
@@ -97,17 +100,37 @@ class CarnetAvisos
             "{$quien} (documento {$s->documento}" . ($s->curso ? ", {$s->curso}" : '') . ').',
             'Motivo: ' . (self::TIPOS[$s->tipo] ?? $s->tipo) . '.',
             $s->observacion ? "Observación: «{$s->observacion}»" : null,
-            $s->valor !== null ? 'Valor de la reposición: ' . $this->pesos($s->valor) . ', por pagar. Confirma el pago (o exéntala) antes de imprimir.' : null,
+            $s->valor !== null ? 'Valor de la reposición: ' . $this->pesos($s->valor) . ', por pagar. Se imprime cuando la asistente de nivel confirme el pago o la exente.' : null,
             '',
             'Atiéndela en Carnets institucionales, botón «Solicitudes».',
         ], fn ($l) => $l !== null));
 
-        $administradores = Usuario::whereIn('perfil', PermisosPerfil::perfilesCon(Permiso::CARNETS))
-            ->where('estado', 'activo')->whereNotNull('correo')->pluck('correo')->filter()->all();
+        $administradores = $this->correosCon(Permiso::CARNETS);
         if ($administradores) {
-            $this->mail->send(array_values(array_unique($administradores)), new GenericMail(
+            $this->mail->send($administradores, new GenericMail(
                 "Solicitud de carnet: {$s->nombre}", $contenido, $this->url('/carnets'), 'Ver solicitudes',
             ));
+        }
+
+        // Quien cobra: todos los niveles (232) o el del estudiante (231). Sin curso, solo la 232.
+        if ($s->valor !== null) {
+            $deSuNivel = $s->id_nivel === null ? collect() : Usuario::whereIn('perfil', PermisosPerfil::perfilesCon(Permiso::CARNETS_PAGOS_NIVEL))
+                ->where('estado', 'activo')->whereNotNull('correo')->get(['id_user', 'correo'])
+                ->filter(fn ($u) => in_array((int) $s->id_nivel, app(NotasService::class)->nivelesDeUsuario($u->id_user), true))
+                ->pluck('correo');
+            $cobran = array_values(array_unique(array_filter([...$this->correosCon(Permiso::CARNETS_PAGOS_TODOS), ...$deSuNivel->all()])));
+            if ($cobran) {
+                $this->mail->send($cobran, new GenericMail(
+                    "Reposición de carnet por cobrar: {$s->nombre}",
+                    implode("\n", [
+                        "Hay una reposición de carnet por cobrar para {$s->nombre} (documento {$s->documento}" . ($s->curso ? ", {$s->curso}" : '') . ').',
+                        'Valor: ' . $this->pesos($s->valor) . '.',
+                        '',
+                        'Cuando recibas el pago, confírmalo con el número del recibo (o exéntala con el motivo) en Reportes de carnets, pestaña «Por pagar». Hasta entonces no se puede imprimir.',
+                    ]),
+                    $this->url('/carnets/reportar?tab=por-pagar'), 'Ver reposiciones por pagar',
+                ));
+            }
         }
 
         $this->acudientes($s, "Solicitud de carnet de {$s->nombre}", implode("\n", array_filter([
@@ -164,6 +187,23 @@ class CarnetAvisos
             $this->mail->send($s->correo_solicita, new GenericMail($titulo, $contenido));
         }
         $this->acudientes($s, $titulo, $contenido);
+
+        // Quien imprime ya puede imprimirla.
+        $administradores = $this->correosCon(Permiso::CARNETS);
+        if ($administradores) {
+            $this->mail->send($administradores, new GenericMail(
+                "Carnet listo para imprimir: {$s->nombre}",
+                $linea . "\nYa puedes imprimir su carnet en Carnets institucionales.",
+                $this->url('/carnets'), 'Ir a Carnets',
+            ));
+        }
+    }
+
+    /** Correos de los usuarios activos de los perfiles con esa opción otorgada (sin el Super Admin, ver perfilesCon). */
+    private function correosCon(int $opcion): array
+    {
+        return array_values(array_unique(Usuario::whereIn('perfil', PermisosPerfil::perfilesCon($opcion))
+            ->where('estado', 'activo')->whereNotNull('correo')->pluck('correo')->filter()->all()));
     }
 
     /** 15000 → "$15.000". */
@@ -196,7 +236,7 @@ class CarnetAvisos
             ->leftJoin('usuarios as q', 'q.id_user', '=', 's.id_solicita')
             ->where('s.id', $id)
             ->first(['s.id', 's.id_user', 's.id_solicita', 's.tipo', 's.observacion', 's.estado', 's.respuesta', 'u.documento', 'u.perfil',
-                's.valor', 's.pago', 's.pago_recibo', 's.pago_motivo',
+                's.valor', 's.pago', 's.pago_recibo', 's.pago_motivo', 'c.id_nivel',
                 'c.nombre as curso', 'q.correo as correo_solicita', 'q.estado as estado_solicita', $nombre('u', 'nombre'), $nombre('q', 'solicita')]);
     }
 

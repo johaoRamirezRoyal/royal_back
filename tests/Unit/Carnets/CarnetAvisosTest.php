@@ -51,6 +51,7 @@ class CarnetAvisosTest extends TestCase
         Schema::create('curso', function (Blueprint $t) {
             $t->integer('id');
             $t->string('nombre');
+            $t->integer('id_nivel')->nullable();
         });
         Schema::create('cron_modulos', fn (Blueprint $t) => $t->integer('id'));
         Schema::create('cron_opciones', function (Blueprint $t) {
@@ -79,15 +80,19 @@ class CarnetAvisosTest extends TestCase
 
         DB::table('perfiles')->insert([['id_perfil' => 16, 'tipo' => 'ESTUDIANTE'], ['id_perfil' => 5, 'tipo' => 'ADMINISTRATIVO'], ['id_perfil' => 6, 'tipo' => 'ACUDIENTE']]);
         DB::table('cron_modulos')->insert(['id' => 10]);
-        DB::table('cron_opciones')->insert(['id' => 144, 'id_modulo' => 10]);
-        DB::table('cron_permisos')->insert(['id_perfil' => 5, 'id_opcion' => 144, 'activo' => 1]); // administra carnets
-        DB::table('curso')->insert(['id' => 7, 'nombre' => 'Sexto B']);
+        DB::table('cron_opciones')->insert([['id' => 144, 'id_modulo' => 10], ['id' => 232, 'id_modulo' => 10]]);
+        DB::table('cron_permisos')->insert([
+            ['id_perfil' => 5, 'id_opcion' => 144, 'activo' => 1], // administra (imprime) los carnets
+            ['id_perfil' => 8, 'id_opcion' => 232, 'activo' => 1], // cobra las reposiciones de todos los niveles
+        ]);
+        DB::table('curso')->insert(['id' => 7, 'nombre' => 'Sexto B', 'id_nivel' => 3]);
         DB::table('usuarios')->insert([
             ['id_user' => 1, 'nombre' => 'Ana', 'apellido' => 'Ruiz', 'documento' => '111', 'perfil' => 16, 'estado' => 'activo', 'correo' => 'ana@colegio.test', 'id_curso' => 7],
             ['id_user' => 2, 'nombre' => 'Admin', 'apellido' => null, 'documento' => '222', 'perfil' => 5, 'estado' => 'activo', 'correo' => 'carnets@colegio.test', 'id_curso' => null],
             ['id_user' => 3, 'nombre' => 'Coordinadora', 'apellido' => null, 'documento' => '333', 'perfil' => 3, 'estado' => 'activo', 'correo' => 'coord@colegio.test', 'id_curso' => null],
             ['id_user' => 4, 'nombre' => 'Mamá', 'apellido' => null, 'documento' => '444', 'perfil' => 6, 'estado' => 'activo', 'correo' => 'mama@familia.test', 'id_curso' => null],
             ['id_user' => 5, 'nombre' => 'Papá', 'apellido' => null, 'documento' => '555', 'perfil' => 6, 'estado' => 'activo', 'correo' => 'papa@familia.test', 'id_curso' => null],
+            ['id_user' => 6, 'nombre' => 'Asistente', 'apellido' => null, 'documento' => '666', 'perfil' => 8, 'estado' => 'activo', 'correo' => 'cobra@colegio.test', 'id_curso' => null],
         ]);
         DB::table('estudiantes_padres')->insert([
             ['id_estudiante' => 1, 'id_acudiente' => 4, 'activo' => 1],
@@ -121,7 +126,11 @@ class CarnetAvisosTest extends TestCase
             && ! str_contains($m->contenido, 'Nota interna')
             && str_contains($m->contenido, 'Valor de la reposición: $15.000'));
         Mail::assertNotSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('papa@familia.test'));
-        Mail::assertSentCount(2);
+        // Quien cobra recibe el aviso con el valor y el enlace a «Por pagar».
+        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('cobra@colegio.test')
+            && str_contains($m->contenido, 'Valor: $15.000')
+            && $m->urlBoton === 'https://omnia.test/carnets/reportar?tab=por-pagar');
+        Mail::assertSentCount(3);
     }
 
     public function test_con_otro_el_acudiente_recibe_la_descripcion_como_motivo(): void
@@ -167,7 +176,9 @@ class CarnetAvisosTest extends TestCase
         $this->avisos->enviarPendientes();
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('coord@colegio.test')
             && str_contains($m->contenido, 'no tendrá costo. Motivo: El carnet salió con el nombre mal escrito'));
-        Mail::assertSentCount(4); // quien la pidió y la acudiente, en cada una
+        // Quien imprime se entera de que ya puede imprimirla.
+        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('carnets@colegio.test') && str_contains($m->titulo, 'Carnet listo para imprimir'));
+        Mail::assertSentCount(6); // quien la pidió, la acudiente y quien imprime, en cada una
     }
 
     public function test_una_pendiente_no_se_avisa_como_respondida_y_un_fallo_no_lanza(): void

@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\VerificaPermisos;
 use App\Http\Controllers\Controller;
 use App\Services\Carnets\CarnetService;
 use App\Services\Cursos\CursosServices;
+use App\Services\GestionAcademica\NotasService;
 use App\Services\Usuarios\PermisosPerfil;
 use App\Support\Permiso;
 use Illuminate\Http\JsonResponse;
@@ -131,9 +132,31 @@ class CarnetSolicitudController extends Controller
         return $this->apiResponse($this->carnets->cambiarValorReposicion((int) $data['valor']));
     }
 
-    /** PUT /api/carnets/solicitudes/{id}/pago { pago: PAGADO|EXENTO, recibo?, motivo? } (144). */
+    /**
+     * Niveles en que el usuario confirma pagos: null = todos (232); con solo la 231, los de su
+     * usuario (id_nivel / id_nivel_2, como en Notas).
+     */
+    private function nivelesDePago(Request $request): ?array
+    {
+        return PermisosPerfil::tiene($request, Permiso::CARNETS_PAGOS_TODOS)
+            ? null
+            : app(NotasService::class)->nivelesDeUsuario($request->user()->id_user);
+    }
+
+    /** GET /api/carnets/solicitudes/por-pagar (231 o 232): reposiciones pendientes de pago de sus niveles. */
+    public function porPagar(Request $request): JsonResponse
+    {
+        return $this->apiResponse($this->carnets->porPagar($this->nivelesDePago($request)));
+    }
+
+    /** PUT /api/carnets/solicitudes/{id}/pago { pago: PAGADO|EXENTO, recibo?, motivo? } (231 o 232, quien recibe el pago). */
     public function pago(Request $request, int $id): JsonResponse
     {
+        $niveles = $this->nivelesDePago($request);
+        if ($niveles !== null && ! in_array($this->carnets->nivelDeSolicitud($id), $niveles, true)) {
+            return $this->error('Esa reposición es de un estudiante de otro nivel', 403);
+        }
+
         $data = $request->validate([
             'pago' => ['required', Rule::in(['PAGADO', 'EXENTO'])],
             'recibo' => ['nullable', 'required_if:pago,PAGADO', 'string', 'max:60'],
