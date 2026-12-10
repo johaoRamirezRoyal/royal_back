@@ -252,7 +252,6 @@ class CarnetAvisos
 
     private function solicitud(int $id): ?object
     {
-        $nombre = fn (string $t, string $como) => DB::raw("TRIM(CONCAT(COALESCE({$t}.nombre, ''), ' ', COALESCE({$t}.apellido, ''))) as {$como}");
 
         return DB::table('carnet_solicitudes as s')
             ->join('usuarios as u', 'u.id_user', '=', 's.id_user')
@@ -261,7 +260,7 @@ class CarnetAvisos
             ->where('s.id', $id)
             ->first(['s.id', 's.id_user', 's.id_solicita', 's.tipo', 's.observacion', 's.estado', 's.respuesta', 'u.documento', 'u.perfil',
                 's.valor', 's.pago', 's.pago_recibo', 's.pago_motivo', 'c.id_nivel',
-                'c.nombre as curso', 'q.correo as correo_solicita', 'q.estado as estado_solicita', $nombre('u', 'nombre'), $nombre('q', 'solicita')]);
+                'c.nombre as curso', 'q.correo as correo_solicita', 'q.estado as estado_solicita', CarnetService::nombreSql('u', 'nombre'), CarnetService::nombreSql('q', 'solicita')]);
     }
 
     private function url(string $ruta): string

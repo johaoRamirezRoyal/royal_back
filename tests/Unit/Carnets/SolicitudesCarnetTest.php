@@ -148,6 +148,49 @@ class SolicitudesCarnetTest extends TestCase
         $this->assertSame('Apareció el carnet', DB::table('carnet_solicitudes')->where('id', $id)->value('respuesta'));
     }
 
+    public function test_al_emitir_se_atienden_solo_los_reportes_marcados(): void
+    {
+        DB::table('carnets')->insert(['id_user' => 3, 'estado' => 'ENTREGADO']);
+        $deAna = $this->servicio->solicitar(1, 'DANO', null, 1)['data']['id'];
+        $deBeto = $this->servicio->solicitar(3, 'PERDIDA', null, 3)['data']['id'];
+        $estado = fn ($id) => DB::table('carnet_solicitudes')->where('id', $id)->value('estado');
+
+        // Lista vacía: ninguno.
+        $this->assertSame([], $this->servicio->atenderAlEmitir([1, 3], [], null, 9));
+        $this->assertSame(['PENDIENTE', 'PENDIENTE'], [$estado($deAna), $estado($deBeto)]);
+
+        // Algunos: solo esos, con la respuesta (o "Carnet emitido").
+        $this->assertSame([$deAna], $this->servicio->atenderAlEmitir([1, 3], [$deAna], 'Entregado en coordinación', 9));
+        $this->assertSame(['ATENDIDA', 'PENDIENTE'], [$estado($deAna), $estado($deBeto)]);
+        $this->assertSame('Entregado en coordinación', DB::table('carnet_solicitudes')->where('id', $deAna)->value('respuesta'));
+
+        // Sin el campo (cliente anterior): todos los pendientes de esas personas.
+        $this->assertSame([$deBeto], $this->servicio->atenderAlEmitir([1, 3], null, null, 9));
+        $this->assertSame('Carnet emitido', DB::table('carnet_solicitudes')->where('id', $deBeto)->value('respuesta'));
+    }
+
+    public function test_un_pago_confirmado_en_medio_no_termina_rechazado(): void
+    {
+        $id = $this->servicio->solicitar(1, 'PERDIDA', null, 1)['data']['id'];
+        // La asistente confirma el pago justo después de que el rechazo leyó "por pagar" y antes de que
+        // escriba: se simula al terminar esa lectura. La escritura ya no la encuentra rechazable.
+        $hecho = false;
+        DB::listen(function ($consulta) use (&$hecho, $id) {
+            if (! $hecho && str_starts_with($consulta->sql, 'select "pago" from "carnet_solicitudes"')) {
+                $hecho = true;
+                DB::table('carnet_solicitudes')->where('id', $id)->update(['pago' => 'PAGADO', 'pago_recibo' => 'R-7']);
+            }
+        });
+
+        $r = $this->servicio->responderSolicitud($id, 'RECHAZADA', 'Ya no lo necesita', 9);
+
+        $this->assertTrue($hecho, 'la lectura del pago debió ocurrir');
+        $this->assertStringContainsString('se acaba de pagar', $r['message']);
+
+        $this->assertTrue($r['error']);
+        $this->assertSame('PENDIENTE', DB::table('carnet_solicitudes')->where('id', $id)->value('estado'));
+    }
+
     public function test_relacion_de_pagos_solo_pagados_y_exentos_del_rango(): void
     {
         DB::table('carnets')->insert(['id_user' => 3, 'estado' => 'ENTREGADO']);
