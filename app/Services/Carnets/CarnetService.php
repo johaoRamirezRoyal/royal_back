@@ -564,7 +564,7 @@ class CarnetService extends Service
         ]);
         $this->avisos->solicitudCreada($id);
 
-        return ['error' => false, 'message' => 'Solicitud de carnet enviada', 'data' => ['id' => $id]];
+        return ['error' => false, 'message' => 'Solicitud de carnet enviada', 'data' => ['id' => $id, 'valor' => $valor]];
     }
 
     /**

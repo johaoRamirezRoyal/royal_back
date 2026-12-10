@@ -63,7 +63,13 @@ class CarnetSolicitudController extends Controller
             return $this->error('Solo puedes pedir tu carnet o el de un estudiante del curso que diriges', 403);
         }
 
-        return $this->apiResponse($this->carnets->solicitar($para, $data['tipo'], $data['observacion'] ?? null, $yo));
+        $resultado = $this->carnets->solicitar($para, $data['tipo'], $data['observacion'] ?? null, $yo);
+        // Si quien reporta también cobra esa reposición, el front le ofrece confirmar el pago enseguida.
+        if (! $resultado['error']) {
+            $resultado['data']['puede_confirmar_pago'] = $this->puedeConfirmarPago($request, $resultado['data']['id']);
+        }
+
+        return $this->apiResponse($resultado);
     }
 
     /** GET /api/carnets/solicitudes/mias — seguimiento de las solicitudes del carnet propio. */
@@ -143,6 +149,17 @@ class CarnetSolicitudController extends Controller
             : app(NotasService::class)->nivelesDeUsuario($request->user()->id_user);
     }
 
+    /** ¿El usuario confirma el pago de esa solicitud? 232, o 231 si el estudiante es de su nivel. */
+    private function puedeConfirmarPago(Request $request, int $idSolicitud): bool
+    {
+        if (! PermisosPerfil::tiene($request, Permiso::CARNETS_PAGOS_NIVEL, Permiso::CARNETS_PAGOS_TODOS)) {
+            return false;
+        }
+        $niveles = $this->nivelesDePago($request);
+
+        return $niveles === null || in_array($this->carnets->nivelDeSolicitud($idSolicitud), $niveles, true);
+    }
+
     /** GET /api/carnets/solicitudes/por-pagar (231 o 232): reposiciones pendientes de pago de sus niveles. */
     public function porPagar(Request $request): JsonResponse
     {
@@ -152,8 +169,7 @@ class CarnetSolicitudController extends Controller
     /** PUT /api/carnets/solicitudes/{id}/pago { pago: PAGADO|EXENTO, recibo?, motivo? } (231 o 232, quien recibe el pago). */
     public function pago(Request $request, int $id): JsonResponse
     {
-        $niveles = $this->nivelesDePago($request);
-        if ($niveles !== null && ! in_array($this->carnets->nivelDeSolicitud($id), $niveles, true)) {
+        if (! $this->puedeConfirmarPago($request, $id)) {
             return $this->error('Esa reposición es de un estudiante de otro nivel', 403);
         }
 

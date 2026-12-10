@@ -145,7 +145,10 @@ Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estánd
   nivel: `NotasService::nivelesDeUsuario` contra `curso.id_nivel` del estudiante; sin curso, solo la
   232) o 232 (todos). `GET /carnets/solicitudes/por-pagar` y `PUT /carnets/solicitudes/{id}/pago
   {pago, recibo?, motivo?}`, solo sobre una PENDIENTE por pagar (migración
-  `2026_12_10_150000_seed_opciones_pagos_carnets`, sin grants). Las solicitudes anteriores a esto tienen `pago` null: sin cobro.
+  `2026_12_10_150000_seed_opciones_pagos_carnets`, sin grants).
+- `POST /carnets/solicitudes` responde `{id, valor, puede_confirmar_pago}`: true si quien la pidió también
+  cobra esa reposición (`puedeConfirmarPago`: 232, o 231 con el estudiante en su nivel; la misma regla
+  que valida `PUT …/pago`). El front lo usa para ofrecer confirmar el pago enseguida. Las solicitudes anteriores a esto tienen `pago` null: sin cobro.
 - **Imprimir se bloquea** (`usuariosParaImprimir`, así que también la vista previa): si la persona
   tiene una solicitud PENDIENTE por pagar, `emitir` responde "Reposición sin pagar: …".
 - Una solicitud **PAGADA no se puede rechazar** (la familia pagó: se atiende imprimiendo), y una
