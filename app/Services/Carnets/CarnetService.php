@@ -97,21 +97,31 @@ class CarnetService extends Service
             ->when($tipo === 'trabajadores', fn ($q) => $q->whereNotIn('usuarios.perfil', $this->idsEstudiante()));
     }
 
+    /** Estudiante activo (lleva carnet): a quien la opción 230 puede reportar. */
+    public function esEstudiante(int $idUser): bool
+    {
+        return $this->poblacion('estudiantes')->where('usuarios.id_user', $idUser)->exists();
+    }
+
     public function listar(array $filtros): array
     {
         try {
             $ultimo = DB::table('carnets')->selectRaw('id_user, MAX(id) AS id_ultimo')->groupBy('id_user');
+            // solicitar() deja una sola PENDIENTE por persona.
+            $pendiente = DB::table('carnet_solicitudes')->where('estado', 'PENDIENTE')->select(['id_user', 'tipo']);
             $sort = in_array($filtros['sort'] ?? '', ['nombre', 'apellido', 'documento'], true) ? $filtros['sort'] : 'nombre';
             $dir = strtolower($filtros['dir'] ?? '') === 'desc' ? 'desc' : 'asc';
 
             $usuarios = $this->poblacion($filtros['tipo'] ?? 'estudiantes')
                 ->leftJoinSub($ultimo, 'cu', 'cu.id_user', '=', 'usuarios.id_user')
                 ->leftJoin('carnets as c', 'c.id', '=', 'cu.id_ultimo')
+                ->leftJoinSub($pendiente, 'sp', 'sp.id_user', '=', 'usuarios.id_user')
                 ->select([
                     'usuarios.id_user', 'usuarios.documento', 'usuarios.nombre', 'usuarios.apellido',
                     'usuarios.perfil', 'usuarios.id_nivel', 'usuarios.id_curso', 'usuarios.foto_carnet',
                     'c.id as carnet_id', 'c.version as carnet_version', 'c.estado as carnet_estado',
                     'c.fecha_emision as carnet_fecha_emision', 'c.fecha_entrega as carnet_fecha_entrega',
+                    'sp.tipo as solicitud_pendiente',
                 ])
                 ->with(['nivelRelacion:id,nombre', 'cursoRelacion:id,nombre'])
                 ->when($filtros['cursos'] ?? null, fn ($q, $cursos) => $q->whereIn('usuarios.id_curso', (array) $cursos))
@@ -137,6 +147,7 @@ class CarnetService extends Service
                 'detalle' => $this->detalle($u),
                 'curso' => $u->cursoRelacion?->nombre,
                 'foto' => $u->foto_carnet ?: null,
+                'solicitud_pendiente' => $u->solicitud_pendiente,
                 'carnet' => $u->carnet_id ? [
                     'id' => $u->carnet_id,
                     'version' => (int) $u->carnet_version,
@@ -531,10 +542,10 @@ class CarnetService extends Service
     }
 
     /**
-     * Seguimiento: las solicitudes de esas personas, la más reciente primero, con su estado, quién
+     * Seguimiento: las solicitudes de esas personas (o, con `$idSolicita`, las que pidió ese usuario), la más reciente primero, con su estado, quién
      * la pidió y, si ya se respondió, quién, cuándo y con qué respuesta.
      */
-    public function seguimiento(array $idsUsuario, int $limite = 50): array
+    public function seguimiento(?array $idsUsuario, int $limite = 50, ?int $idSolicita = null): array
     {
         $nombre = fn (string $t, string $como) => DB::raw("TRIM(CONCAT(COALESCE({$t}.nombre, ''), ' ', COALESCE({$t}.apellido, ''))) as {$como}");
 
@@ -542,7 +553,8 @@ class CarnetService extends Service
             ->join('usuarios as u', 'u.id_user', '=', 's.id_user')
             ->leftJoin('usuarios as q', 'q.id_user', '=', 's.id_solicita')
             ->leftJoin('usuarios as a', 'a.id_user', '=', 's.id_atiende')
-            ->whereIn('s.id_user', $idsUsuario)
+            ->when($idsUsuario !== null, fn ($q) => $q->whereIn('s.id_user', $idsUsuario))
+            ->when($idSolicita !== null, fn ($q) => $q->where('s.id_solicita', $idSolicita))
             ->orderByDesc('s.fecha')
             ->orderByDesc('s.id')
             ->limit($limite)

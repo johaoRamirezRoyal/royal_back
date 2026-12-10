@@ -12,8 +12,17 @@ Route::get('/fuentes', [CarnetPlantillaController::class, 'fuentes']);
 Route::get('/fuentes/{archivo}', [CarnetPlantillaController::class, 'archivoFuente']);
 
 // Solicitudes de carnet: pedir (147, el propio o como director de su curso) y responder (144).
+// POST: el controller decide para quién (147: el propio o su curso; 230: cualquier estudiante).
+Route::post('/solicitudes', [CarnetSolicitudController::class, 'store'])
+    ->middleware(Permiso::ruta([Permiso::CARNETS_SOLICITAR, Permiso::CARNETS_REPORTAR]));
+
+// Reportar carnets (230): pedir el carnet de cualquier estudiante y seguir las que pidió.
+Route::middleware(Permiso::ruta([Permiso::CARNETS_REPORTAR]))->group(function () {
+    Route::get('/reportar', [CarnetSolicitudController::class, 'estudiantes']);
+    Route::get('/solicitudes/reportadas', [CarnetSolicitudController::class, 'reportadas']);
+});
+
 Route::middleware(Permiso::ruta([Permiso::CARNETS_SOLICITAR]))->group(function () {
-    Route::post('/solicitudes', [CarnetSolicitudController::class, 'store']);
     // Seguimiento: las del carnet propio y las de los estudiantes del curso que dirige.
     Route::get('/solicitudes/mias', [CarnetSolicitudController::class, 'mias']);
     Route::get('/solicitudes/mi-curso', [CarnetSolicitudController::class, 'miCurso']);

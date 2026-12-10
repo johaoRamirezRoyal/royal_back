@@ -125,6 +125,7 @@ final class Permiso
     public const HOJA_DE_VIDA_EXPORTAR = 227;           // "Hoja de vida — Exportar a Excel" (con la 225; la hoja de acudientes pide también la 226)
     public const HOJA_DE_VIDA_OBSERVACIONES = 228;      // "Hoja de vida — Consultar observaciones" (lista de estudiantes y todas las observaciones de uno, solo lectura; no abre Observaciones)
     public const HOJA_DE_VIDA_ACTAS = 229;              // "Hoja de vida — Consultar actas" (lista de estudiantes y todas las actas de uno, solo lectura; no abre Registro de actas)
+    public const CARNETS_REPORTAR = 230;                // "Carnets — Reportar carnets de estudiantes" (solicitar el carnet de cualquier estudiante y seguir las que pidió)
 
     /** Cualquiera de estas abre la lista de estudiantes de la hoja de vida y su ficha. */
     public const HOJA_DE_VIDA_ENTRADA = [self::HOJA_DE_VIDA_CONSULTAR, self::HOJA_DE_VIDA_ACUDIENTES, self::HOJA_DE_VIDA_OBSERVACIONES, self::HOJA_DE_VIDA_ACTAS];
