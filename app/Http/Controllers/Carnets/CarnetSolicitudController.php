@@ -163,7 +163,14 @@ class CarnetSolicitudController extends Controller
     /** GET /api/carnets/solicitudes/por-pagar (231 o 232): reposiciones pendientes de pago de sus niveles. */
     public function porPagar(Request $request): JsonResponse
     {
-        return $this->apiResponse($this->carnets->porPagar($this->nivelesDePago($request)));
+        $niveles = $this->nivelesDePago($request);
+        // Con la 231 y sin nivel académico (p. ej. nivel "Administrativo"), la lista saldría vacía y
+        // parecería que no hay nada por cobrar: se dice por qué.
+        if ($niveles === []) {
+            return $this->error('Tu usuario no tiene un nivel académico asignado (Preescolar, Primaria o Secundaria). Pide que te lo asignen para ver las reposiciones de tu nivel.', 422);
+        }
+
+        return $this->apiResponse($this->carnets->porPagar($niveles));
     }
 
     /** PUT /api/carnets/solicitudes/{id}/pago { pago: PAGADO|EXENTO, recibo?, motivo? } (231 o 232, quien recibe el pago). */

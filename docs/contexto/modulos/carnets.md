@@ -146,6 +146,13 @@ Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estánd
   232) o 232 (todos). `GET /carnets/solicitudes/por-pagar` y `PUT /carnets/solicitudes/{id}/pago
   {pago, recibo?, motivo?}`, solo sobre una PENDIENTE por pagar (migración
   `2026_12_10_150000_seed_opciones_pagos_carnets`, sin grants).
+- Con solo la 231 y sin nivel académico (el nivel del usuario no corresponde a ninguno, p. ej.
+  "Administrativo"), `por-pagar` responde 422 con el porqué en vez de una lista vacía. Revisa que las
+  asistentes tengan su `id_nivel`.
+- El aviso "por cobrar" recorre a los usuarios de los perfiles con la 231 y calcula los niveles de cada
+  uno (2–3 consultas por usuario). Pensado para otorgarla a las asistentes; en un perfil grande (p. ej.
+  Docente) serían cientos de consultas por reporte. Corre al terminar la petición, así que no demora al
+  usuario; si llega a pesar, filtrar por nivel en SQL.
 - `POST /carnets/solicitudes` responde `{id, valor, puede_confirmar_pago}`: true si quien la pidió también
   cobra esa reposición (`puedeConfirmarPago`: 232, o 231 con el estudiante en su nivel; la misma regla
   que valida `PUT …/pago`). El front lo usa para ofrecer confirmar el pago enseguida. Las solicitudes anteriores a esto tienen `pago` null: sin cobro.
