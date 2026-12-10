@@ -1677,7 +1677,8 @@ class NotasService extends Service
     {
         $partes = array_filter([
             $r['sin_nota'] ? "{$r['sin_nota']} " . (self::esDescriptivo($curso) ? 'campos sin texto' : 'referentes sin desempeño') : null,
-            $r['sin_definitiva'] ? "{$r['sin_definitiva']} " . ($r['sin_definitiva'] === 1 ? 'asignatura sin definitiva' : 'asignaturas sin definitiva') : null,
+            // Se cuenta por estudiante y asignatura: 28 estudiantes sin definitiva en una asignatura son 28.
+            $r['sin_definitiva'] ? "{$r['sin_definitiva']} " . ($r['sin_definitiva'] === 1 ? 'definitiva pendiente' : 'definitivas pendientes') . ' (por estudiante y asignatura)' : null,
         ]);
 
         return $partes ? '. Quedaron ' . implode(' y ', $partes) . '.' : '';
