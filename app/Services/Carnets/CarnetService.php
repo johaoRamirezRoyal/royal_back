@@ -107,8 +107,10 @@ class CarnetService extends Service
     {
         try {
             $ultimo = DB::table('carnets')->selectRaw('id_user, MAX(id) AS id_ultimo')->groupBy('id_user');
-            // solicitar() deja una sola PENDIENTE por persona.
-            $pendiente = DB::table('carnet_solicitudes')->where('estado', 'PENDIENTE')->select(['id_user', 'tipo']);
+            // Agrupado: solicitar() comprueba y luego inserta, así que dos reportes simultáneos pueden dejar
+            // dos PENDIENTE; sin el groupBy la persona saldría repetida en la tabla.
+            $pendiente = DB::table('carnet_solicitudes')->where('estado', 'PENDIENTE')
+                ->select(['id_user', DB::raw('MAX(tipo) AS tipo')])->groupBy('id_user');
             $sort = in_array($filtros['sort'] ?? '', ['nombre', 'apellido', 'documento'], true) ? $filtros['sort'] : 'nombre';
             $dir = strtolower($filtros['dir'] ?? '') === 'desc' ? 'desc' : 'asc';
 
