@@ -109,6 +109,9 @@ class CarnetAvisosTest extends TestCase
     public function test_al_crearla_avisa_a_quien_administra_carnets_y_a_los_acudientes_sin_la_observacion(): void
     {
         $this->avisos->solicitudCreada($this->solicitud());
+        Mail::assertNothingSent(); // sale al terminar la petición, no mientras se atiende
+        $this->avisos->enviarPendientes();
+        $this->avisos->enviarPendientes(); // volver a llamarla no repite correos
 
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('carnets@colegio.test')
             && str_contains($m->contenido, 'Coordinadora pidió un carnet nuevo para Ana Ruiz')
@@ -130,6 +133,8 @@ class CarnetAvisosTest extends TestCase
 
         $this->avisos->solicitudCreada($id);
 
+        $this->avisos->enviarPendientes();
+
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test')
             && str_contains($m->contenido, 'Motivo: Se le borró el código de barras'));
     }
@@ -139,6 +144,8 @@ class CarnetAvisosTest extends TestCase
         $id = $this->solicitud(['estado' => 'RECHAZADA', 'respuesta' => 'Ya tiene uno vigente', 'id_atiende' => 2, 'fecha_atencion' => now()]);
 
         $this->avisos->solicitudRespondida($id);
+
+        $this->avisos->enviarPendientes();
 
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('coord@colegio.test')
             && $m->titulo === 'Tu solicitud de carnet fue rechazada'
@@ -151,11 +158,13 @@ class CarnetAvisosTest extends TestCase
     {
         $pagada = $this->solicitud(['pago' => 'PAGADO', 'pago_recibo' => 'R-88']);
         $this->avisos->pagoRegistrado($pagada);
+        $this->avisos->enviarPendientes();
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test')
             && str_contains($m->contenido, '$15.000, recibo R-88'));
 
         $exenta = $this->solicitud(['pago' => 'EXENTO', 'pago_motivo' => 'El carnet salió con el nombre mal escrito']);
         $this->avisos->pagoRegistrado($exenta);
+        $this->avisos->enviarPendientes();
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('coord@colegio.test')
             && str_contains($m->contenido, 'no tendrá costo. Motivo: El carnet salió con el nombre mal escrito'));
         Mail::assertSentCount(4); // quien la pidió y la acudiente, en cada una
@@ -164,10 +173,12 @@ class CarnetAvisosTest extends TestCase
     public function test_una_pendiente_no_se_avisa_como_respondida_y_un_fallo_no_lanza(): void
     {
         $this->avisos->solicitudRespondida($this->solicitud());
+        $this->avisos->enviarPendientes();
         Mail::assertNothingSent();
 
         Schema::drop('curso'); // la consulta del aviso falla: se registra y no rompe la solicitud
         $this->avisos->solicitudCreada($this->solicitud(['estado' => 'ATENDIDA']));
+        $this->avisos->enviarPendientes();
         Mail::assertNothingSent();
     }
 }

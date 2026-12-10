@@ -35,19 +35,44 @@ class CarnetAvisos
 
     public function __construct(private MailService $mail) {}
 
+    /** @var array<int, array{string, int, callable}> avisos por enviar al terminar la petición */
+    private array $pendientes = [];
+
     public function solicitudCreada(int $idSolicitud): void
     {
-        $this->sinRomper('creada', $idSolicitud, fn () => $this->avisarCreada($idSolicitud));
+        $this->despues('creada', $idSolicitud, fn () => $this->avisarCreada($idSolicitud));
     }
 
     public function solicitudRespondida(int $idSolicitud): void
     {
-        $this->sinRomper('respondida', $idSolicitud, fn () => $this->avisarRespondida($idSolicitud));
+        $this->despues('respondida', $idSolicitud, fn () => $this->avisarRespondida($idSolicitud));
     }
 
     public function pagoRegistrado(int $idSolicitud): void
     {
-        $this->sinRomper('pago', $idSolicitud, fn () => $this->avisarPago($idSolicitud));
+        $this->despues('pago', $idSolicitud, fn () => $this->avisarPago($idSolicitud));
+    }
+
+    /**
+     * Los correos salen al terminar la petición (`terminating`), ya enviada la respuesta: un SMTP
+     * lento no demora la solicitud ni una impresión en lote. Sin worker de colas.
+     */
+    private function despues(string $momento, int $idSolicitud, callable $aviso): void
+    {
+        if (! $this->pendientes) {
+            app()->terminating(fn () => $this->enviarPendientes());
+        }
+        $this->pendientes[] = [$momento, $idSolicitud, $aviso];
+    }
+
+    /** Envía los avisos acumulados y vacía la lista (volver a llamarla no repite nada). Los tests la llaman directo. */
+    public function enviarPendientes(): void
+    {
+        $lista = $this->pendientes;
+        $this->pendientes = [];
+        foreach ($lista as [$momento, $idSolicitud, $aviso]) {
+            $this->sinRomper($momento, $idSolicitud, $aviso);
+        }
     }
 
     private function sinRomper(string $momento, int $idSolicitud, callable $aviso): void

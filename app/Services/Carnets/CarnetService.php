@@ -653,9 +653,14 @@ class CarnetService extends Service
     /** Atiende (o rechaza) una solicitud pendiente. */
     public function responderSolicitud(int $id, string $estado, ?string $respuesta, int $idUsuario): array
     {
+        $pago = DB::table('carnet_solicitudes')->where('id', $id)->where('estado', 'PENDIENTE')->value('pago');
         // Ya pagada, la familia pagó por un carnet: se atiende imprimiéndolo, no se rechaza.
-        if ($estado === 'RECHAZADA' && DB::table('carnet_solicitudes')->where('id', $id)->where('pago', 'PAGADO')->exists()) {
+        if ($estado === 'RECHAZADA' && $pago === 'PAGADO') {
             return ['error' => true, 'message' => 'Esta reposición ya está pagada: no se puede rechazar. Imprime el carnet para atenderla.', 'status' => 422];
+        }
+        // Atenderla por pagar la cerraría sin cobro y dejaría imprimir: primero el pago o la exención.
+        if ($estado === 'ATENDIDA' && $pago === 'POR_PAGAR') {
+            return ['error' => true, 'message' => 'Esta reposición está por pagar: confirma el pago o exéntala primero.', 'status' => 422];
         }
 
         $total = DB::table('carnet_solicitudes')->where('id', $id)->where('estado', 'PENDIENTE')->update([

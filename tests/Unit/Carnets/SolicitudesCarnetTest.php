@@ -115,6 +115,8 @@ class SolicitudesCarnetTest extends TestCase
     public function test_pago_y_exencion_solo_sobre_una_por_pagar_y_pagada_no_se_rechaza(): void
     {
         $id = $this->servicio->solicitar(1, 'DANO', null, 1)['data']['id'];
+        // Por pagar no se atiende: se cerraría sin cobro y dejaría imprimir.
+        $this->assertTrue($this->servicio->responderSolicitud($id, 'ATENDIDA', null, 9)['error']);
 
         $this->assertFalse($this->servicio->registrarPago($id, 'PAGADO', ' 1234 ', null, 9)['error']);
         $this->assertSame('1234', DB::table('carnet_solicitudes')->where('id', $id)->value('pago_recibo'));

@@ -121,9 +121,11 @@ class CarnetSolicitudController extends Controller
     /** PUT /api/carnets/valor-reposicion { valor } (144). */
     public function cambiarValor(Request $request): JsonResponse
     {
-        $data = $request->validate(['valor' => ['required', 'integer', 'min:0', 'max:10000000']], [
+        // Mínimo 1: una reposición que no se cobra se exenta (con motivo), no se deja en $0.
+        $data = $request->validate(['valor' => ['required', 'integer', 'min:1', 'max:10000000']], [
             'valor.required' => 'Escribe el valor de la reposición',
             'valor.integer' => 'El valor debe ser un número entero, sin puntos ni signos',
+            'valor.min' => 'El valor debe ser mayor que cero. Para no cobrar una reposición, exéntala.',
         ]);
 
         return $this->apiResponse($this->carnets->cambiarValorReposicion((int) $data['valor']));

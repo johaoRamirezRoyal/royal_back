@@ -117,7 +117,10 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
   gestor). Al responderla (atender, rechazar o `emitir`, que la deja ATENDIDA con "Carnet emitido"):
   a quien la pidió y a los acudientes. A los acudientes no les llega la observación (puede ser
   interna), salvo con «Otro», donde la descripción va como motivo; sí el tipo y la respuesta. Los avisos nunca lanzan: si fallan, solo queda en el log y
-  la solicitud sigue guardada. Test: `tests/Unit/Carnets/CarnetAvisosTest.php`.
+  la solicitud sigue guardada. Se envían **al terminar la petición** (`app()->terminating`, ya
+  enviada la respuesta), así un SMTP lento no demora la solicitud ni una impresión en lote; sin
+  worker de colas. En los tests se disparan con `enviarPendientes()`.
+  Test: `tests/Unit/Carnets/CarnetAvisosTest.php`.
 - Test: `tests/Unit/Carnets/SolicitudesCarnetTest.php`.
 
 ## Carga inicial de entregas (2026-12-10)
@@ -141,7 +144,9 @@ Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estánd
   solo sobre una PENDIENTE por pagar. Las solicitudes anteriores a esto tienen `pago` null: sin cobro.
 - **Imprimir se bloquea** (`usuariosParaImprimir`, así que también la vista previa): si la persona
   tiene una solicitud PENDIENTE por pagar, `emitir` responde "Reposición sin pagar: …".
-- Una solicitud **PAGADA no se puede rechazar** (la familia pagó: se atiende imprimiendo).
+- Una solicitud **PAGADA no se puede rechazar** (la familia pagó: se atiende imprimiendo), y una
+  **POR_PAGAR no se puede atender** a mano (se cerraría sin cobro y dejaría imprimir).
+- El valor es **mínimo 1**: una reposición que no se cobra se exenta con motivo, no se deja en $0.
 - Correos (`CarnetAvisos::pagoRegistrado`): al confirmar el pago (con valor y recibo) o al exentar
   (con el motivo), a quien la pidió y a los acudientes. Los avisos de solicitud nueva llevan el valor.
 - Fuera de alcance: pago en línea y recibos generados por OMNIA (el recibo lo da tesorería). Una
