@@ -88,7 +88,9 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
 
 ## Solicitudes de carnet (opción 147)
 
-- Tabla `carnet_solicitudes`: `tipo` `PERDIDA` | `DANO` | `CAMBIO_DATOS` (`CarnetService::TIPOS_SOLICITUD`;
+- Tabla `carnet_solicitudes`: `tipo` `PERDIDA` | `DANO` | `CAMBIO_DATOS` | `OTRO` (`CarnetService::TIPOS_SOLICITUD`;
+  con `OTRO` la `observacion` es obligatoria, `required_if` en `store`; el enum se amplió con
+  `2026_12_10_120000_add_otro_tipo_carnet_solicitudes`, solo MySQL;
   `PRIMERA_VEZ` sigue en el enum solo por historial), `estado` `PENDIENTE` → `ATENDIDA` | `RECHAZADA`,
   quién la pidió (`id_solicita`) y quién respondió. `CarnetService::solicitar` exige: que lleve
   carnet (`poblacion`), que **ya tenga impreso el primero** (una fila en `carnets`: el primero lo

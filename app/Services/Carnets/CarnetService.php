@@ -43,9 +43,9 @@ class CarnetService extends Service
     /**
      * Tipos que se pueden solicitar (opción 147). Solo se solicita sobre un carnet ya impreso: el
      * primero lo imprime Carnets (144) sin solicitud, así que PRIMERA_VEZ ya no se acepta (sigue
-     * en el enum de la tabla para el historial).
+     * en el enum de la tabla para el historial). OTRO exige describir el motivo (lo valida el controller).
      */
-    public const TIPOS_SOLICITUD = ['PERDIDA', 'DANO', 'CAMBIO_DATOS'];
+    public const TIPOS_SOLICITUD = ['PERDIDA', 'DANO', 'CAMBIO_DATOS', 'OTRO'];
 
     /** Desde cada estado, a cuáles se puede pasar a mano. PERDIDO y ANULADO son finales. */
     private const TRANSICIONES = [
