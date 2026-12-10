@@ -116,7 +116,7 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
   estudiante, a sus acudientes activos (vínculo activo en `estudiantes_padres`, con copia al
   gestor). Al responderla (atender, rechazar o `emitir`, que la deja ATENDIDA con "Carnet emitido"):
   a quien la pidió y a los acudientes. A los acudientes no les llega la observación (puede ser
-  interna), sí el tipo y la respuesta. Los avisos nunca lanzan: si fallan, solo queda en el log y
+  interna), salvo con «Otro», donde la descripción va como motivo; sí el tipo y la respuesta. Los avisos nunca lanzan: si fallan, solo queda en el log y
   la solicitud sigue guardada. Test: `tests/Unit/Carnets/CarnetAvisosTest.php`.
 - Test: `tests/Unit/Carnets/SolicitudesCarnetTest.php`.
 

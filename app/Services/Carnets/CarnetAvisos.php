@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Log;
  *
  * Nunca lanzan: la solicitud ya quedó guardada y un aviso que falla (consulta o correo) solo se
  * registra en el log. A los acudientes no les llega la observación (la escribe el personal y puede
- * ser interna); sí el tipo y la respuesta.
+ * ser interna), salvo con el tipo «Otro», donde la descripción es el motivo; sí el tipo y la respuesta.
  */
 class CarnetAvisos
 {
@@ -80,7 +80,8 @@ class CarnetAvisos
 
         $this->acudientes($s, "Solicitud de carnet de {$s->nombre}", implode("\n", [
             "Se registró una solicitud de carnet nuevo para {$s->nombre}.",
-            'Motivo: ' . (self::TIPOS[$s->tipo] ?? $s->tipo) . '.',
+            // Con «Otro» el tipo no dice nada: la descripción (obligatoria) es el motivo.
+            $s->tipo === 'OTRO' && $s->observacion ? "Motivo: {$s->observacion}" : 'Motivo: ' . (self::TIPOS[$s->tipo] ?? $s->tipo) . '.',
             '',
             'Te avisaremos por este medio cuando la institución la responda.',
         ]));

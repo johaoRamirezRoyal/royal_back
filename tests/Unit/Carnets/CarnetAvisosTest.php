@@ -118,6 +118,19 @@ class CarnetAvisosTest extends TestCase
         Mail::assertSentCount(2);
     }
 
+    public function test_con_otro_el_acudiente_recibe_la_descripcion_como_motivo(): void
+    {
+        // En sqlite el enum no tiene OTRO (se amplía solo en MySQL): se cambia el tipo tras insertar.
+        $id = $this->solicitud(['observacion' => 'Se le borró el código de barras']);
+        DB::statement('PRAGMA ignore_check_constraints = ON');
+        DB::table('carnet_solicitudes')->where('id', $id)->update(['tipo' => 'OTRO']);
+
+        $this->avisos->solicitudCreada($id);
+
+        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test')
+            && str_contains($m->contenido, 'Motivo: Se le borró el código de barras'));
+    }
+
     public function test_al_responderla_avisa_a_quien_la_pidio_y_a_los_acudientes(): void
     {
         $id = $this->solicitud(['estado' => 'RECHAZADA', 'respuesta' => 'Ya tiene uno vigente', 'id_atiende' => 2, 'fecha_atencion' => now()]);
