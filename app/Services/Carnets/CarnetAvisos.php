@@ -1,0 +1,148 @@
+<?php
+
+namespace App\Services\Carnets;
+
+use App\Enums\TipoPerfil;
+use App\Mail\GenericMail;
+use App\Models\Estudiantes\EstudiantesPadre;
+use App\Models\Usuarios\Perfil;
+use App\Models\Usuarios\Usuario;
+use App\Services\MailService;
+use App\Services\Usuarios\PermisosPerfil;
+use App\Support\Permiso;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Correos de las solicitudes de carnet:
+ * - al crearla: a quienes administran los carnets (opción 144) y, si es de un estudiante, a sus acudientes;
+ * - al responderla (atender, rechazar o emitir el carnet): a quien la pidió y a los acudientes.
+ *
+ * Nunca lanzan: la solicitud ya quedó guardada y un aviso que falla (consulta o correo) solo se
+ * registra en el log. A los acudientes no les llega la observación (la escribe el personal y puede
+ * ser interna); sí el tipo y la respuesta.
+ */
+class CarnetAvisos
+{
+    private const TIPOS = [
+        'PERDIDA' => 'Pérdida',
+        'DANO' => 'Daño',
+        'CAMBIO_DATOS' => 'Cambio de datos (foto, nombre o curso)',
+        'OTRO' => 'Otro',
+        'PRIMERA_VEZ' => 'Primera vez',
+    ];
+
+    public function __construct(private MailService $mail) {}
+
+    public function solicitudCreada(int $idSolicitud): void
+    {
+        $this->sinRomper('creada', $idSolicitud, fn () => $this->avisarCreada($idSolicitud));
+    }
+
+    public function solicitudRespondida(int $idSolicitud): void
+    {
+        $this->sinRomper('respondida', $idSolicitud, fn () => $this->avisarRespondida($idSolicitud));
+    }
+
+    private function sinRomper(string $momento, int $idSolicitud, callable $aviso): void
+    {
+        try {
+            $aviso();
+        } catch (\Throwable $e) {
+            Log::error("No se pudo avisar la solicitud de carnet {$momento}", ['id' => $idSolicitud, 'error' => $e->getMessage()]);
+        }
+    }
+
+    private function avisarCreada(int $idSolicitud): void
+    {
+        $s = $this->solicitud($idSolicitud);
+        if (! $s) {
+            return;
+        }
+
+        $propia = (int) $s->id_user === (int) $s->id_solicita;
+        $quien = $propia ? "{$s->nombre} pidió un carnet nuevo" : "{$s->solicita} pidió un carnet nuevo para {$s->nombre}";
+        $contenido = implode("\n", array_filter([
+            "{$quien} (documento {$s->documento}" . ($s->curso ? ", {$s->curso}" : '') . ').',
+            'Motivo: ' . (self::TIPOS[$s->tipo] ?? $s->tipo) . '.',
+            $s->observacion ? "Observación: «{$s->observacion}»" : null,
+            '',
+            'Atiéndela en Carnets institucionales, botón «Solicitudes».',
+        ], fn ($l) => $l !== null));
+
+        $administradores = Usuario::whereIn('perfil', PermisosPerfil::perfilesCon(Permiso::CARNETS))
+            ->where('estado', 'activo')->whereNotNull('correo')->pluck('correo')->filter()->all();
+        if ($administradores) {
+            $this->mail->send(array_values(array_unique($administradores)), new GenericMail(
+                "Solicitud de carnet: {$s->nombre}", $contenido, $this->url('/carnets'), 'Ver solicitudes',
+            ));
+        }
+
+        $this->acudientes($s, "Solicitud de carnet de {$s->nombre}", implode("\n", [
+            "Se registró una solicitud de carnet nuevo para {$s->nombre}.",
+            'Motivo: ' . (self::TIPOS[$s->tipo] ?? $s->tipo) . '.',
+            '',
+            'Te avisaremos por este medio cuando la institución la responda.',
+        ]));
+    }
+
+    private function avisarRespondida(int $idSolicitud): void
+    {
+        $s = $this->solicitud($idSolicitud);
+        if (! $s || $s->estado === 'PENDIENTE') {
+            return;
+        }
+
+        $resultado = $s->estado === 'ATENDIDA' ? 'atendida' : 'rechazada';
+        $respuesta = $s->respuesta ? "Respuesta: «{$s->respuesta}»" : null;
+        $propia = (int) $s->id_user === (int) $s->id_solicita;
+
+        if ($s->correo_solicita && $s->estado_solicita === 'activo') {
+            $this->mail->send($s->correo_solicita, new GenericMail(
+                "Tu solicitud de carnet fue {$resultado}",
+                implode("\n", array_filter([
+                    ($propia ? 'Tu solicitud de carnet nuevo' : "La solicitud de carnet que hiciste para {$s->nombre}") . " fue {$resultado}.",
+                    $respuesta,
+                ])),
+            ));
+        }
+
+        // Si la pidió el propio estudiante, sus acudientes igual se enteran por aquí.
+        $this->acudientes($s, "Solicitud de carnet de {$s->nombre}: {$resultado}", implode("\n", array_filter([
+            "La solicitud de carnet nuevo para {$s->nombre} fue {$resultado}.",
+            $respuesta,
+        ])));
+    }
+
+    /** Solo si el carnet es de un estudiante; copia al gestor, como toda notificación a las familias. */
+    private function acudientes(object $s, string $titulo, string $contenido): void
+    {
+        if (! in_array((int) $s->perfil, Perfil::idsDeTipo(TipoPerfil::ESTUDIANTE), true)) {
+            return;
+        }
+
+        $correos = Usuario::whereIn('id_user', EstudiantesPadre::where('id_estudiante', $s->id_user)->where('activo', 1)->pluck('id_acudiente'))
+            ->where('estado', 'activo')->whereNotNull('correo')->pluck('correo')->filter()->all();
+        if ($correos) {
+            $this->mail->send(array_values(array_unique($correos)), new GenericMail($titulo, $contenido), copiaGestor: true);
+        }
+    }
+
+    private function solicitud(int $id): ?object
+    {
+        $nombre = fn (string $t, string $como) => DB::raw("TRIM(CONCAT(COALESCE({$t}.nombre, ''), ' ', COALESCE({$t}.apellido, ''))) as {$como}");
+
+        return DB::table('carnet_solicitudes as s')
+            ->join('usuarios as u', 'u.id_user', '=', 's.id_user')
+            ->leftJoin('curso as c', 'c.id', '=', 'u.id_curso')
+            ->leftJoin('usuarios as q', 'q.id_user', '=', 's.id_solicita')
+            ->where('s.id', $id)
+            ->first(['s.id', 's.id_user', 's.id_solicita', 's.tipo', 's.observacion', 's.estado', 's.respuesta', 'u.documento', 'u.perfil',
+                'c.nombre as curso', 'q.correo as correo_solicita', 'q.estado as estado_solicita', $nombre('u', 'nombre'), $nombre('q', 'solicita')]);
+    }
+
+    private function url(string $ruta): string
+    {
+        return rtrim((string) config('app.frontend_url'), '/') . $ruta;
+    }
+}

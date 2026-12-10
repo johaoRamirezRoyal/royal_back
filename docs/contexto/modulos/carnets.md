@@ -110,6 +110,14 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
     el usuario, `seguimiento(null, 50, $idSolicita)`).
 - `listar` trae `solicitud_pendiente` (tipo de la PENDIENTE de cada persona, o null).
 - `emitir` deja ATENDIDA ("Carnet emitido") la pendiente de cada carnet que imprime.
+- **Correos** (`CarnetAvisos`, con `GenericMail` por `MailService::send`): al crear una solicitud,
+  a los usuarios activos de los perfiles con la 144 otorgada en `cron_permisos` (`perfilesCon`: el
+  Super Admin no cuenta; si nadie la tiene otorgada, ese aviso no le llega a nadie) y, si es de un
+  estudiante, a sus acudientes activos (vínculo activo en `estudiantes_padres`, con copia al
+  gestor). Al responderla (atender, rechazar o `emitir`, que la deja ATENDIDA con "Carnet emitido"):
+  a quien la pidió y a los acudientes. A los acudientes no les llega la observación (puede ser
+  interna), sí el tipo y la respuesta. Los avisos nunca lanzan: si fallan, solo queda en el log y
+  la solicitud sigue guardada. Test: `tests/Unit/Carnets/CarnetAvisosTest.php`.
 - Test: `tests/Unit/Carnets/SolicitudesCarnetTest.php`.
 
 ## Carga inicial de entregas (2026-12-10)

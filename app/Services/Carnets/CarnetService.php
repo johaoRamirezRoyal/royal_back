@@ -58,6 +58,7 @@ class CarnetService extends Service
         private FileStorageService $archivos,
         private AnioEscolarServices $anios,
         private CarnetPlantillaService $plantillas,
+        private CarnetAvisos $avisos,
     ) {
     }
 
@@ -251,9 +252,11 @@ class CarnetService extends Service
                 return [$u->id_user => $nuevo];
             }));
 
-            // Emitir resuelve la solicitud pendiente de cada uno (si la había).
-            DB::table('carnet_solicitudes')->whereIn('id_user', $usuarios->pluck('id_user'))->where('estado', 'PENDIENTE')
+            // Emitir resuelve la solicitud pendiente de cada uno (si la había) y se le avisa a quien la pidió.
+            $pendientes = DB::table('carnet_solicitudes')->whereIn('id_user', $usuarios->pluck('id_user'))->where('estado', 'PENDIENTE')->pluck('id');
+            DB::table('carnet_solicitudes')->whereIn('id', $pendientes)
                 ->update(['estado' => 'ATENDIDA', 'id_atiende' => $idUsuarioEmite, 'fecha_atencion' => $ahora, 'respuesta' => 'Carnet emitido']);
+            $pendientes->each(fn ($id) => $this->avisos->solicitudRespondida((int) $id));
 
             $vigencia = $this->vigencia();
             $plantillas = $this->plantillas->enUso();
@@ -539,6 +542,7 @@ class CarnetService extends Service
             'id_solicita' => $idSolicita,
             'fecha' => now(),
         ]);
+        $this->avisos->solicitudCreada($id);
 
         return ['error' => false, 'message' => 'Solicitud de carnet enviada', 'data' => ['id' => $id]];
     }
@@ -599,6 +603,10 @@ class CarnetService extends Service
             'id_atiende' => $idUsuario,
             'fecha_atencion' => now(),
         ]);
+
+        if ($total) {
+            $this->avisos->solicitudRespondida($id);
+        }
 
         return $total
             ? ['error' => false, 'message' => $estado === 'ATENDIDA' ? 'Solicitud atendida' : 'Solicitud rechazada', 'data' => null]

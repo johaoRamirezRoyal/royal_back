@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Carnets;
 
+use App\Services\Carnets\CarnetAvisos;
 use App\Services\Carnets\CarnetService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -53,6 +54,8 @@ class SolicitudesCarnetTest extends TestCase
         ]);
         DB::table('carnets')->insert(['id_user' => 1, 'estado' => 'ENTREGADO']);
 
+        // Los correos tienen su propio test (CarnetAvisosTest).
+        $this->mock(CarnetAvisos::class)->shouldIgnoreMissing();
         $this->servicio = app(CarnetService::class);
     }
 
