@@ -52,7 +52,7 @@ desempeños: academico_escala_valoracion ──< academico_escala_valoracion_niv
   `PUT /asistencia-manual` usan `sinNotas` (cualquier método, con grado), porque el boletín solo
   numérico también las lleva; `vistaCurso` de `NotasCuantitativasService` manda `observacion`,
   `asistencia` (`asistenciaDe`, ahora pública) y `puede.observar` / `puede.asistencia` (solo en
-  un nivel CUANTITATIVA; en AMBAS se escriben en la vista de referentes).
+  un nivel CUANTITATIVA; en AMBAS se escriben en la vista de referentes y aquí llegan null, sin consultarlas).
 - **Propósitos** (`academico_proposito`): nombre (120), descripción, orden (arrastrable), activo.
   No se borran: se desactivan. Uno desactivado sigue mostrándose en el plan si ya tiene referentes,
   pero no deja enviar ni aprobar.

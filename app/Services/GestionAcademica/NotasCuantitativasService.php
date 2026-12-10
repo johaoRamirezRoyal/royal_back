@@ -595,8 +595,9 @@ class NotasCuantitativasService extends Service
             // Solo numérico: la observación general y la asistencia del boletín se escriben aquí (en Ambas, en Referentes).
             $esDirector = $curso->id_director !== null && (int) $curso->id_director === $actor['id'];
             $editable = NotasService::periodoEditable($periodo);
-            $observaciones = ObservacionGeneral::whereIn('id_estudiante', $ids)->where('id_periodo_academico', $idPeriodo)->pluck('observacion', 'id_estudiante');
-            $asistencia = app(NotasService::class)->asistenciaDe(collect($ids), $periodo);
+            // En AMBAS no se muestran aquí: no se consultan (null).
+            $observaciones = $soloNumerica ? ObservacionGeneral::whereIn('id_estudiante', $ids)->where('id_periodo_academico', $idPeriodo)->pluck('observacion', 'id_estudiante') : collect();
+            $asistencia = $soloNumerica ? app(NotasService::class)->asistenciaDe(collect($ids), $periodo) : collect();
 
             // La leyenda, con el sistema que hoy tiene el nivel (cada planilla calcula con el suyo).
             $sistema = $curso->nivel?->id_sistema_evaluacion ? SistemaEvaluacion::with(['componentes', 'rangos'])->find($curso->nivel->id_sistema_evaluacion) : null;
@@ -638,7 +639,7 @@ class NotasCuantitativasService extends Service
                 })->values(),
                 'estudiantes' => $estudiantes->map(fn ($e) => collect($e)->only(['id_user', 'nombre', 'apellido', 'documento', 'foto_carnet', 'en_curso'])->all() + [
                     'observacion' => $observaciones[$e['id_user']] ?? null,
-                    'asistencia' => $asistencia[$e['id_user']],
+                    'asistencia' => $asistencia[$e['id_user']] ?? null,
                     // id_asignatura → resultado (solo las que tienen planilla).
                     'notas' => (object) $calculo->map(fn ($porEst) => $porEst[$e['id_user']]['resultado'])->all(),
                 ])->values(),
