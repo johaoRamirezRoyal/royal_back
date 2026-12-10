@@ -72,9 +72,9 @@ class PlanillaCuantitativaTest extends TestCase
             $t->string('estado'), $t->integer('perfil'),
         ]);
         $tabla('nivel_academico', fn (Blueprint $t) => [$t->string('nombre'), $t->string('metodo_calificacion'), $t->integer('id_sistema_evaluacion')->nullable()]);
-        $tabla('academico_grado', fn (Blueprint $t) => [$t->string('nombre'), $t->string('tipo_evaluacion')->default('REFERENTES')]);
+        $tabla('academico_grado', fn (Blueprint $t) => [$t->string('nombre'), $t->string('tipo_evaluacion')->default('REFERENTES'), $t->integer('orden')->default(0)]);
         $tabla('curso', fn (Blueprint $t) => [$t->string('nombre'), $t->integer('id_nivel'), $t->integer('id_grado')->nullable(), $t->integer('id_director')->nullable(), $t->boolean('activo')]);
-        $tabla('periodo_academico', fn (Blueprint $t) => [$t->string('nombre'), $t->date('fecha_inicio'), $t->date('fecha_fin'), $t->date('fecha_limite_notas')->nullable()]);
+        $tabla('periodo_academico', fn (Blueprint $t) => [$t->string('nombre'), $t->date('fecha_inicio'), $t->date('fecha_fin'), $t->date('fecha_limite_notas')->nullable(), $t->integer('id_anio_escolar')->nullable()]);
         $tabla('academico_asignatura', fn (Blueprint $t) => $t->string('nombre'));
         $tabla('academico_docente_asignatura', fn (Blueprint $t) => [$t->integer('id_docente'), $t->integer('id_asignatura'), $t->boolean('activo')]);
         $tabla('academico_carga_academica', fn (Blueprint $t) => [$t->integer('id_docente_asignatura'), $t->integer('id_curso'), $t->boolean('activo')]);
@@ -92,7 +92,7 @@ class PlanillaCuantitativaTest extends TestCase
         $tabla('academico_asistencia_estudiante', fn (Blueprint $t) => [$t->integer('id_asistencia_clase'), $t->integer('id_alumno'), $t->string('estado')]);
         $tabla('llegadas_tardes', fn (Blueprint $t) => [$t->integer('id_alumno'), $t->date('fecha'), $t->boolean('revocado')->default(false)]);
         $tabla('academico_asistencia_manual', fn (Blueprint $t) => [$t->integer('id_estudiante'), $t->integer('id_periodo_academico'), $t->integer('inasistencias')->nullable(), $t->integer('llegadas_tarde')->nullable(), $t->integer('id_curso')->nullable(), $t->integer('id_usuario')->nullable(), $t->timestamps()]);
-        $tabla('anio_escolar', fn (Blueprint $t) => [$t->integer('anio_inicio'), $t->integer('anio_fin')]);
+        $tabla('anio_escolar', fn (Blueprint $t) => [$t->integer('anio_inicio'), $t->integer('anio_fin'), $t->boolean('activo')->default(false)]);
         $tabla('academico_escala_valoracion_nivel', fn (Blueprint $t) => [$t->integer('id_escala'), $t->integer('id_nivel_academico')]);
         $tabla('academico_boletin', fn (Blueprint $t) => [$t->integer('id_cierre'), $t->integer('id_estudiante'), $t->integer('id_periodo_academico'), $t->integer('id_curso'), $t->text('datos'), $t->timestamps()]);
         $tabla('academico_cierre_periodo', fn (Blueprint $t) => [$t->integer('id_curso'), $t->integer('id_periodo_academico'), $t->integer('id_usuario'), $t->dateTime('fecha')->nullable()]);
@@ -307,6 +307,39 @@ class PlanillaCuantitativaTest extends TestCase
 
         $this->assertFalse($notas->reabrirCierre($coord, self::CURSO, self::PERIODO)['error']);
         $this->assertSame(0, DB::table('academico_cierre_periodo')->count());
+    }
+
+    public function test_registro_de_boletines_dice_quien_cierra_y_que_falta(): void
+    {
+        $notas = app(\App\Services\GestionAcademica\NotasService::class);
+        $coord = ['id' => self::DOCENTE, 'gestiona' => false, 'aprueba' => true, 'niveles' => null];
+        $curso = function (array $actor) use ($notas) {
+            $r = $notas->registroBoletines($actor, null, self::PERIODO);
+            $this->assertArrayHasKey('data', $r, $r['message']);
+
+            return collect($r['data']['cursos'])->firstWhere('id', self::CURSO);
+        };
+
+        // El registro elige el periodo dentro del año vigente.
+        DB::table('anio_escolar')->insert(['id' => 1, 'anio_inicio' => 2026, 'anio_fin' => 2027, 'activo' => true]);
+        DB::table('periodo_academico')->update(['id_anio_escolar' => 1]);
+
+        $c = $curso($coord);
+        $this->assertTrue($c['puede']);
+        $this->assertNull($c['cierre']);
+        $this->assertSame([['texto' => '2 estudiantes sin observación general', 'bloquea' => false]], $c['pendientes']);
+        $this->assertFalse($curso(['aprueba' => false] + $coord)['puede']);
+        $this->assertFalse($curso(['niveles' => [99]] + $coord)['puede'], '154 de otro nivel');
+
+        // Sin ninguna planilla: aviso (el cierre del nivel lo salta), no bloqueo.
+        DB::table('academico_planilla_cuantitativa')->update(['id_periodo_academico' => 999]);
+        $this->assertSame('Sin notas numéricas en el periodo (el cierre del nivel lo salta)', $curso($coord)['pendientes'][0]['texto']);
+        DB::table('academico_planilla_cuantitativa')->update(['id_periodo_academico' => self::PERIODO]);
+
+        $this->assertFalse($notas->cerrar($coord, self::CURSO, self::PERIODO)['error']);
+        $c = $curso($coord);
+        $this->assertSame(2, $c['cierre']['boletines']);
+        $this->assertSame([], $c['pendientes']);
     }
 
     public function test_quitar_en_lote_desactiva_las_que_tienen_notas_y_borra_las_demas(): void

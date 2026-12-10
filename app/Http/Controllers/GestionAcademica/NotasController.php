@@ -532,8 +532,11 @@ class NotasController extends Controller implements HasMiddleware
     {
         $q = $request->validate(['id_periodo' => ['nullable', 'integer'], 'id_anio' => ['nullable', 'integer']]);
 
+        $actor = $this->actor($request);
+
         return $this->apiResponse($this->service->registroBoletines(
-            self::boletinesDeTodos($request) ? null : $this->actor($request)['niveles'],
+            $actor,
+            self::boletinesDeTodos($request) ? null : $actor['niveles'],
             $q['id_periodo'] ?? null,
             $q['id_anio'] ?? null,
         ));

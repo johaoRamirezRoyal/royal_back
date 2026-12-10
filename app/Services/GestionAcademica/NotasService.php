@@ -2128,13 +2128,56 @@ class NotasService extends Service
 
     /** Boletines guardados de un curso en un periodo (vacío si no está cerrado), por apellido, y las firmas. */
     /**
-     * Registro de boletines de un periodo: cada curso cualitativo (de los niveles de quien pide; null
+     * Lo que le falta a cada curso sin cerrar, para el Registro de boletines. bloquea: el cierre lo
+     * rechaza (referentes sin aprobar); lo demás es aviso (un curso solo numérico sin planilla se
+     * puede cerrar solo, decisión 5, pero el cierre del nivel lo salta). Consultas fijas, no por curso.
+     *
+     * @return Collection<int, array<int, array{texto: string, bloquea: bool}>> por id_curso
+     */
+    private function pendientesDeCierre(Collection $cursos, int $idPeriodo): Collection
+    {
+        if ($cursos->isEmpty()) {
+            return collect();
+        }
+        $ids = $cursos->pluck('id');
+        // Cada consulta solo si algún curso la necesita.
+        $aprobados = $cursos->contains(fn (Cursos $c) => self::conReferentes($c))
+            ? ReferentePlan::where('id_periodo_academico', $idPeriodo)->where('estado', ReferentePlan::APROBADO)->pluck('id_grado')->flip()
+            : collect();
+        $conPlanilla = ! $cursos->contains(fn (Cursos $c) => self::soloNumerico($c)) ? collect() : DB::table('academico_planilla_cuantitativa')->where('id_periodo_academico', $idPeriodo)->whereIn('id_curso', $ids)->distinct()->pluck('id_curso')->flip();
+        // shortcut: cuenta los estudiantes que hoy están en el curso (no los que se cambiaron a mitad
+        // de periodo, que sí salen en el boletín); para un aviso basta. Exacto: estudiantesDe por curso.
+        $estudiantes = Usuario::whereIn('perfil', Perfil::idsDeTipo(TipoPerfil::ESTUDIANTE))->where('estado', 'activo')
+            ->whereIn('id_curso', $ids)->selectRaw('id_curso, count(*) as n')->groupBy('id_curso')->pluck('n', 'id_curso');
+        $observaciones = ObservacionGeneral::where('id_periodo_academico', $idPeriodo)->whereIn('id_curso', $ids)
+            ->selectRaw('id_curso, count(*) as n')->groupBy('id_curso')->pluck('n', 'id_curso');
+
+        return $cursos->mapWithKeys(function (Cursos $c) use ($aprobados, $conPlanilla, $estudiantes, $observaciones) {
+            $p = [];
+            if (self::conReferentes($c) && ! $aprobados->has($c->id_grado)) {
+                $p[] = ['texto' => "Referentes de {$c->grado?->nombre} sin aprobar", 'bloquea' => true];
+            }
+            if (self::soloNumerico($c) && ! $conPlanilla->has($c->id)) {
+                $p[] = ['texto' => 'Sin notas numéricas en el periodo (el cierre del nivel lo salta)', 'bloquea' => false];
+            }
+            $faltan = max(0, (int) ($estudiantes[$c->id] ?? 0) - (int) ($observaciones[$c->id] ?? 0));
+            if ($faltan > 0) {
+                $p[] = ['texto' => $faltan === 1 ? '1 estudiante sin observación general' : "{$faltan} estudiantes sin observación general", 'bloquea' => false];
+            }
+
+            return [$c->id => $p];
+        });
+    }
+
+    /**
+     * Registro de boletines de un periodo: cada curso con notas (de los niveles de quien pide; null
      * = todos) con su cierre (fecha, quién, cuántos boletines guardó) o sin cerrar. Un curso que se
-     * cerró y luego se desactivó también sale (sus boletines existen).
+     * cerró y luego se desactivó también sale (sus boletines existen). `puede`: cerrar o reabrir
+     * (154 del nivel); `pendientes`: lo que le falta a un curso sin cerrar (pendientesDeCierre).
      * `$idAnio`: el año escolar (sin él, el del periodo pedido o el vigente). En un año que no es el
      * vigente solo salen los cursos cerrados: los demás ya no se pueden cerrar ni previsualizar.
      */
-    public function registroBoletines(?array $niveles, ?int $idPeriodo, ?int $idAnio = null): array
+    public function registroBoletines(array $actor, ?array $niveles, ?int $idPeriodo, ?int $idAnio = null): array
     {
         try {
             ['anios' => $anios, 'id_anio' => $idAnio, 'vigente' => $vigente, 'periodos' => $periodos, 'id_periodo' => $idPeriodo] = $this->anioYPeriodo($idPeriodo, $idAnio);
@@ -2155,6 +2198,7 @@ class NotasService extends Service
             if ($idAnio !== $vigente) {
                 $cursos = $cursos->filter(fn (Cursos $c) => $cierres->has($c->id));
             }
+            $pendientes = $idPeriodo ? $this->pendientesDeCierre($cursos->reject(fn (Cursos $c) => $cierres->has($c->id)), $idPeriodo) : collect();
 
             return ['error' => false, 'message' => 'Registro de boletines', 'data' => [
                 'anios' => $anios,
@@ -2171,6 +2215,10 @@ class NotasService extends Service
                         'usuario' => self::nombreDe($ci->usuario),
                         'boletines' => (int) ($boletines[$c->id] ?? 0),
                     ] : null,
+                    // Cerrar o reabrir este curso (y el nivel): 154 de su nivel, como en Notas del curso.
+                    'puede' => self::apruebaEnNivel($actor, $c),
+                    // Sin cerrar: lo que falta (bloquea = el cierre lo rechaza o el cierre del nivel lo salta).
+                    'pendientes' => $pendientes->get($c->id, []),
                 ])->values(),
             ]];
         } catch (Throwable $e) {
