@@ -48,7 +48,11 @@ desempeños: academico_escala_valoracion ──< academico_escala_valoracion_niv
 - **Método por nivel académico** (`nivel_academico.metodo_calificacion`): `CUALITATIVA`,
   `CUANTITATIVA` (aún no construida) o `AMBAS`. Lo cualitativo aplica solo a cursos **con grado** de
   niveles `CUALITATIVA`/`AMBAS` (`NivelAcademico::califCualitativa`): `sinCualitativa` rechaza los
-  endpoints de un curso sin grado ("Asígnaselo en Cursos").
+  endpoints de un curso sin grado ("Asígnaselo en Cursos"). Excepción: `PUT /observaciones` y
+  `PUT /asistencia-manual` usan `sinNotas` (cualquier método, con grado), porque el boletín solo
+  numérico también las lleva; `vistaCurso` de `NotasCuantitativasService` manda `observacion`,
+  `asistencia` (`asistenciaDe`, ahora pública) y `puede.observar` / `puede.asistencia` (solo en
+  un nivel CUANTITATIVA; en AMBAS se escriben en la vista de referentes).
 - **Propósitos** (`academico_proposito`): nombre (120), descripción, orden (arrastrable), activo.
   No se borran: se desactivan. Uno desactivado sigue mostrándose en el plan si ya tiene referentes,
   pero no deja enviar ni aprobar.
@@ -511,5 +515,4 @@ conservando el ajuste. El periodo de prueba no había empezado: se movieron `fec
 - **PDF del boletín en el servidor** (para mandarlo por correo o dárselo al acudiente):
   `DocumentoPdfService::generar('boletin', ['boletines' => [$datos]], $correo)` y `pnpm
   build:documentos` para que `render.cjs` lo incluya. Hoy no hace falta: lo arma el navegador.
-- Parte cuantitativa: en un nivel solo Cuantitativa, las observaciones generales y la asistencia a
-  mano (hoy esas rutas son de la parte cualitativa, `sinCualitativa`). Vista del acudiente / estudiante.
+- Parte cuantitativa: vista del acudiente / estudiante.

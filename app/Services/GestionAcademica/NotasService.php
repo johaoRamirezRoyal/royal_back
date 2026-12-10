@@ -1494,7 +1494,7 @@ class NotasService extends Service
      */
     public function guardarObservaciones(int $idDocente, int $idCurso, int $idPeriodo, array $observaciones): array
     {
-        if ($error = $this->sinCualitativa($idCurso) ?? $this->validarVentana($idPeriodo) ?? self::errorSiCerrado($idCurso, $idPeriodo)) {
+        if ($error = $this->sinNotas($idCurso) ?? $this->validarVentana($idPeriodo) ?? self::errorSiCerrado($idCurso, $idPeriodo)) {
             return $error;
         }
         if (! $this->dirige($idDocente, $idCurso)) {
@@ -1534,7 +1534,7 @@ class NotasService extends Service
      */
     public function guardarAsistenciaManual(array $actor, int $idCurso, int $idPeriodo, array $estudiantes): array
     {
-        if ($error = $this->sinCualitativa($idCurso) ?? self::errorSiCerrado($idCurso, $idPeriodo)) {
+        if ($error = $this->sinNotas($idCurso) ?? self::errorSiCerrado($idCurso, $idPeriodo)) {
             return $error;
         }
 
@@ -1787,7 +1787,7 @@ class NotasService extends Service
      *
      * @return Collection<int, array{inasistencias: ?int, inasistencias_registradas: ?int, inasistencias_manual: ?int, llegadas_tarde: ?int, llegadas_registradas: ?int, llegadas_manual: ?int}>
      */
-    private function asistenciaDe(Collection $idsEstudiante, PeriodoAcademico $periodo): Collection
+    public function asistenciaDe(Collection $idsEstudiante, PeriodoAcademico $periodo): Collection
     {
         $clases = DB::table('academico_asistencia_estudiante as ae')
             ->join('academico_asistencia_clase as ac', 'ac.id', '=', 'ae.id_asistencia_clase')

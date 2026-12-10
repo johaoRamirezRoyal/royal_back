@@ -10,6 +10,7 @@ use App\Models\GestionAcademica\DefinitivaAjuste;
 use App\Models\GestionAcademica\EscalaValoracion;
 use App\Models\GestionAcademica\NotaCuantitativa;
 use App\Models\GestionAcademica\NotaCuantitativaHistorial;
+use App\Models\GestionAcademica\ObservacionGeneral;
 use App\Models\GestionAcademica\PlanillaCuantitativa;
 use App\Models\GestionAcademica\SistemaEvaluacion;
 use App\Models\GestionAcademica\SistemaEvaluacionComponente;
@@ -591,6 +592,11 @@ class NotasCuantitativasService extends Service
             // Solo numérico: el cierre se hace aquí. En AMBAS se cierra desde la parte cualitativa (plan aprobado).
             $soloNumerica = $curso->nivel?->metodo_calificacion === NivelAcademico::CUANTITATIVA;
             $n = fn (?int $c) => CalculoCuantitativo::aNumero($c);
+            // Solo numérico: la observación general y la asistencia del boletín se escriben aquí (en Ambas, en Referentes).
+            $esDirector = $curso->id_director !== null && (int) $curso->id_director === $actor['id'];
+            $editable = NotasService::periodoEditable($periodo);
+            $observaciones = ObservacionGeneral::whereIn('id_estudiante', $ids)->where('id_periodo_academico', $idPeriodo)->pluck('observacion', 'id_estudiante');
+            $asistencia = app(NotasService::class)->asistenciaDe(collect($ids), $periodo);
 
             // La leyenda, con el sistema que hoy tiene el nivel (cada planilla calcula con el suyo).
             $sistema = $curso->nivel?->id_sistema_evaluacion ? SistemaEvaluacion::with(['componentes', 'rangos'])->find($curso->nivel->id_sistema_evaluacion) : null;
@@ -609,6 +615,9 @@ class NotasCuantitativasService extends Service
                     // 154 del nivel (como el cierre cualitativo); sin plan que aprobar.
                     'cerrar' => $soloNumerica && $aprueba && ! $cerrado,
                     'reabrir_cierre' => $soloNumerica && $aprueba && $cerrado,
+                    // Como en Notas del curso de referentes: observar el director en plazo; asistencia también 154.
+                    'observar' => $soloNumerica && $esDirector && $editable && ! $cerrado,
+                    'asistencia' => $soloNumerica && (($esDirector && $editable) || $aprueba) && ! $cerrado,
                 ],
                 'rangos' => $leyenda ? array_map(fn ($r) => [
                     'id_escala' => $r['id_escala'], 'nombre' => collect($leyenda['rangos'])->firstWhere('id_escala', $r['id_escala'])['nombre'] ?? '—',
@@ -628,6 +637,8 @@ class NotasCuantitativasService extends Service
                     ];
                 })->values(),
                 'estudiantes' => $estudiantes->map(fn ($e) => collect($e)->only(['id_user', 'nombre', 'apellido', 'documento', 'foto_carnet', 'en_curso'])->all() + [
+                    'observacion' => $observaciones[$e['id_user']] ?? null,
+                    'asistencia' => $asistencia[$e['id_user']],
                     // id_asignatura → resultado (solo las que tienen planilla).
                     'notas' => (object) $calculo->map(fn ($porEst) => $porEst[$e['id_user']]['resultado'])->all(),
                 ])->values(),

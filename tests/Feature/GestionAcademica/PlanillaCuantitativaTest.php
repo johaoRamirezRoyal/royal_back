@@ -81,7 +81,8 @@ class PlanillaCuantitativaTest extends TestCase
         foreach (['academico_valoracion_referente', 'academico_valoracion_descriptiva'] as $t) {
             $tabla($t, fn (Blueprint $t) => [$t->integer('id_curso'), $t->integer('id_periodo_academico'), $t->integer('id_estudiante'), $t->integer('id_referente')->nullable()]);
         }
-        $tabla('academico_observacion_general', fn (Blueprint $t) => [$t->integer('id_curso'), $t->integer('id_periodo_academico'), $t->integer('id_estudiante'), $t->text('observacion')->nullable()]);
+        $tabla('firmas', fn (Blueprint $t) => [$t->integer('id_user'), $t->string('url')->nullable(), $t->boolean('activo')]);
+        $tabla('academico_observacion_general', fn (Blueprint $t) => [$t->integer('id_curso'), $t->integer('id_periodo_academico'), $t->integer('id_estudiante'), $t->text('observacion')->nullable(), $t->integer('id_docente')->nullable(), $t->timestamps()]);
         // Lo que lee el cierre (fotosDelCurso): referentes (ninguno en un nivel solo numérico), asistencia, año y boletines.
         $tabla('academico_referente', fn (Blueprint $t) => [$t->integer('id_grado'), $t->integer('id_periodo_academico'), $t->integer('id_asignatura'), $t->integer('id_proposito'), $t->integer('id_padre')->nullable(), $t->text('descripcion'), $t->integer('orden')->default(0)]);
         $tabla('academico_observacion_referente', fn (Blueprint $t) => [$t->integer('id_estudiante'), $t->integer('id_referente'), $t->text('observacion')]);
@@ -90,7 +91,7 @@ class PlanillaCuantitativaTest extends TestCase
         $tabla('academico_asistencia_clase', fn (Blueprint $t) => $t->date('fecha'));
         $tabla('academico_asistencia_estudiante', fn (Blueprint $t) => [$t->integer('id_asistencia_clase'), $t->integer('id_alumno'), $t->string('estado')]);
         $tabla('llegadas_tardes', fn (Blueprint $t) => [$t->integer('id_alumno'), $t->date('fecha'), $t->boolean('revocado')->default(false)]);
-        $tabla('academico_asistencia_manual', fn (Blueprint $t) => [$t->integer('id_estudiante'), $t->integer('id_periodo_academico'), $t->integer('inasistencias')->nullable(), $t->integer('llegadas_tarde')->nullable()]);
+        $tabla('academico_asistencia_manual', fn (Blueprint $t) => [$t->integer('id_estudiante'), $t->integer('id_periodo_academico'), $t->integer('inasistencias')->nullable(), $t->integer('llegadas_tarde')->nullable(), $t->integer('id_curso')->nullable(), $t->integer('id_usuario')->nullable(), $t->timestamps()]);
         $tabla('anio_escolar', fn (Blueprint $t) => [$t->integer('anio_inicio'), $t->integer('anio_fin')]);
         $tabla('academico_escala_valoracion_nivel', fn (Blueprint $t) => [$t->integer('id_escala'), $t->integer('id_nivel_academico')]);
         $tabla('academico_boletin', fn (Blueprint $t) => [$t->integer('id_cierre'), $t->integer('id_estudiante'), $t->integer('id_periodo_academico'), $t->integer('id_curso'), $t->text('datos'), $t->timestamps()]);
@@ -261,9 +262,23 @@ class PlanillaCuantitativaTest extends TestCase
     public function test_cierre_de_un_nivel_solo_numerico(): void
     {
         $this->guardar([[self::E1, $this->a1, '4'], [self::E1, $this->a2, '4'], [self::E1, $this->b1, '4']]);
-        DB::table('academico_observacion_general')->insert(['id_curso' => self::CURSO, 'id_periodo_academico' => self::PERIODO, 'id_estudiante' => self::E1, 'observacion' => 'Muy bien.']);
         $notas = app(\App\Services\GestionAcademica\NotasService::class);
         $coord = ['id' => self::DOCENTE, 'gestiona' => false, 'aprueba' => true, 'niveles' => null];
+
+        // Sin parte cualitativa, el director escribe la observación y la asistencia del boletín en la vista numérica.
+        DB::table('curso')->where('id', self::CURSO)->update(['id_director' => self::DOCENTE]);
+        DB::table('nivel_academico')->update(['id_sistema_evaluacion' => null]); // la leyenda viva no se prueba aquí (el esquema no tiene sistemas)
+        $r = $notas->guardarObservaciones(self::DOCENTE, self::CURSO, self::PERIODO, [['id_estudiante' => self::E1, 'observacion' => 'Muy bien.']]);
+        $this->assertFalse($r['error'], $r['message']);
+        $r = $notas->guardarAsistenciaManual($coord, self::CURSO, self::PERIODO, [['id_estudiante' => self::E1, 'inasistencias' => 2, 'llegadas_tarde' => null]]);
+        $this->assertFalse($r['error'], $r['message']);
+        $v = $this->s->vistaCurso($coord, self::CURSO, self::PERIODO);
+        $this->assertArrayHasKey('data', $v, $v['message']);
+        $v = $v['data'];
+        $this->assertTrue($v['puede']['observar']);
+        $this->assertTrue($v['puede']['asistencia']);
+        $this->assertSame('Muy bien.', $v['estudiantes'][0]['observacion']);
+        $this->assertSame(2, $v['estudiantes'][0]['asistencia']['inasistencias']);
 
         $this->assertTrue($notas->cerrar(['id' => self::DOCENTE, 'gestiona' => false, 'aprueba' => false, 'niveles' => []], self::CURSO, self::PERIODO)['error']);
 
@@ -280,12 +295,15 @@ class PlanillaCuantitativaTest extends TestCase
         $this->assertArrayNotHasKey('propositos', $e1);
         $this->assertSame('Muy bien.', $e1['observacion_general']);
         $this->assertSame(1, $e1['numero_lista']);
+        $this->assertSame(2, $e1['inasistencias']);
         $this->assertEquals(4, $e1['cuantitativa']['asignaturas'][0]['definitiva']);
         $this->assertNull($fotos[self::E2]['datos']['cuantitativa']['asignaturas'][0]['definitiva']);
 
         // Cerrado: ni notas ni otro cierre.
         $this->assertTrue($this->guardar([[self::E2, $this->a1, '3']])['error']);
         $this->assertTrue($notas->cerrar($coord, self::CURSO, self::PERIODO)['error']);
+        $this->assertFalse($this->s->vistaCurso($coord, self::CURSO, self::PERIODO)['data']['puede']['observar']);
+        $this->assertTrue($notas->guardarObservaciones(self::DOCENTE, self::CURSO, self::PERIODO, [['id_estudiante' => self::E1, 'observacion' => 'Otra.']])['error']);
 
         $this->assertFalse($notas->reabrirCierre($coord, self::CURSO, self::PERIODO)['error']);
         $this->assertSame(0, DB::table('academico_cierre_periodo')->count());
