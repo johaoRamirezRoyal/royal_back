@@ -29,7 +29,7 @@ use Illuminate\Validation\Rule;
  */
 class NotasController extends Controller implements HasMiddleware
 {
-    private const REFERENTES = [Permiso::REFERENTES_GESTIONAR, Permiso::REFERENTES_APROBAR];
+    private const REFERENTES = [Permiso::NOTAS_GESTIONAR, Permiso::NOTAS_COORDINAR];
 
     /** Registro de boletines: 172 su nivel, 173 todos los niveles. */
     private const BOLETINES = [Permiso::BOLETINES_NIVEL, Permiso::BOLETINES_TODOS];
@@ -49,9 +49,9 @@ class NotasController extends Controller implements HasMiddleware
             // Las fotos del curso también las bajan 172 (su nivel) y 173 (todos) desde el Registro de boletines.
             new Middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...self::REFERENTES, ...self::BOLETINES], [TipoPerfil::DOCENTE]), only: ['boletinesCurso']),
             // Asistencia del boletín a mano: el director (tipo Docente) o 154; el service afina.
-            new Middleware(Permiso::ruta([Permiso::REFERENTES_APROBAR], [TipoPerfil::DOCENTE]), only: ['guardarAsistenciaManual']),
+            new Middleware(Permiso::ruta([Permiso::NOTAS_COORDINAR], [TipoPerfil::DOCENTE]), only: ['guardarAsistenciaManual']),
             new Middleware(Permiso::ruta([], [TipoPerfil::DOCENTE]), only: ['misCursos', 'planilla', 'guardarPlanilla', 'planillaCuantitativa', 'guardarPlanillaCuantitativa', 'crearActividad', 'editarActividad', 'quitarActividades', 'planillaDescriptiva', 'guardarPlanillaDescriptiva', 'guardarObservaciones']),
-            new Middleware(Permiso::ruta([Permiso::REFERENTES_APROBAR]), only: ['ajustar', 'ajustarCuantitativa', 'cerrar', 'cerrarNivel', 'reabrirCierre']),
+            new Middleware(Permiso::ruta([Permiso::NOTAS_COORDINAR]), only: ['ajustar', 'ajustarCuantitativa', 'cerrar', 'cerrarNivel', 'reabrirCierre']),
             new Middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...self::REFERENTES]), only: ['filtrosCursos']),
             new Middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...self::REFERENTES, ...self::BOLETINES]), only: ['registroBoletines']),
         ];
@@ -69,8 +69,8 @@ class NotasController extends Controller implements HasMiddleware
 
         return [
             'id' => $id,
-            'gestiona' => PermisosPerfil::tiene($request, Permiso::REFERENTES_GESTIONAR),
-            'aprueba' => PermisosPerfil::tiene($request, Permiso::REFERENTES_APROBAR),
+            'gestiona' => PermisosPerfil::tiene($request, Permiso::NOTAS_GESTIONAR),
+            'aprueba' => PermisosPerfil::tiene($request, Permiso::NOTAS_COORDINAR),
             'niveles' => PermisosPerfil::tiene($request, Permiso::GESTION_ACADEMICA) ? null : $this->service->nivelesDeUsuario($id),
         ];
     }

@@ -99,15 +99,15 @@ desempeños: academico_escala_valoracion ──< academico_escala_valoracion_niv
     todos los envíos: cada docente vuelve a enviar. Se puede enviar una asignatura sin referentes.
     `gradosDelNivel` da `asignaturas_total` / `asignaturas_enviadas`. (2026-11-17; antes enviaba
     quien gestiona el plan completo.)
-  - Opción **153** "Gestionar referentes": edita todas las asignaturas en los grados de su nivel (no
+  - Opción **153** "Notas: gestionar (su nivel)" (antes "Gestionar referentes"; `Permiso::NOTAS_GESTIONAR`): edita todas las asignaturas en los grados de su nivel (no
     envía, salvo que también tenga carga en el grado).
-  - Opción **154** "Aprobar referentes": además aprueba (en revisión o, directamente, en borrador o
+  - Opción **154** "Notas: coordinar y cerrar periodo (su nivel)" (antes "Aprobar referentes"; `Permiso::NOTAS_COORDINAR`): además aprueba (en revisión o, directamente, en borrador o
     devuelto sin esperar los envíos: el seguimiento anota "Aprobados sin pasar por revisión" y las
     asignaturas sin enviar; exige al menos un referente), devuelve (en revisión) y reabre (aprobado);
     en revisión es el único que edita.
   - 153 y 154 editan y reabren también en un **periodo pasado** (ver "Plazos"); el plazo solo
     limita a los docentes.
-  - Opciones **172** / **173** "Ver registro de boletines" (2026-11-18): solo el Registro de
+  - Opciones **172** / **173** "Notas: registro de boletines (su nivel / todos los niveles)" (2026-11-18): solo el Registro de
     boletines y la descarga de las fotos del curso (`GET /boletines`, también la vista previa
     `vista_previa=1` de un curso sin cerrar, desde el 2026-11-20); 172 en su nivel, 173 en
     todos. No dan acceso a Notas del curso ni a Referentes.
@@ -439,8 +439,12 @@ Royal; cada colegio lo define en `perfiles.tipo`).
 - `POST /cierre` y `DELETE /cierre`: `{ id_curso, id_periodo }`.
 
 Opciones (módulo 14, no otorgadas a ningún perfil; se asignan en `/permisos`):
-**152** "Gestión Académica — Consultar notas", **153** "Gestionar referentes", **154** "Aprobar
-referentes". En producción el 149 y el 150 ya son de otros módulos: por eso no se usan.
+**152** "Gestión Académica — Notas: consultar (todos los cursos)", **153** "… Notas: gestionar (su
+nivel)", **154** "… Notas: coordinar y cerrar periodo (su nivel)", **172**/**173** "… Notas: registro
+de boletines (su nivel / todos los niveles)". Nombres generales desde 2026-12-10
+(`2026_12_10_100000_renombrar_opciones_notas`: solo cambia `cron_opciones.nombre`; antes "Consultar
+notas", "Gestionar referentes", "Aprobar referentes" y "Ver registro de boletines"), porque ya no son
+solo de referentes. En producción el 149 y el 150 ya son de otros módulos: por eso no se usan.
 
 ## Migraciones (en `migraciones_sql.sql`)
 

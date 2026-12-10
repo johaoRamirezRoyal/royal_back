@@ -89,11 +89,12 @@ final class Permiso
     public const MIS_AREAS_COMUNES_CON_AREAS = 149;     // "Mis áreas comunes — Ver áreas del bloque" (complemento de la 119)
     public const SEGURIDAD_SOCIAL = 150;                // "Gestión Humana — Seguridad social de trabajadores" (EPS/AFP/ARL de quien tiene curso de altura)
     // 151 libre en producción.
-    public const NOTAS_CONSULTAR = 152;                 // "Gestión Académica — Consultar notas" (solo lectura, cualquier curso)
-    public const REFERENTES_GESTIONAR = 153;            // "Gestión Académica — Gestionar referentes" (editar los de todas las asignaturas, grados de su nivel; enviar lo hace cada docente)
-    public const REFERENTES_APROBAR = 154;              // "Gestión Académica — Aprobar referentes" (aprobar, también directo, devolver y reabrir; editar y ajustar finales; cerrar el periodo; su nivel)
-    public const BOLETINES_NIVEL = 172;                 // "Gestión Académica — Ver registro de boletines (su nivel)" (registro y PDF de los cursos de su nivel)
-    public const BOLETINES_TODOS = 173;                 // "Gestión Académica — Ver registro de boletines (todos los niveles)"
+    // Notas (nombres generales desde 2026-12-10, migración renombrar_opciones_notas).
+    public const NOTAS_CONSULTAR = 152;                 // "Gestión Académica — Notas: consultar (todos los cursos)" (solo lectura, cualquier curso)
+    public const NOTAS_GESTIONAR = 153;                 // "Gestión Académica — Notas: gestionar (su nivel)" (editar los referentes de todas las asignaturas de los grados de su nivel; ver sus cursos; enviar lo hace cada docente)
+    public const NOTAS_COORDINAR = 154;                 // "Gestión Académica — Notas: coordinar y cerrar periodo (su nivel)" (aprobar, devolver y reabrir referentes; ajustar desempeños y definitivas; asistencia del boletín; cerrar y reabrir el periodo)
+    public const BOLETINES_NIVEL = 172;                 // "Gestión Académica — Notas: registro de boletines (su nivel)" (registro y PDF de los cursos de su nivel)
+    public const BOLETINES_TODOS = 173;                 // "Gestión Académica — Notas: registro de boletines (todos los niveles)"
     // Fase 3: lo que antes decidía un número de perfil (2026_11_10_110000_seed_opciones_roles).
     public const COORDINACION_NIVEL = 155;              // "Coordinación de nivel — Gestiona solo su nivel" (antes perfil 26; restrictiva)
     public const DIRECCION_ADMINISTRATIVA = 156;        // "Dirección administrativa — Gestiona los niveles administrativos" (antes perfil 7; restrictiva)

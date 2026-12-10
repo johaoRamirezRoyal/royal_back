@@ -530,7 +530,7 @@ Route::prefix('actas')->group(function () {
  */
 Route::prefix('/notas')->group(function () {
     $escala = Permiso::ruta([Permiso::GESTION_ACADEMICA]);
-    $referentes = [Permiso::REFERENTES_GESTIONAR, Permiso::REFERENTES_APROBAR];
+    $referentes = [Permiso::NOTAS_GESTIONAR, Permiso::NOTAS_COORDINAR];
 
     Route::get('/escalas', [NotasController::class, 'listarEscalas'])->middleware($escala);
     Route::post('/escalas', [NotasController::class, 'crearEscala'])->middleware($escala);
@@ -562,7 +562,7 @@ Route::prefix('/notas')->group(function () {
 
     // Calificación: el docente en sus asignaturas; el director de grupo y el coordinador ven el curso.
     $docente = Permiso::ruta([], [TipoPerfil::DOCENTE]);
-    $aprueba = Permiso::ruta([Permiso::REFERENTES_APROBAR]);
+    $aprueba = Permiso::ruta([Permiso::NOTAS_COORDINAR]);
     Route::get('/mis-cursos', [NotasController::class, 'misCursos'])->middleware($docente);
     Route::get('/planilla', [NotasController::class, 'planilla'])->middleware($docente);
     Route::put('/planilla', [NotasController::class, 'guardarPlanilla'])->middleware($docente);
@@ -579,12 +579,12 @@ Route::prefix('/notas')->group(function () {
     // Notas del curso, parte numérica (como /curso) y ajuste de la definitiva (154 del nivel, con motivo).
     Route::get('/curso-cuantitativo', [NotasController::class, 'vistaCursoCuantitativa'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...$referentes], [TipoPerfil::DOCENTE]));
     Route::get('/historial-cuantitativo', [NotasController::class, 'historialCuantitativo'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...$referentes], [TipoPerfil::DOCENTE]));
-    Route::put('/ajuste-cuantitativo', [NotasController::class, 'ajustarCuantitativa'])->middleware(Permiso::ruta([Permiso::REFERENTES_APROBAR]));
+    Route::put('/ajuste-cuantitativo', [NotasController::class, 'ajustarCuantitativa'])->middleware(Permiso::ruta([Permiso::NOTAS_COORDINAR]));
     Route::get('/cursos', [NotasController::class, 'filtrosCursos'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...$referentes]));
     Route::get('/curso', [NotasController::class, 'vistaCurso'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::NOTAS_CONSULTAR, ...$referentes], [TipoPerfil::DOCENTE]));
     Route::put('/observaciones', [NotasController::class, 'guardarObservaciones'])->middleware($docente);
     // Inasistencias y llegadas tarde del boletín a mano (solo donde no hay registros): director o 154.
-    Route::put('/asistencia-manual', [NotasController::class, 'guardarAsistenciaManual'])->middleware(Permiso::ruta([Permiso::REFERENTES_APROBAR], [TipoPerfil::DOCENTE]));
+    Route::put('/asistencia-manual', [NotasController::class, 'guardarAsistenciaManual'])->middleware(Permiso::ruta([Permiso::NOTAS_COORDINAR], [TipoPerfil::DOCENTE]));
     Route::put('/ajuste', [NotasController::class, 'ajustar'])->middleware($aprueba);
     Route::post('/cierre', [NotasController::class, 'cerrar'])->middleware($aprueba);
     // Cierre general: todos los cursos cualitativos del nivel en el periodo.
