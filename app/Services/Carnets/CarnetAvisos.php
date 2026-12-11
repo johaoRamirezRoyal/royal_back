@@ -2,11 +2,8 @@
 
 namespace App\Services\Carnets;
 
-use App\Enums\TipoPerfil;
 use App\Enums\Mails;
 use App\Mail\GenericMail;
-use App\Models\Estudiantes\EstudiantesPadre;
-use App\Models\Usuarios\Perfil;
 use App\Models\Usuarios\Usuario;
 use App\Services\GestionAcademica\NotasService;
 use App\Services\MailService;
@@ -16,17 +13,16 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Correos de las solicitudes de carnet:
- * - al crearla: a quienes administran los carnets (opción 144), a quienes cobran la reposición (232, o
- *   231 del nivel del estudiante) y, si es de un estudiante, a sus acudientes;
- * - al responderla (atender, rechazar o emitir el carnet): a quien la pidió y a los acudientes; del
- *   rechazo, a la familia solo que se canceló y que no debe pagar (sin la razón);
- * - al confirmar el pago de la reposición o exentarla: a quien la pidió, a los acudientes y a quienes
- *   imprimen (144), que ya pueden imprimirla.
+ * Correos de las solicitudes de carnet. Todo es interno: a los acudientes no se les escribe (la
+ * institución lo maneja con la familia por sus medios).
+ * - al crearla: al encargado de Carnets (grupo «Carnets institucionales» + 144) y a quienes cobran la
+ *   reposición (232, o 231 del nivel del estudiante);
+ * - al responderla (atender, rechazar o emitir el carnet): a quien la pidió, con la respuesta o la razón;
+ * - al confirmar el pago de la reposición o exentarla: a quien la pidió y al encargado, que ya puede
+ *   imprimirla.
  *
  * Nunca lanzan: la solicitud ya quedó guardada y un aviso que falla (consulta o correo) solo se
- * registra en el log. A los acudientes no les llega la observación (la escribe el personal y puede
- * ser interna), salvo con el tipo «Otro», donde la descripción es el motivo; sí el tipo y la respuesta.
+ * registra en el log.
  */
 class CarnetAvisos
 {
@@ -137,15 +133,6 @@ class CarnetAvisos
                 ));
             }
         }
-
-        $this->acudientes($s, "Solicitud de carnet de {$s->nombre}", implode("\n", array_filter([
-            "Se registró una solicitud de carnet nuevo para {$s->nombre}.",
-            // Con «Otro» el tipo no dice nada: la descripción (obligatoria) es el motivo.
-            $s->tipo === 'OTRO' && $s->observacion ? "Motivo: {$s->observacion}" : 'Motivo: ' . (self::TIPOS[$s->tipo] ?? $s->tipo) . '.',
-            $s->valor !== null ? 'Valor de la reposición: ' . $this->pesos($s->valor) . '. El carnet se imprime cuando la institución confirme el pago.' : null,
-            '',
-            'Te avisaremos por este medio cuando se atienda.',
-        ], fn ($l) => $l !== null)));
     }
 
     private function avisarRespondida(int $idSolicitud): void
@@ -168,21 +155,6 @@ class CarnetAvisos
                 ])),
             ));
         }
-
-        // Si la pidió el propio estudiante, sus acudientes igual se enteran por aquí. Del rechazo, la familia
-        // solo sabe que se canceló y que no debe pagar (se le había dicho el valor): la razón es para quien
-        // hizo el reporte.
-        if ($s->estado === 'ATENDIDA') {
-            $this->acudientes($s, "Solicitud de carnet de {$s->nombre}: {$resultado}", implode("\n", array_filter([
-                "La solicitud de carnet nuevo para {$s->nombre} fue {$resultado}.",
-                $respuesta,
-            ])));
-        } else {
-            $this->acudientes($s, "Solicitud de carnet de {$s->nombre}: cancelada", implode("\n", [
-                "La solicitud de carnet nuevo para {$s->nombre} fue cancelada.",
-                'No se debe realizar ningún pago por esta reposición.',
-            ]));
-        }
     }
 
     private function avisarPago(int $idSolicitud): void
@@ -200,7 +172,6 @@ class CarnetAvisos
         if ($s->correo_solicita && $s->estado_solicita === 'activo') {
             $this->mail->send($s->correo_solicita, new GenericMail($titulo, $contenido));
         }
-        $this->acudientes($s, $titulo, $contenido);
 
         // Quien imprime ya puede imprimirla.
         $administradores = $this->encargados();
@@ -236,29 +207,14 @@ class CarnetAvisos
         return '$' . number_format($valor, 0, ',', '.');
     }
 
-    /** Solo si el carnet es de un estudiante; copia al gestor, como toda notificación a las familias. */
-    private function acudientes(object $s, string $titulo, string $contenido): void
-    {
-        if (! in_array((int) $s->perfil, Perfil::idsDeTipo(TipoPerfil::ESTUDIANTE), true)) {
-            return;
-        }
-
-        $correos = Usuario::whereIn('id_user', EstudiantesPadre::where('id_estudiante', $s->id_user)->where('activo', 1)->pluck('id_acudiente'))
-            ->where('estado', 'activo')->whereNotNull('correo')->pluck('correo')->filter()->all();
-        if ($correos) {
-            $this->mail->send(array_values(array_unique($correos)), new GenericMail($titulo, $contenido), copiaGestor: true);
-        }
-    }
-
     private function solicitud(int $id): ?object
     {
-
         return DB::table('carnet_solicitudes as s')
             ->join('usuarios as u', 'u.id_user', '=', 's.id_user')
             ->leftJoin('curso as c', 'c.id', '=', 'u.id_curso')
             ->leftJoin('usuarios as q', 'q.id_user', '=', 's.id_solicita')
             ->where('s.id', $id)
-            ->first(['s.id', 's.id_user', 's.id_solicita', 's.tipo', 's.observacion', 's.estado', 's.respuesta', 'u.documento', 'u.perfil',
+            ->first(['s.id', 's.id_user', 's.id_solicita', 's.tipo', 's.observacion', 's.estado', 's.respuesta', 'u.documento',
                 's.valor', 's.pago', 's.pago_recibo', 's.pago_motivo', 'c.id_nivel',
                 'c.nombre as curso', 'q.correo as correo_solicita', 'q.estado as estado_solicita', CarnetService::nombreSql('u', 'nombre'), CarnetService::nombreSql('q', 'solicita')]);
     }

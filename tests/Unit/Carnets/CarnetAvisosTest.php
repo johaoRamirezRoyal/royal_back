@@ -113,7 +113,13 @@ class CarnetAvisosTest extends TestCase
         ]);
     }
 
-    public function test_al_crearla_avisa_a_quien_administra_carnets_y_a_los_acudientes_sin_la_observacion(): void
+    /** Todo es interno: ningún correo a los acudientes (ni al del vínculo activo ni al del inactivo). */
+    private function nadaALaFamilia(): void
+    {
+        Mail::assertNotSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test') || $m->hasTo('papa@familia.test'));
+    }
+
+    public function test_al_crearla_avisa_al_encargado_y_a_quien_cobra_y_no_a_la_familia(): void
     {
         $this->avisos->solicitudCreada($this->solicitud());
         Mail::assertNothingSent(); // sale al terminar la petición, no mientras se atiende
@@ -126,55 +132,29 @@ class CarnetAvisosTest extends TestCase
             && str_contains($m->contenido, 'Coordinadora pidió un carnet nuevo para Ana Ruiz')
             && str_contains($m->contenido, 'Nota interna del personal')
             && $m->urlBoton === 'https://omnia.test/carnets');
-        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test')
-            && ! str_contains($m->contenido, 'Nota interna')
-            && str_contains($m->contenido, 'Valor de la reposición: $15.000'));
-        Mail::assertNotSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('papa@familia.test'));
         // Quien cobra recibe el aviso con el valor y el enlace a «Por pagar».
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('cobra@colegio.test')
             && str_contains($m->contenido, 'Valor: $15.000')
             && $m->urlBoton === 'https://omnia.test/carnets/reportar?tab=por-pagar');
-        Mail::assertSentCount(3);
+        $this->nadaALaFamilia();
+        Mail::assertSentCount(2);
     }
 
-    public function test_con_otro_el_acudiente_recibe_la_descripcion_como_motivo(): void
+    public function test_al_responderla_avisa_solo_a_quien_la_pidio(): void
     {
-        // En sqlite el enum no tiene OTRO (se amplía solo en MySQL): se cambia el tipo tras insertar.
-        $id = $this->solicitud(['observacion' => 'Se le borró el código de barras']);
-        DB::statement('PRAGMA ignore_check_constraints = ON');
-        DB::table('carnet_solicitudes')->where('id', $id)->update(['tipo' => 'OTRO']);
+        $rechazada = $this->solicitud(['estado' => 'RECHAZADA', 'respuesta' => 'Ya tiene uno vigente', 'id_atiende' => 2, 'fecha_atencion' => now()]);
+        $atendida = $this->solicitud(['estado' => 'ATENDIDA', 'respuesta' => 'Carnet emitido', 'id_atiende' => 2, 'fecha_atencion' => now()]);
 
-        $this->avisos->solicitudCreada($id);
-
-        $this->avisos->enviarPendientes();
-
-        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test')
-            && str_contains($m->contenido, 'Motivo: Se le borró el código de barras'));
-    }
-
-    public function test_al_responderla_avisa_a_quien_la_pidio_y_a_los_acudientes(): void
-    {
-        $id = $this->solicitud(['estado' => 'RECHAZADA', 'respuesta' => 'Ya tiene uno vigente', 'id_atiende' => 2, 'fecha_atencion' => now()]);
-
-        $this->avisos->solicitudRespondida($id);
-
+        $this->avisos->solicitudRespondida($rechazada);
+        $this->avisos->solicitudRespondida($atendida);
         $this->avisos->enviarPendientes();
 
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('coord@colegio.test')
             && $m->titulo === 'Tu solicitud de carnet fue rechazada'
             && str_contains($m->contenido, 'Ya tiene uno vigente'));
-        // A la familia solo le llega que se canceló y que no pague, sin la razón.
-        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test')
-            && str_contains($m->contenido, 'fue cancelada')
-            && str_contains($m->contenido, 'No se debe realizar ningún pago')
-            && ! str_contains($m->contenido, 'Ya tiene uno vigente'));
+        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('coord@colegio.test') && $m->titulo === 'Tu solicitud de carnet fue atendida');
+        $this->nadaALaFamilia();
         Mail::assertSentCount(2);
-
-        // Atendida, sí.
-        $atendida = $this->solicitud(['estado' => 'ATENDIDA', 'respuesta' => 'Carnet emitido', 'id_atiende' => 2, 'fecha_atencion' => now()]);
-        $this->avisos->solicitudRespondida($atendida);
-        $this->avisos->enviarPendientes();
-        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test') && str_contains($m->contenido, 'fue atendida'));
     }
 
     public function test_al_confirmar_el_pago_avisa_con_el_recibo_y_al_exentar_con_el_motivo(): void
@@ -182,7 +162,7 @@ class CarnetAvisosTest extends TestCase
         $pagada = $this->solicitud(['pago' => 'PAGADO', 'pago_recibo' => 'R-88']);
         $this->avisos->pagoRegistrado($pagada);
         $this->avisos->enviarPendientes();
-        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test')
+        Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('coord@colegio.test')
             && str_contains($m->contenido, '$15.000, recibo R-88'));
 
         $exenta = $this->solicitud(['pago' => 'EXENTO', 'pago_motivo' => 'El carnet salió con el nombre mal escrito']);
@@ -192,7 +172,8 @@ class CarnetAvisosTest extends TestCase
             && str_contains($m->contenido, 'no tendrá costo. Motivo: El carnet salió con el nombre mal escrito'));
         // Quien imprime se entera de que ya puede imprimirla.
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('carnets@colegio.test') && str_contains($m->titulo, 'Carnet listo para imprimir'));
-        Mail::assertSentCount(6); // quien la pidió, la acudiente y quien imprime, en cada una
+        $this->nadaALaFamilia();
+        Mail::assertSentCount(4); // quien la pidió y quien imprime, en cada una
     }
 
     public function test_una_pendiente_no_se_avisa_como_respondida_y_un_fallo_no_lanza(): void
