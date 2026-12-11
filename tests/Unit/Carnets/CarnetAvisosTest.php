@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Correos de las solicitudes de carnet (CarnetAvisos): a quién le llega cada aviso y qué no se le
- * cuenta al acudiente. sqlite en memoria y Mail::fake.
+ * Correos de las solicitudes de carnet (CarnetAvisos): a quién le llega cada aviso (solo personal
+ * interno; la cuenta exacta de correos asegura que no salga ninguno de más). sqlite en memoria y Mail::fake.
  */
 class CarnetAvisosTest extends TestCase
 {
@@ -63,12 +63,6 @@ class CarnetAvisosTest extends TestCase
             $t->integer('id_opcion');
             $t->integer('activo');
         });
-        Schema::create('estudiantes_padres', function (Blueprint $t) {
-            $t->increments('id');
-            $t->integer('id_estudiante');
-            $t->integer('id_acudiente');
-            $t->integer('activo');
-        });
         Schema::create('correos_institucionales', function (Blueprint $t) {
             $t->increments('id');
             $t->string('grupo');
@@ -78,7 +72,7 @@ class CarnetAvisosTest extends TestCase
         (require database_path('migrations/2026_11_04_120000_create_carnet_solicitudes_table.php'))->up();
         (require database_path('migrations/2026_12_10_140000_cobro_reposicion_carnets.php'))->up();
 
-        DB::table('perfiles')->insert([['id_perfil' => 16, 'tipo' => 'ESTUDIANTE'], ['id_perfil' => 5, 'tipo' => 'ADMINISTRATIVO'], ['id_perfil' => 6, 'tipo' => 'ACUDIENTE']]);
+        DB::table('perfiles')->insert([['id_perfil' => 16, 'tipo' => 'ESTUDIANTE'], ['id_perfil' => 5, 'tipo' => 'ADMINISTRATIVO']]);
         DB::table('cron_modulos')->insert(['id' => 10]);
         DB::table('cron_opciones')->insert([['id' => 144, 'id_modulo' => 10], ['id' => 232, 'id_modulo' => 10]]);
         DB::table('cron_permisos')->insert([
@@ -90,16 +84,10 @@ class CarnetAvisosTest extends TestCase
             ['id_user' => 1, 'nombre' => 'Ana', 'apellido' => 'Ruiz', 'documento' => '111', 'perfil' => 16, 'estado' => 'activo', 'correo' => 'ana@colegio.test', 'id_curso' => 7],
             ['id_user' => 2, 'nombre' => 'Admin', 'apellido' => null, 'documento' => '222', 'perfil' => 5, 'estado' => 'activo', 'correo' => 'carnets@colegio.test', 'id_curso' => null],
             ['id_user' => 3, 'nombre' => 'Coordinadora', 'apellido' => null, 'documento' => '333', 'perfil' => 3, 'estado' => 'activo', 'correo' => 'coord@colegio.test', 'id_curso' => null],
-            ['id_user' => 4, 'nombre' => 'Mamá', 'apellido' => null, 'documento' => '444', 'perfil' => 6, 'estado' => 'activo', 'correo' => 'mama@familia.test', 'id_curso' => null],
-            ['id_user' => 5, 'nombre' => 'Papá', 'apellido' => null, 'documento' => '555', 'perfil' => 6, 'estado' => 'activo', 'correo' => 'papa@familia.test', 'id_curso' => null],
             ['id_user' => 6, 'nombre' => 'Asistente', 'apellido' => null, 'documento' => '666', 'perfil' => 8, 'estado' => 'activo', 'correo' => 'cobra@colegio.test', 'id_curso' => null],
         ]);
         // El encargado de Carnets registrado en Correos institucionales (sin perfil con la 144: p. ej. Super Admin).
         DB::table('correos_institucionales')->insert(['grupo' => 'CARNETS', 'correo' => 'encargado.carnets@colegio.test', 'activo' => true]);
-        DB::table('estudiantes_padres')->insert([
-            ['id_estudiante' => 1, 'id_acudiente' => 4, 'activo' => 1],
-            ['id_estudiante' => 1, 'id_acudiente' => 5, 'activo' => 0], // vínculo inactivo: no recibe
-        ]);
 
         $this->avisos = app(CarnetAvisos::class);
     }
@@ -113,13 +101,7 @@ class CarnetAvisosTest extends TestCase
         ]);
     }
 
-    /** Todo es interno: ningún correo a los acudientes (ni al del vínculo activo ni al del inactivo). */
-    private function nadaALaFamilia(): void
-    {
-        Mail::assertNotSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('mama@familia.test') || $m->hasTo('papa@familia.test'));
-    }
-
-    public function test_al_crearla_avisa_al_encargado_y_a_quien_cobra_y_no_a_la_familia(): void
+    public function test_al_crearla_avisa_al_encargado_y_a_quien_cobra(): void
     {
         $this->avisos->solicitudCreada($this->solicitud());
         Mail::assertNothingSent(); // sale al terminar la petición, no mientras se atiende
@@ -136,7 +118,6 @@ class CarnetAvisosTest extends TestCase
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('cobra@colegio.test')
             && str_contains($m->contenido, 'Valor: $15.000')
             && $m->urlBoton === 'https://omnia.test/carnets/reportar?tab=por-pagar');
-        $this->nadaALaFamilia();
         Mail::assertSentCount(2);
     }
 
@@ -153,7 +134,6 @@ class CarnetAvisosTest extends TestCase
             && $m->titulo === 'Tu solicitud de carnet fue rechazada'
             && str_contains($m->contenido, 'Ya tiene uno vigente'));
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('coord@colegio.test') && $m->titulo === 'Tu solicitud de carnet fue atendida');
-        $this->nadaALaFamilia();
         Mail::assertSentCount(2);
     }
 
@@ -172,7 +152,6 @@ class CarnetAvisosTest extends TestCase
             && str_contains($m->contenido, 'no tendrá costo. Motivo: El carnet salió con el nombre mal escrito'));
         // Quien imprime se entera de que ya puede imprimirla.
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('carnets@colegio.test') && str_contains($m->titulo, 'Carnet listo para imprimir'));
-        $this->nadaALaFamilia();
         Mail::assertSentCount(4); // quien la pidió y quien imprime, en cada una
     }
 
