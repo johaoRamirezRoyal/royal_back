@@ -118,12 +118,10 @@ fondo + `elementos` en fracciones de la imagen. Tabla `carnet_plantillas`, servi
   al **encargado de Carnets** (`encargados()`): los correos del grupo `Mails::CARNETS` («Carnets
   institucionales — Reportes y carnets listos para imprimir», en la pantalla Correos institucionales) más
   los usuarios de perfiles con la 144 otorgada (`perfilesCon`: el Super Admin no cuenta, por eso el grupo;
-  sin ninguno de los dos, el aviso no le llega a nadie) y, si es de un
-  estudiante, a sus acudientes activos (vínculo activo en `estudiantes_padres`, con copia al
-  gestor). Al responderla (atender, rechazar o `emitir`, que la deja ATENDIDA con "Carnet emitido"):
-  a quien la pidió y a los acudientes; del rechazo, a la familia solo "cancelada, no se debe realizar ningún
-  pago", sin la razón. A los acudientes no les llega la observación (puede ser
-  interna), salvo con «Otro», donde la descripción va como motivo; sí el tipo y la respuesta. Los avisos nunca lanzan: si fallan, solo queda en el log y
+  sin ninguno de los dos, el aviso no le llega a nadie). Al responderla (atender, rechazar o `emitir`, que la
+  deja ATENDIDA con "Carnet emitido"): a quien la pidió, con la respuesta o la razón. **Todo es interno: a
+  los acudientes no se les escribe** (desde 2026-12-11; antes recibían la solicitud, la respuesta y el
+  pago). Los avisos nunca lanzan: si fallan, solo queda en el log y
   la solicitud sigue guardada. Se envían **al terminar la petición** (`app()->terminating`, ya
   enviada la respuesta), así un SMTP lento no demora la solicitud ni una impresión en lote; sin
   worker de colas. En los tests se disparan con `enviarPendientes()`.
@@ -165,17 +163,15 @@ Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estánd
 - **Imprimir se bloquea** en `emitir` (`usuariosParaImprimir`): si la persona tiene una solicitud
   PENDIENTE por pagar, responde "Reposición sin pagar: …". La vista previa no se bloquea
   (`bloquearSinPagar: false`): trae la solicitud para que el modal diga quién debe.
-- Una solicitud **PAGADA no se puede rechazar** (la familia pagó: se atiende imprimiendo), y una
+- Una solicitud **PAGADA no se puede rechazar** (ya se pagó: se atiende imprimiendo), y una
   **POR_PAGAR no se puede atender** a mano (se cerraría sin cobro y dejaría imprimir).
-  **Todo rechazo exige la razón** (`respuesta`), que recibe quien la pidió; a la familia solo le llega que
-  la solicitud se canceló y que no debe pagar. La escritura de `responderSolicitud` repite el control del
+  **Todo rechazo exige la razón** (`respuesta`), que recibe quien la pidió. La escritura de `responderSolicitud` repite el control del
   pago que leyó antes: si la asistente confirma el pago justo en medio, el rechazo no se aplica ("se acaba
   de pagar"); el test lo simula con `DB::listen`.
 - El valor es **mínimo 1**: una reposición que no se cobra se exenta con motivo, no se deja en $0.
 - Correos: la solicitud nueva le llega también a quien cobra (232, o 231 del nivel del estudiante) con
   el valor y el enlace a «Por pagar»; `pagoRegistrado` (con valor y recibo, o el motivo) a quien la
-  pidió, a los acudientes y al encargado (`encargados()`: grupo «Carnets institucionales» + 144), que ya
-  puede imprimirla.
+  pidió y al encargado (`encargados()`: grupo «Carnets institucionales» + 144), que ya puede imprimirla.
 - **Relación de pagos** (144): `GET /carnets/pagos?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` (`pagosRegistrados`,
   por `pago_fecha`, ambos días incluidos, del más antiguo al más reciente): pagos y exenciones para el PDF
   `relacionPagosCarnets` que arma el front. El nombre en SQL de estas consultas es `nombreSql()` (uno solo
