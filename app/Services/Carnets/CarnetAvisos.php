@@ -13,8 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Correos de las solicitudes de carnet. Todo es interno: a los acudientes no se les escribe (la
- * institución lo maneja con la familia por sus medios).
+ * Correos de las solicitudes de carnet, solo a personal interno:
  * - al crearla: al encargado de Carnets (grupo «Carnets institucionales» + 144) y a quienes cobran la
  *   reposición (232, o 231 del nivel del estudiante);
  * - al responderla (atender, rechazar o emitir el carnet): a quien la pidió, con la respuesta o la razón;
