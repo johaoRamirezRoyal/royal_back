@@ -3,7 +3,7 @@
 API REST en Laravel 12 (PHP ^8.2) para gestión escolar, con JWT (`tymon/jwt-auth`) en
 cookie httpOnly. Aquí van las reglas generales; el contexto de cada tema está en
 `docs/contexto/` (índice abajo). El frontend tiene su propio `AGENTS.md` en
-`../frontend-New_S.A.M.I/S.A.M.I_frontend`.
+`../S.A.M.I_frontend`.
 
 **Siempre trabaja en la rama `main`.**
 
