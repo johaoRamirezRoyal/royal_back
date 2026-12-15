@@ -14,7 +14,7 @@ no ejecutas nada contra la base ni contra servidores.
 ## Contexto que debes leer primero (solo lo necesario)
 
 - `docs/contexto/permisos.md` y `docs/contexto/autenticacion.md` de este repo.
-- El frontend está en `../frontend-New_S.A.M.I/S.A.M.I_frontend`; su `docs/contexto/permisos.md`
+- El frontend está en `../S.A.M.I_frontend`; su `docs/contexto/permisos.md`
   explica los gates. Ábrelo solo si el cambio tiene una pantalla asociada.
 
 ## Qué buscar
