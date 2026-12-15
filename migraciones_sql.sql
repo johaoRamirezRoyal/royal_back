@@ -1045,6 +1045,6 @@ INSERT INTO migrations (migration, batch) SELECT '2026_12_08_090000_add_modalida
 
 -- ---
 -- 2026_12_15_100000_reparar_columnas_llegada_tarde_y_banner.php
--- Repara bases donde 2026_09_21_160000 y 2026_09_17_120000 figuran como corridas pero sin sus columnas (error 1054 de asistencia:avisar-llegadas-tarde en sami_play). Solo agrega las que falten; donde existen no hace nada.
-alter table `asistencia_gestion` add `correo_llegada_tarde` varchar(20) null, add `correo_llegada_tarde_at` datetime null;
-alter table `banner_informativo` add `enviar_correo` tinyint(1) not null default '0', add `destinatario_correo` varchar(190) null, add `mostrar_modal` tinyint(1) not null default '0';
+-- Repara bases donde 2026_09_21_160000 figura como corrida pero sin sus columnas (error 1054 de asistencia:avisar-llegadas-tarde en sami_play). Solo agrega las que falten. La primera versión también tocaba banner_informativo, por error (vive en admin_managements).
+alter table `asistencia_gestion` add `correo_llegada_tarde` varchar(20) null;
+alter table `asistencia_gestion` add `correo_llegada_tarde_at` datetime null;
