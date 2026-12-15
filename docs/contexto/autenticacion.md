@@ -61,9 +61,12 @@
     cookie cifrada `google_oauth_state` (10 min, `SameSite=Lax`) y `callbackGoogle` lo compara
     con `hash_equals`; si no coincide → `?error=google_auth_failed` (desde 2026-12-02). Prueba:
     `tests/Feature/Auth/GoogleStateTest.php`. El frontend abre todo esto en una ventana emergente.
-  - Crear/editar usuarios (`RegistrarUsuarioRequest`, `ActualizarUsuarioRequest`,
-    `AuthController::register`) y recuperar contraseña sin slug: `ends_with` con los dominios del
-    colegio de la sesión (`arrobasDeLaSesion`).
+  - Crear/editar usuarios (`RegistrarUsuarioRequest`, `ActualizarUsuarioRequest`) y recuperar
+    contraseña sin slug: `ends_with` con los dominios del colegio de la sesión
+    (`arrobasDeLaSesion`).
+  - **No hay registro público.** `POST /api/auth/register` se quitó el 2026-12-15: creaba sin
+    sesión un usuario activo con cualquier `perfil`. Los usuarios se crean con
+    `POST /api/usuarios` (opción Usuarios). Prueba: `tests/Feature/Auth/SinRegistroPublicoTest.php`.
   - Colegio o dominio nuevo = su línea en el mapa (y su connection en `CONNECTIONS`).
 - Portal para padres (`PortalPadresController`, solo tipo ACUDIENTE; un id de estudiante se
   valida contra `estudiantes_padres` activo y responde 404 si no es su hijo):

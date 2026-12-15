@@ -171,57 +171,6 @@ class AuthController extends Controller
         }
     }
 
-    public function register(Request $request)
-    {
-        $validator = Validator::make($request->all(), [
-            'documento' => 'required|numeric|unique:usuarios,documento',
-            'nombre' => 'required|string',
-            'apellido' => 'nullable|string',
-            'correo' => 'required|email|ends_with:'.BasesDatosService::arrobasDeLaSesion().'|unique:usuarios,correo',
-            'user' => 'required|string|unique:usuarios,user',
-            'pass' => 'required|string|min:6',
-            'perfil' => 'required|integer',
-            'id_nivel' => 'required|integer',
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json([
-                'error' => true,
-                'message' => $validator->errors(),
-            ], 422);
-        }
-
-        $data_usuario = [
-            'documento' => $request->documento,
-            'nombre' => $request->nombre,
-            'apellido' => $request->apellido,
-            'correo' => $request->correo,
-            'telefono' => $request->telefono ?? null,
-            'asignatura' => $request->asignatura ?? null,
-            'user' => $request->user,
-            'pass' => $request->pass, // Usuario::setPassAttribute la hashea
-            'perfil' => $request->perfil,
-            'id_nivel' => $request->id_nivel,
-            'fechareg' => now(),
-            'estado' => 'activo',
-        ];
-
-        $response = $this->service_auth->registrarUsuario($data_usuario);
-
-        if (! $response) {
-            return response()->json([
-                'error' => true,
-                'message' => 'No se pudo registrar el usuario',
-            ], 500);
-        }
-
-        return response()->json([
-            'error' => false,
-            'message' => 'Usuario creado correctamente',
-            'data' => $response,
-        ], 201);
-    }
-
     public function login(Request $request)
     {
         $validator = Validator::make($request->all(), [
