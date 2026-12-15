@@ -9,11 +9,11 @@ httpOnly y una base de datos por colegio. La consume
 El [lanzador de OMNIA](https://github.com/Jhoni-dev/lanzadores/tree/main/omnia) (Windows 10 u 11) revisa el equipo,
 instala las dependencias, crea los `.env` que falten y abre en una sola ventana esta API, la cola y el frontend.
 
-1. Clona el repositorio de lanzadores donde quieras, fuera de este proyecto:
-   ```bash
-   git clone https://github.com/Jhoni-dev/lanzadores.git
-   ```
-2. Enciende MariaDB (en XAMPP, *MySQL*) y abre `lanzadores\omnia\arrancar.cmd` con doble clic.
+1. Descarga `OMNIA.zip` de la versión más reciente en
+   [Releases](https://github.com/Jhoni-dev/lanzadores/releases?q=omnia) (etiquetas `omnia-v…`) y extráelo completo
+   (clic derecho → *Extraer todo*) donde quieras, fuera de este proyecto.
+2. Enciende MariaDB (en XAMPP, *MySQL*) y abre `arrancar.cmd` con doble clic. Windows puede
+   avisar de que viene de internet: comprueba que lo descargaste de ese repositorio.
 3. La primera vez, elige **M** (manual) e indica las carpetas de este repositorio y del frontend, o **A** (automática)
    para que descargue los dos.
 4. Si avisa de que falta la base, sigue [Base de datos](#base-de-datos) y vuelve a abrirlo.
@@ -26,6 +26,7 @@ Ctrl+C o cerrar la ventana detiene todo.
 - Los repositorios son privados: tu cuenta de GitHub necesita acceso a los tres.
 - La cola y las tareas solo arrancan con `APP_ENV=local` y todas las bases en tu equipo.
 - Si el 8000 está ocupado usa otro puerto, pero entonces no funciona entrar con Google.
+- No se actualiza solo: para cambiar de versión, descarga la nueva y reemplaza la carpeta.
 - Requisitos, opciones y registros: [README del lanzador](https://github.com/Jhoni-dev/lanzadores/blob/main/omnia/README.md).
 
 ## Base de datos
