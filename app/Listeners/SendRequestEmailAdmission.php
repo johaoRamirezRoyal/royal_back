@@ -4,9 +4,9 @@ namespace App\Listeners;
 
 use App\Events\RequestEmailAdmission;
 use App\Mail\RequestEmail;
+use App\Support\LogCorreos;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Queue\InteractsWithQueue;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 class SendRequestEmailAdmission implements ShouldQueue
@@ -19,16 +19,16 @@ class SendRequestEmailAdmission implements ShouldQueue
 
     public function handle(RequestEmailAdmission $event): void
     {
-        Log::info("Enviando correo de admisión", ['email' => $event->email]);
-
         Mail::to($event->email)
             ->send(new RequestEmail($event->email, $event->token, $event->verificationCode));
+
+        LogCorreos::escribir('info', 'Correo de admisión enviado', ['to' => $event->email]);
     }
     
     public function failed(RequestEmailAdmission $event, \Throwable $e): void
     {
-        Log::error("Falló el envío de email de admisión", [
-            'email'   => $event->email,
+        LogCorreos::escribir('error', 'Falló el envío de email de admisión', [
+            'to'   => $event->email,
             'error'   => $e->getMessage(),
             'trace'   => $e->getTraceAsString(),
         ]);

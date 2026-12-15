@@ -5,8 +5,8 @@ namespace App\Services;
 use App\Enums\Mails;
 use App\Exceptions\MailRateLimitException;
 use App\Mail\GenericMail;
+use App\Support\LogCorreos;
 use Illuminate\Mail\Mailable;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 class MailService
@@ -52,7 +52,7 @@ class MailService
         $invalidos = array_diff($recipients, $validos);
 
         if (! empty($invalidos)) {
-            Log::warning('Se omitieron destinatarios con correo inválido', ['invalidos' => array_values($invalidos)]);
+            LogCorreos::escribir('warning', 'Se omitieron destinatarios con correo inválido', ['invalidos' => array_values($invalidos)]);
         }
 
         return $validos;
@@ -64,7 +64,7 @@ class MailService
             $recipients = $this->filtrarCorreosValidos(is_string($to) ? [$to] : $to);
 
             if (empty($recipients)) {
-                Log::warning('Intento de envío de correo sin destinatarios.');
+                LogCorreos::escribir('warning', 'Intento de envío de correo sin destinatarios.', ['to' => $to]);
 
                 return [
                     'error' => true,
@@ -77,7 +77,7 @@ class MailService
                 $message->to($recipients)->subject($subject);
             });
 
-            Log::info('Correo con plantilla enviado', [
+            LogCorreos::escribir('info', 'Correo con plantilla enviado', [
                 'to' => $recipients,
                 'subject' => $subject,
                 'view' => $view,
@@ -89,7 +89,7 @@ class MailService
                 'data' => [],
             ];
         } catch (\Throwable $e) {
-            Log::error('Error al enviar correo con plantilla', [
+            LogCorreos::escribir('error', 'Error al enviar correo con plantilla', [
                 'to' => $to,
                 'subject' => $subject,
                 'view' => $view,
@@ -110,7 +110,7 @@ class MailService
             $recipients = $this->filtrarCorreosValidos(is_string($to) ? [$to] : $to);
 
             if (empty($recipients)) {
-                Log::warning('Intento de envío de correo sin destinatarios.');
+                LogCorreos::escribir('warning', 'Intento de envío de correo sin destinatarios.', ['to' => $to]);
 
                 return [
                     'error' => true,
@@ -121,7 +121,7 @@ class MailService
 
             Mail::to($recipients)->bcc($this->bccGestor($recipients))->send(new GenericMail($titulo, $contenido, $urlBoton, $textoBoton, $adjuntos));
 
-            Log::info('Correo genérico enviado', [
+            LogCorreos::escribir('info', 'Correo genérico enviado', [
                 'to' => $recipients,
                 'subject' => $titulo,
             ]);
@@ -132,7 +132,7 @@ class MailService
                 'data' => [],
             ];
         } catch (\Throwable $e) {
-            Log::error('Error al enviar correo genérico', [
+            LogCorreos::escribir('error', 'Error al enviar correo genérico', [
                 'to' => $to,
                 'subject' => $titulo,
                 'error' => $e->getMessage(),
@@ -152,22 +152,24 @@ class MailService
             $recipients = $this->filtrarCorreosValidos(is_string($to) ? [$to] : $to);
 
             if (empty($recipients)) {
-                Log::warning('Intento de envío de correo sin destinatarios.');
+                LogCorreos::escribir('warning', 'Intento de envío de correo sin destinatarios.', ['to' => $to]);
 
                 return false;
             }
 
             Mail::to($recipients)->bcc($copiaGestor ? $this->bccGestor($recipients) : [])->send($mailable);
 
-            Log::info('Correo enviado', [
+            LogCorreos::escribir('info', 'Correo enviado', [
                 'to' => $recipients,
+                'subject' => $mailable->subject,
                 'mailable' => get_class($mailable),
             ]);
 
             return true;
         } catch (\Throwable $e) {
-            Log::error('Error al enviar correo', [
+            LogCorreos::escribir('error', 'Error al enviar correo', [
                 'to' => $to,
+                'subject' => $mailable->subject,
                 'mailable' => get_class($mailable),
                 'error' => $e->getMessage(),
             ]);

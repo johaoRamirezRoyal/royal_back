@@ -389,6 +389,13 @@ Qué se cambió, el deploy y los pendientes:
   el cron del hosting). Las tareas con
   `withoutOverlapping()` que siguen corriendo de antes no se registran en ese minuto (Laravel
   no las dispara). No toca `routes/console.php`: una tarea nueva queda registrada sola.
+- **Log de correos** (`storage/logs/correos-AAAA-MM-DD.log` el de hoy; los anteriores en
+  `storage/logs/historial/`; canal `correos`, 30 días con `LOG_CORREOS_DAYS`): `MailService` y el
+  correo de verificación de Admisiones dejan con `App\Support\LogCorreos` una línea por envío:
+  `INFO` enviado, `WARNING` sin destinatarios o con correos inválidos, `ERROR` fallido con su causa.
+  Lleva colegio, destinatarios y asunto, nunca el cuerpo (trae códigos y enlaces de acceso).
+  Enviado = aceptado por el SMTP, no entregado. Un correo nuevo sale por `MailService`; si no, no
+  queda registrado. No confundir con `logs/mail/`, el HTML que escribe `MAIL_MAILER=log`.
 - **Limpieza de logs** (`logs-laravel:limpiar`, diario a las 23:55): con `LOG_STACK=single`,
   `laravel.log` es un único archivo que crece para siempre. El comando lo **rota** (lo mueve a
   `historial/laravel-AAAA-MM-DD.log`; Laravel crea otro al escribir; uno vacío no se rota),
