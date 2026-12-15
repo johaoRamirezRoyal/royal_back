@@ -806,9 +806,9 @@ class UsuariosServices
      * archivo (se elige antes de subir, no es columna). Documento ya existente => actualiza
      * en vez de crear (sin tocar la contraseña ni el username). Contraseña y usuario de un
      * usuario nuevo = su documento. Cada fila se reporta por separado; las válidas se
-     * aplican aunque otras fallen.
+     * aplican aunque otras fallen. Solo un Super Admin puede actualizar la fila de otro.
      */
-    public function importarExcel(string $ruta, int $perfil, int $userLog): array
+    public function importarExcel(string $ruta, int $perfil, int $userLog, bool $esSuperAdmin = false): array
     {
         try {
             $hoja = IOFactory::load($ruta)->getActiveSheet()->toArray(null, true, false, false);
@@ -847,7 +847,7 @@ class UsuariosServices
         $cursosPorNombre = Cursos::pluck('id', 'nombre')
             ->mapWithKeys(fn ($id, $nombre) => [mb_strtolower(trim((string) $nombre)) => $id]);
         $usuariosExistentes = Usuario::whereIn('documento', array_column($filas, 'documento'))
-            ->get(['id_user', 'documento'])
+            ->get(['id_user', 'documento', 'perfil'])
             ->keyBy('documento');
 
         $resumen = ['creados' => 0, 'actualizados' => 0, 'errores' => []];
@@ -894,6 +894,12 @@ class UsuariosServices
                 'id_curso' => $idCurso,
                 'telefono' => $fila['telefono'],
             ];
+
+            if ($existente && ! $esSuperAdmin && (int) $existente->perfil === Permiso::PERFIL_SUPER_ADMIN) {
+                $error('Solo un Super Admin puede modificar a otro Super Admin.');
+
+                continue;
+            }
 
             if ($existente) {
                 $reglas = (new RegistrarUsuarioRequest)->rules();

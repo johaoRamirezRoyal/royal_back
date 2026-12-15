@@ -9,11 +9,13 @@ use App\Http\Requests\Usuarios\ActualizarUsuarioRequest;
 use App\Http\Requests\Usuarios\RegistrarUsuarioRequest;
 use App\Http\Resources\Usuarios\UsuarioInscripcionResource;
 use App\Models\Usuarios\Perfil;
+use App\Models\Usuarios\Usuario;
 use App\Services\Niveles\NivelesServices;
 use App\Services\Perfiles\PerfilesServices;
 use App\Services\Usuarios\PermisosPerfil;
 use App\Services\Usuarios\UsuariosServices;
 use App\Support\Permiso;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
@@ -39,6 +41,27 @@ class UsuariosController extends Controller
         $this->service_usuarios = $usuariosServices;
         $this->service_perfiles = $perfilesServices;
         $this->service_niveles = $nivelesServices;
+    }
+
+    /**
+     * 403 si quien no es Super Admin intenta asignar ese perfil o modificar una cuenta que lo tiene:
+     * cambiarle el correo o la contraseña equivale a entrar con ella.
+     */
+    private function soloSuperAdmin(Request $request, array $idsUsuarios = []): ?JsonResponse
+    {
+        if ($this->esSuperAdmin($request)) {
+            return null;
+        }
+
+        $toca = (int) $request->input('perfil') === Permiso::PERFIL_SUPER_ADMIN
+            || Usuario::whereIn('id_user', $idsUsuarios)->where('perfil', Permiso::PERFIL_SUPER_ADMIN)->exists();
+
+        return $toca ? $this->error('Solo un Super Admin puede asignar ese perfil o modificar a otro Super Admin', 403) : null;
+    }
+
+    private function esSuperAdmin(Request $request): bool
+    {
+        return (int) $request->user()->perfil === Permiso::PERFIL_SUPER_ADMIN;
     }
 
     // GET /usuarios
@@ -201,7 +224,7 @@ class UsuariosController extends Controller
 
     public function agregarUsuario(RegistrarUsuarioRequest $request)
     {
-        if ($rechazo = $this->sinAcceso($request, self::OPCION_USUARIOS)) {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_USUARIOS) ?? $this->soloSuperAdmin($request)) {
             return $rechazo;
         }
 
@@ -232,7 +255,7 @@ class UsuariosController extends Controller
 
     public function actualizarUsuarios(ActualizarUsuarioRequest $request, $id)
     {
-        if ($rechazo = $this->sinAcceso($request, self::OPCION_USUARIOS)) {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_USUARIOS) ?? $this->soloSuperAdmin($request, [$id])) {
             return $rechazo;
         }
 
@@ -277,6 +300,10 @@ class UsuariosController extends Controller
                 'message' => 'Debes proporcionar un array de IDs de usuarios a cambiar el estado',
                 400,
             ]);
+        }
+
+        if ($rechazo = $this->soloSuperAdmin($request, $ids)) {
+            return $rechazo;
         }
 
         $response = $this->service_usuarios->actualizarEstadoUsuarios($ids, $estado);
@@ -396,7 +423,7 @@ class UsuariosController extends Controller
     // POST /usuarios/importar — creación masiva desde Excel, ver UsuariosServices::importarExcel.
     public function importarUsuarios(Request $request)
     {
-        if ($rechazo = $this->sinAcceso($request, self::OPCION_USUARIOS)) {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_USUARIOS) ?? $this->soloSuperAdmin($request)) {
             return $rechazo;
         }
 
@@ -409,6 +436,7 @@ class UsuariosController extends Controller
             $request->file('archivo')->getRealPath(),
             (int) $request->perfil,
             $request->user()->id_user,
+            $this->esSuperAdmin($request),
         );
 
         return response()->json($response);

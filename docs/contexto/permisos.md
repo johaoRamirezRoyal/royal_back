@@ -72,6 +72,14 @@ Historial, verificación y pendientes del cambio a middleware:
   si el colegio quiere otro tipo, lo cambia en `/permisos`. Recepción (27) contaba como operativa
   solo porque el código viejo usaba los números del Royal.
 
+### Solo un Super Admin asigna Super Admin
+
+La opción Usuarios (2) no basta para dar el perfil 1 ni para modificar una cuenta que lo tiene
+(datos, contraseña o estado): responde 403. Lo comprueba `UsuariosController::soloSuperAdmin()` en
+crear, editar, cambiar estado e importar; en el Excel, la fila de un Super Admin sale como error y el
+resto se aplica. Una vía nueva que escriba `usuarios.perfil` o la contraseña debe comprobarlo también.
+Prueba: `tests/Feature/Permisos/SoloSuperAdminTest.php`.
+
 ### Dónde actúa el tipo
 
 El tipo no abre ni cierra pantallas (eso son las opciones): dice en qué listas sale una persona
