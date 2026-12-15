@@ -41,8 +41,8 @@ class VerificarEntregaRequest extends FormRequest
     }
 
     /**
-     * Coherencia de la decisión con los rubros: cerrar exige que todo cumpla, y la
-     * devolución exige al menos una observación que explique el motivo.
+     * Coherencia de la decisión con los rubros: cerrar se permite aunque algún rubro
+     * no cumpla, y la devolución exige al menos una observación que explique el motivo.
      *
      * @return array<int, callable>
      */
@@ -50,12 +50,7 @@ class VerificarEntregaRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
-                $rubros = [$this->cantidad, $this->calidad, $this->precios, $this->plazos];
                 $observaciones = [$this->observacion_cant, $this->observacion_calidad, $this->observacion_precios, $this->observacion_plazo];
-
-                if ($this->decision === 'cerrar' && in_array('No', $rubros, true)) {
-                    $validator->errors()->add('decision', 'No se puede cerrar la compra: hay rubros que no cumplen. Envíela a devolución.');
-                }
 
                 if ($this->decision === 'devolucion' && empty(array_filter($observaciones))) {
                     $validator->errors()->add('decision', 'Para enviar a devolución escriba el motivo en las observaciones.');
