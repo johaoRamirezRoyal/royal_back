@@ -1042,3 +1042,9 @@ alter table `academico_asistencia_diaria_estudiante` add constraint `fk_asist_di
 alter table `academico_asistencia_diaria_estudiante` add unique `uq_asist_diaria_est_diaria_alumno`(`id_asistencia_diaria`, `id_alumno`)  ;
 SET @batch = (SELECT COALESCE(MAX(batch), 0) + 1 FROM migrations);
 INSERT INTO migrations (migration, batch) SELECT '2026_12_08_090000_add_modalidad_asistencia_y_asistencia_diaria', @batch FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM migrations WHERE migration = '2026_12_08_090000_add_modalidad_asistencia_y_asistencia_diaria');
+
+-- ---
+-- 2026_12_15_100000_reparar_columnas_llegada_tarde_y_banner.php
+-- Repara bases donde 2026_09_21_160000 y 2026_09_17_120000 figuran como corridas pero sin sus columnas (error 1054 de asistencia:avisar-llegadas-tarde en sami_play). Solo agrega las que falten; donde existen no hace nada.
+alter table `asistencia_gestion` add `correo_llegada_tarde` varchar(20) null, add `correo_llegada_tarde_at` datetime null;
+alter table `banner_informativo` add `enviar_correo` tinyint(1) not null default '0', add `destinatario_correo` varchar(190) null, add `mostrar_modal` tinyint(1) not null default '0';
