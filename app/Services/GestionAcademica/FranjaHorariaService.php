@@ -8,6 +8,8 @@ use App\Models\GestionAcademica\EsquemaHorario;
 use App\Models\GestionAcademica\FranjaHoraria;
 use App\Services\Service;
 use Exception;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class FranjaHorariaService extends Service
@@ -38,19 +40,72 @@ class FranjaHorariaService extends Service
             return $id_esquema;
         }
 
-        if (!$id_curso || !$id_anio_escolar) {
+        if (! $id_curso || ! $id_anio_escolar) {
             return null;
         }
 
         $curso = Cursos::find($id_curso);
 
-        if (!$curso || !$curso->id_nivel) {
+        if (! $curso || ! $curso->id_nivel) {
             return null;
         }
 
         return EsquemaHorario::where('id_nivel', $curso->id_nivel)
             ->where('id_anio_escolar', $id_anio_escolar)
             ->value('id');
+    }
+
+    /**
+     * Deja solo las franjas donde se puede ubicar una clase. Las no asignables (receso, almuerzo)
+     * nunca lo son.
+     *
+     * Con curso y/o docente (de la carga, si ya existe, o sueltos: el autoservicio del docente la
+     * crea recién al confirmar, ver DocenteHorarioService::reservar) excluye las franjas donde ese
+     * CURSO o ese DOCENTE ya tiene clase: ninguno puede estar en dos a la vez. La ocupada por otro
+     * curso con otro docente sigue libre. Sin ninguno de los dos, excluye las ocupadas por
+     * cualquier clase ("libre para todo el colegio").
+     */
+    private function soloLibres(Builder $query, int $idEsquema, ?int $idCurso, ?int $idCargaAcademica, ?int $idDocente): void
+    {
+        $query->where('asignable', true);
+
+        $carga = $idCargaAcademica ? CargaAcademica::with('docenteAsignatura')->find($idCargaAcademica) : null;
+        $idCurso = $carga?->id_curso ?? $idCurso;
+        $idDocente = $carga?->id_docente_efectivo ?? $idDocente;
+
+        if ($idCurso === null && $idDocente === null) {
+            $query->whereDoesntHave('horarioClase');
+
+            return;
+        }
+
+        // Las cargas se resuelven antes: así la subconsulta de cruces entra por el índice de
+        // id_carga_academica y no recorre todos los horarios del colegio por cada franja.
+        $idsCarga = CargaAcademica::query()
+            ->when($idCurso !== null, fn ($q) => $q->orWhere('id_curso', $idCurso))
+            ->when($idDocente !== null, fn ($q) => $q->orWhere(fn ($w) => $w->deDocente($idDocente)))
+            ->pluck('id');
+
+        $this->sinCruceConCargas($query, $idsCarga, EsquemaHorario::whereKey($idEsquema)->value('id_anio_escolar'));
+    }
+
+    /**
+     * Excluye las franjas que se cruzan con una clase de esas cargas, por HORA REAL y no por franja
+     * exacta: mismo criterio que HorarioClaseService::franjaDisponibleParaCarga al guardar. Un
+     * docente puede dictar en esquemas distintos (Primaria/Bachillerato) con franjas de otras horas.
+     * Solo cuentan las clases del mismo año escolar: los horarios de años anteriores no se borran.
+     */
+    private function sinCruceConCargas(Builder $query, Collection $idsCarga, ?int $idAnioEscolar): void
+    {
+        $query->whereNotExists(fn ($q) => $q->selectRaw('1')
+            ->from('academico_horario_clase as hc')
+            ->join('academico_franja_horaria as fo', 'fo.id', '=', 'hc.id_franja_horaria')
+            ->join('academico_esquema_horario as eo', 'eo.id', '=', 'fo.id_esquema')
+            ->where('eo.id_anio_escolar', $idAnioEscolar)
+            ->whereIn('hc.id_carga_academica', $idsCarga)
+            ->whereColumn('fo.id_dia_semana', 'academico_franja_horaria.id_dia_semana')
+            ->whereColumn('fo.hora_inicio', '<', 'academico_franja_horaria.hora_fin')
+            ->whereColumn('fo.hora_fin', '>', 'academico_franja_horaria.hora_inicio'));
     }
 
     public function verFranjasHorarias(
@@ -65,11 +120,11 @@ class FranjaHorariaService extends Service
         try {
             $idEsquemaResuelto = $this->resolverIdEsquema($id_esquema, $id_curso, $id_anio_escolar);
 
-            if (!$idEsquemaResuelto) {
+            if (! $idEsquemaResuelto) {
                 return [
                     'error' => true,
                     'message' => 'No se encontró ninguna franja horaria',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -86,68 +141,8 @@ class FranjaHorariaService extends Service
                     'dias_semana.orden as orden_dia',
                     'academico_franja_horaria.*',
                 )->where('id_esquema', $idEsquemaResuelto)
-                ->when($id_dia_semana, function ($query) use ($id_dia_semana) {
-                    $query->where('id_dia_semana', $id_dia_semana);
-                })->when($disponible, function ($query) use ($id_carga_academica, $id_curso, $id_docente, $idEsquemaResuelto) {
-
-                    // No asignable (receso, almuerzo, etc. marcados directo en la franja):
-                    // nunca aparece como disponible, sin importar la carga académica.
-                    $query->where('asignable', true);
-
-                    // Sin ningún dato de curso/docente: excluye franjas ocupadas por
-                    // cualquier clase (modo "libre para todo el colegio"). Con curso y/o
-                    // docente (ya sea vía id_carga_academica, si esa carga ya existe, o vía
-                    // id_curso/id_docente sueltos — caso del autoservicio del docente antes
-                    // de que su carga académica exista, ver DocenteHorarioService::reservar,
-                    // que la crea recién al confirmar): excluye las franjas donde YA hay
-                    // clase para ese CURSO (con cualquier docente) o para ese DOCENTE (en
-                    // cualquier curso), ya que ninguno de los dos puede estar en dos clases a
-                    // la vez. Ocupado por otro curso con otro docente sigue apareciendo libre.
-                    $carga = $id_carga_academica
-                        ? CargaAcademica::with('docenteAsignatura')->find($id_carga_academica)
-                        : null;
-
-                    $cursoScope = $carga?->id_curso ?? $id_curso;
-                    // id_docente_efectivo: el docente de $carga sea cual sea el camino
-                    // (directo en una carga "suelta", o vía docenteAsignatura en una normal).
-                    $docenteScope = $carga?->id_docente_efectivo ?? $id_docente;
-
-                    if ($cursoScope === null && $docenteScope === null) {
-                        $query->whereDoesntHave('horarioClase');
-                        return;
-                    }
-
-                    // Por HORA REAL, no por franja exacta: mismo criterio que
-                    // HorarioClaseService::franjaDisponibleParaCarga al guardar (mismo día y
-                    // rangos que se solapan). Un docente puede dictar en esquemas distintos
-                    // (Primaria/Bachillerato) con franjas de otras horas; antes una franja que
-                    // se cruzaba con su clase de otro esquema aparecía libre y el guardado la
-                    // rechazaba.
-                    // Y solo contra clases del mismo año escolar que este esquema (los horarios
-                    // de años anteriores no se borran al cambiar de año).
-                    $idAnio = EsquemaHorario::whereKey($idEsquemaResuelto)->value('id_anio_escolar');
-                    $query->whereNotExists(function ($q) use ($cursoScope, $docenteScope, $idAnio) {
-                        $q->selectRaw('1')
-                            ->from('academico_horario_clase as hc')
-                            ->join('academico_franja_horaria as fo', 'fo.id', '=', 'hc.id_franja_horaria')
-                            ->join('academico_esquema_horario as eo', 'eo.id', '=', 'fo.id_esquema')
-                            ->where('eo.id_anio_escolar', $idAnio)
-                            ->join('academico_carga_academica as ca', 'ca.id', '=', 'hc.id_carga_academica')
-                            ->leftJoin('academico_docente_asignatura as da', 'da.id', '=', 'ca.id_docente_asignatura')
-                            ->whereColumn('fo.id_dia_semana', 'academico_franja_horaria.id_dia_semana')
-                            ->whereColumn('fo.hora_inicio', '<', 'academico_franja_horaria.hora_fin')
-                            ->whereColumn('fo.hora_fin', '>', 'academico_franja_horaria.hora_inicio')
-                            ->where(function ($w) use ($cursoScope, $docenteScope) {
-                                if ($cursoScope !== null) {
-                                    $w->orWhere('ca.id_curso', $cursoScope);
-                                }
-                                if ($docenteScope !== null) {
-                                    $w->orWhere('ca.id_docente', $docenteScope)
-                                        ->orWhere('da.id_docente', $docenteScope);
-                                }
-                            });
-                    });
-                })
+                ->when($id_dia_semana, fn ($query) => $query->where('id_dia_semana', $id_dia_semana))
+                ->when($disponible, fn ($query) => $this->soloLibres($query, $idEsquemaResuelto, $id_curso, $id_carga_academica, $id_docente))
                 ->orderBy('dias_semana.orden')
                 ->orderBy('academico_franja_horaria.hora_inicio')
                 ->get();
@@ -155,22 +150,23 @@ class FranjaHorariaService extends Service
             if ($franjaHoraria->isEmpty()) {
                 return [
                     'error' => true,
-                    'message' => "No se encontró ninguna franja horaria",
-                    'data' => []
+                    'message' => 'No se encontró ninguna franja horaria',
+                    'data' => [],
                 ];
             }
 
             return [
                 'error' => false,
-                'message' => "Se encontraron las franjas horarias",
-                'data' => $franjaHoraria->toArray()
+                'message' => 'Se encontraron las franjas horarias',
+                'data' => $franjaHoraria->toArray(),
             ];
         } catch (Exception $e) {
-            $this->sendError($e, "Error al obtener las franjas horarias");
+            $this->sendError($e, 'Error al obtener las franjas horarias');
+
             return [
                 'error' => true,
-                'message' => "Error en el servidor para las franjas horarias",
-                'data' => []
+                'message' => 'Error en el servidor para las franjas horarias',
+                'data' => [],
             ];
         }
     }
@@ -189,9 +185,6 @@ class FranjaHorariaService extends Service
      * - La hora de fin debe ser mayor que la de inicio.
      * - No puede existir otra franja con el mismo orden para el mismo esquema y día.
      * - No puede solaparse con otra franja del mismo día.
-     *
-     * @param array $data
-     * @return array
      */
     public function añadirFranjaHoraria(array $data): array
     {
@@ -199,11 +192,11 @@ class FranjaHorariaService extends Service
 
             $esquema = EsquemaHorario::find($data['id_esquema']);
 
-            if (!$esquema) {
+            if (! $esquema) {
                 return [
                     'error' => true,
                     'message' => 'El esquema de horario no existe.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -217,7 +210,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'La hora de fin debe ser mayor que la hora de inicio.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -231,7 +224,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'Ya existe una franja con ese orden para el día seleccionado.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -246,7 +239,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'La franja horaria se cruza con otra ya existente.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -264,11 +257,10 @@ class FranjaHorariaService extends Service
             return [
                 'error' => true,
                 'message' => 'Error en el servidor al crear la franja horaria.',
-                'data' => []
+                'data' => [],
             ];
         }
     }
-
 
     /**
      * Crea varias franjas de una sola vez, partiendo [hora_inicio, hora_fin) en bloques
@@ -280,20 +272,17 @@ class FranjaHorariaService extends Service
      * El array recibe:
      * - id_esquema, id_dia_semana, hora_inicio, hora_fin (rango), duracion_min
      * - asignable, color, etiqueta (opcionales, iguales para todos los bloques creados)
-     *
-     * @param array $data
-     * @return array
      */
     public function añadirFranjasHorariasEnLote(array $data): array
     {
         try {
             $esquema = EsquemaHorario::find($data['id_esquema']);
 
-            if (!$esquema) {
+            if (! $esquema) {
                 return [
                     'error' => true,
                     'message' => 'El esquema de horario no existe.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -303,7 +292,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'La duración de cada bloque debe ser mayor a 0.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -314,7 +303,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'La hora de fin debe ser mayor que la hora de inicio.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -330,7 +319,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'El rango no alcanza para ningún bloque de esa duración.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -344,7 +333,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'El rango se cruza con una franja ya existente ese día.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -376,7 +365,7 @@ class FranjaHorariaService extends Service
 
             return [
                 'error' => false,
-                'message' => count($creadas) . ' franja(s) horaria(s) creada(s).',
+                'message' => count($creadas).' franja(s) horaria(s) creada(s).',
                 'data' => $creadas,
             ];
         } catch (Exception $e) {
@@ -386,7 +375,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => true,
                 'message' => 'Error en el servidor al crear las franjas horarias.',
-                'data' => []
+                'data' => [],
             ];
         }
     }
@@ -399,11 +388,6 @@ class FranjaHorariaService extends Service
      * misma si esta es el pivote) — "Quitar de los otros días" y el agrupado de "Horarios no
      * asignables" ya las reconocen como parte del grupo, sin volver a marcar "aplicar a
      * todos los días" a mano.
-     *
-     * @param int $idEsquema
-     * @param int $idDiaOrigen
-     * @param array $idsDiasDestino
-     * @return array
      */
     public function copiarFranjasDeDia(int $idEsquema, int $idDiaOrigen, array $idsDiasDestino): array
     {
@@ -417,7 +401,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'El día de origen no tiene franjas para copiar.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -432,7 +416,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'Los días seleccionados ya tienen horarios; elimínalos primero.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -475,7 +459,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => false,
                 'message' => $mensaje,
-                'data' => []
+                'data' => [],
             ];
         } catch (Exception $e) {
 
@@ -484,7 +468,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => true,
                 'message' => 'Error en el servidor al copiar los horarios.',
-                'data' => []
+                'data' => [],
             ];
         }
     }
@@ -494,10 +478,6 @@ class FranjaHorariaService extends Service
      *
      * Permite actualizar:
      * - Esquema de horario.
-     *
-     * @param array $ids
-     * @param int|null $id_esquema
-     * @return array
      */
     public function actualizarFranjaHoraria(
         array $ids,
@@ -509,7 +489,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'Debe enviar al menos una franja horaria.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -517,7 +497,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'Debe enviar al menos un campo para actualizar.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -532,14 +512,14 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'No se encontró ninguna franja horaria para actualizar.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
             return [
                 'error' => false,
                 'message' => "Se actualizaron {$actualizados} franja(s) horaria(s).",
-                'data' => []
+                'data' => [],
             ];
         } catch (Exception $e) {
 
@@ -548,7 +528,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => true,
                 'message' => 'Error en el servidor al actualizar la franja horaria.',
-                'data' => []
+                'data' => [],
             ];
         }
     }
@@ -556,8 +536,6 @@ class FranjaHorariaService extends Service
     /**
      * Actualiza el orden de las franjas horarias.
      * El array de $franjas debe ser -> [['id' => ?, 'orden' => ?], ['id' => ?, 'orden' => ?]]
-     * @param array $franjas
-     * @return array
      */
     public function actualizarOrdenFranjasHorarias(array $franjas): array
     {
@@ -567,16 +545,16 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'No se recibieron franjas para actualizar.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
             foreach ($franjas as $franja) {
-                if (!isset($franja['id']) || !isset($franja['orden'])) {
+                if (! isset($franja['id']) || ! isset($franja['orden'])) {
                     return [
                         'error' => true,
                         'message' => 'Cada franja debe contener id y orden.',
-                        'data' => []
+                        'data' => [],
                     ];
                 }
             }
@@ -601,7 +579,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => false,
                 'message' => 'Orden de las franjas actualizado correctamente.',
-                'data' => []
+                'data' => [],
             ];
         } catch (Exception $e) {
 
@@ -612,7 +590,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => true,
                 'message' => 'Error en el servidor al actualizar el orden.',
-                'data' => []
+                'data' => [],
             ];
         }
     }
@@ -622,21 +600,17 @@ class FranjaHorariaService extends Service
      * frontend), conservando su hora_inicio/hora_fin. Se agrega al final del día destino
      * (max(orden)+1) — la posición exacta dentro de ese día se ajusta después con
      * actualizarOrdenFranjasHorarias(), igual que al crear una franja nueva.
-     *
-     * @param int $id
-     * @param int $idDiaDestino
-     * @return array
      */
     public function moverFranjaADia(int $id, int $idDiaDestino): array
     {
         try {
             $franja = FranjaHoraria::find($id);
 
-            if (!$franja) {
+            if (! $franja) {
                 return [
                     'error' => true,
                     'message' => 'La franja horaria no existe.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -644,7 +618,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => false,
                     'message' => 'La franja ya está en ese día.',
-                    'data' => $franja->toArray()
+                    'data' => $franja->toArray(),
                 ];
             }
 
@@ -655,7 +629,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'Esta franja ya tiene una clase asignada; elimínala o reprográmala antes de moverla a otro día.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -672,7 +646,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'Ese horario ya se cruza con una franja existente en el día de destino.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -683,7 +657,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => false,
                 'message' => 'Franja movida correctamente.',
-                'data' => $franja->fresh()
+                'data' => $franja->fresh(),
             ];
         } catch (Exception $e) {
 
@@ -692,7 +666,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => true,
                 'message' => 'Error en el servidor al mover la franja horaria.',
-                'data' => []
+                'data' => [],
             ];
         }
     }
@@ -705,7 +679,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'Debe enviar al menos una franja para eliminar.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -715,14 +689,14 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'No se encontraron franjas para eliminar.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
             return [
                 'error' => false,
                 'message' => "Se eliminaron {$eliminadas} franja(s) horaria(s).",
-                'data' => []
+                'data' => [],
             ];
         } catch (Exception $e) {
 
@@ -731,7 +705,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => true,
                 'message' => 'Error en el servidor al eliminar las franjas horarias.',
-                'data' => []
+                'data' => [],
             ];
         }
     }
@@ -743,17 +717,12 @@ class FranjaHorariaService extends Service
      * add_asignable_color_to_academico_franja_horaria_table): cualquier franja puede
      * tener etiqueta/color, sea o no asignable.
      *
-     * @param int $id
-     * @param string|null $hora_inicio Formato H:i:s
-     * @param string|null $hora_fin Formato H:i:s
-     * @param bool|null $asignable
-     * @param string|null $color
-     * @param string|null $etiqueta
-     * @param bool|null $aplicarTodosDias Si es true, replica asignable/color/etiqueta (no
-     *   la hora) en toda franja de OTRO día del mismo esquema cuyo hora_inicio/hora_fin
-     *   coincida exactamente con el de esta franja (ej. marcar el receso de las 10:00-10:15
-     *   una sola vez y aplicarlo a todos los días que tengan esa misma franja).
-     * @return array
+     * @param  string|null  $hora_inicio  Formato H:i:s
+     * @param  string|null  $hora_fin  Formato H:i:s
+     * @param  bool|null  $aplicarTodosDias  Si es true, replica asignable/color/etiqueta (no
+     *                                       la hora) en toda franja de OTRO día del mismo esquema cuyo hora_inicio/hora_fin
+     *                                       coincida exactamente con el de esta franja (ej. marcar el receso de las 10:00-10:15
+     *                                       una sola vez y aplicarlo a todos los días que tengan esa misma franja).
      */
     public function actualizarHorarioFranja(
         int $id,
@@ -770,17 +739,17 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'Debe indicar al menos un campo para actualizar.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
             $franja = FranjaHoraria::find($id);
 
-            if (!$franja) {
+            if (! $franja) {
                 return [
                     'error' => true,
                     'message' => 'La franja horaria no existe.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -800,7 +769,7 @@ class FranjaHorariaService extends Service
                 // cambios, no para "desmarcar"). Bug real: un docente no podía reservar un
                 // horario que el admin ya había "hecho asignable" porque el resto de los
                 // días de esa misma franja seguían bloqueados.
-                if (!$resultado['error'] && $aplicarTodosDias === true) {
+                if (! $resultado['error'] && $aplicarTodosDias === true) {
                     $this->quitarNoAsignableDeOtrosDias($franja->id);
                 }
 
@@ -815,7 +784,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'La hora de fin debe ser mayor que la hora de inicio.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -841,7 +810,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'El horario se cruza con otra franja horaria.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -853,7 +822,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'Esta franja ya tiene una clase asignada; elimínala o reprográmala antes de marcarla como no asignable.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -866,7 +835,7 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'Esta franja depende de otro horario pivote; no se puede usar como pivote para aplicar a todos los días. Elimínala y agrega la franja deseada por separado.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -894,7 +863,7 @@ class FranjaHorariaService extends Service
             if ($aplicarTodosDias === true) {
                 $camposReplicar = array_diff_key($dataActualizar, ['hora_inicio' => null, 'hora_fin' => null]);
 
-                if (!empty($camposReplicar)) {
+                if (! empty($camposReplicar)) {
                     $marcandoNoAsignable = ($camposReplicar['asignable'] ?? null) === false;
 
                     // Marcar como no asignable vía "aplicar a todos los días" deja a $franja
@@ -1047,7 +1016,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => false,
                 'message' => $mensaje,
-                'data' => $franja->fresh()
+                'data' => $franja->fresh(),
             ];
         } catch (Exception $e) {
             $this->sendError($e, 'Error al actualizar el horario de la franja');
@@ -1055,7 +1024,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => true,
                 'message' => 'Error en el servidor al actualizar el horario.',
-                'data' => []
+                'data' => [],
             ];
         }
     }
@@ -1077,7 +1046,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => true,
                 'message' => 'Esta franja ya tiene una clase asignada; elimínala o reprográmala antes de deshabilitar el receso/almuerzo.',
-                'data' => []
+                'data' => [],
             ];
         }
 
@@ -1094,7 +1063,7 @@ class FranjaHorariaService extends Service
         return [
             'error' => false,
             'message' => 'Franja desmarcada como no asignable.',
-            'data' => $franja->fresh()
+            'data' => $franja->fresh(),
         ];
     }
 
@@ -1108,11 +1077,11 @@ class FranjaHorariaService extends Service
         try {
             $franja = FranjaHoraria::find($id);
 
-            if (!$franja) {
+            if (! $franja) {
                 return [
                     'error' => true,
                     'message' => 'La franja horaria no existe.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
@@ -1143,7 +1112,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => false,
                 'message' => $mensaje,
-                'data' => ['revertidas' => $revertidas]
+                'data' => ['revertidas' => $revertidas],
             ];
         } catch (Exception $e) {
 
@@ -1152,7 +1121,7 @@ class FranjaHorariaService extends Service
             return [
                 'error' => true,
                 'message' => 'Error en el servidor al actualizar el horario.',
-                'data' => []
+                'data' => [],
             ];
         }
     }

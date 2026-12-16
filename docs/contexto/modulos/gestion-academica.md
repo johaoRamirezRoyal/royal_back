@@ -67,6 +67,8 @@ está en [`gestion-convivencial.md`](gestion-convivencial.md).
   pasó a nullable y se agregó `id_docente` directo. Siempre va uno de los dos, nunca ambos
   (lo asegura el código, no la BD), con `unique(id_docente, id_curso)`.
   - Usa el accessor `CargaAcademica::id_docente_efectivo` (no está en `$appends`).
+  - Para filtrar horarios por docente: `CargaAcademica::deDocente($id)->pluck('id')` y `whereIn('id_carga_academica', ...)`.
+    Un `whereHas` anidado sobre `HorarioClase` recorre toda la tabla (con 2.400 bloques: ~60 ms contra ~6 ms).
   - Una consulta que busque el docente debe cubrir ambos caminos (`orWhere`/`leftJoin`,
     no `whereHas`/`join`). Ya lo hacen `HorarioClaseService`, `FranjaHorariaService`,
     `DocenteHorarioService`, `HorarioExcelService` y `AsistenciaEstudianteService`.
