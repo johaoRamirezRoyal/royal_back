@@ -520,7 +520,7 @@ class AuthController extends Controller
                     return response()->json(['active' => false], 401);
                 }
 
-                $user = JWTAuth::setToken($token)->authenticate();
+                $user = $this->usuarioDeAdmisiones($token);
                 $user->load('perfilRelacion', 'nivelRelacion');
 
                 return response()->json([
@@ -550,7 +550,7 @@ class AuthController extends Controller
 
             if ($admissionsToken) {
                 try {
-                    $user = JWTAuth::setToken($admissionsToken)->authenticate();
+                    $user = $this->usuarioDeAdmisiones($admissionsToken);
                     $user->load('perfilRelacion', 'nivelRelacion');
 
                     return response()->json([
@@ -584,6 +584,20 @@ class AuthController extends Controller
                 'message' => 'Token expirado o inválido: '.$e->getMessage(),
             ], 401);
         }
+    }
+
+    /**
+     * Usuario de la cookie de Admisiones, en la base de su colegio. `/auth/check` no pasa esa cookie
+     * por JwtFromCookie (usa la general): sin esto se buscaba su id en la base por defecto.
+     */
+    private function usuarioDeAdmisiones(string $token)
+    {
+        $connection = JWTAuth::setToken($token)->getPayload()->get('db_connection') ?? 'mysql';
+        if (BasesDatosService::esConnectionValida($connection)) {
+            config(['database.default' => $connection]);
+        }
+
+        return JWTAuth::setToken($token)->authenticate();
     }
 
     /**

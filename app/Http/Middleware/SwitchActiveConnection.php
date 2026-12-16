@@ -41,7 +41,7 @@ class SwitchActiveConnection
         if (
             $user
             && $user->perfil === self::PERFIL_SUPER_ADMIN
-            && RestrictToAdminEmails::esCorreoPermitido($user->correo)
+            && RestrictToAdminEmails::autorizado($request, $user->correo)
         ) {
             $connection = $this->basesDatosService->conexionActiva($user->id_user);
 
