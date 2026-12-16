@@ -76,7 +76,7 @@ class FranjaHorariaService extends Service
         $idDocente = $carga?->id_docente_efectivo ?? $idDocente;
 
         if ($idCurso === null && $idDocente === null) {
-            $query->whereDoesntHave('horarioClase');
+            $query->whereDoesntHave('horarioClase', fn ($q) => $q->queOcupa());
 
             return;
         }
@@ -85,9 +85,11 @@ class FranjaHorariaService extends Service
 
         // Las cargas se resuelven antes: así la subconsulta de cruces entra por el índice de
         // id_carga_academica y no recorre todos los horarios del colegio por cada franja.
-        $idsCarga = CargaAcademica::query()
-            ->when($idCurso !== null, fn ($q) => $q->orWhere('id_curso', $idCurso))
-            ->when($idDocente !== null, fn ($q) => $q->orWhere(fn ($w) => $w->deDocente($idDocente)))
+        // Solo las activas: un bloque de una carga desactivada no ocupa su franja (HorarioClase::queOcupa).
+        $idsCarga = CargaAcademica::where('activo', 1)
+            ->where(fn ($activas) => $activas
+                ->when($idCurso !== null, fn ($q) => $q->orWhere('id_curso', $idCurso))
+                ->when($idDocente !== null, fn ($q) => $q->orWhere(fn ($w) => $w->deDocente($idDocente))))
             ->pluck('id');
 
         $this->sinCruceConCargas($query, $idsCarga, EsquemaHorario::whereKey($idEsquema)->value('id_anio_escolar'));

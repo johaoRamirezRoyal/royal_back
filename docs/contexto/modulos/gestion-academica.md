@@ -67,6 +67,10 @@ está en [`gestion-convivencial.md`](gestion-convivencial.md).
   reserva su franja para todo el esquema. No se crea si la franja tiene alguna clase, y con él nadie
   ubica clases ahí (`franjaDisponibleParaCarga` al guardar, `soloLibres` al listar). Lo ven los
   docentes que dictan en ese esquema. La lista de franjas lo trae en `bloque_general`.
+- **Carga desactivada:** sus bloques se conservan (con su asistencia) pero no se ven ni ocupan la franja
+  (`HorarioClase::queOcupa`), así otro docente puede tomar esa hora. Al activarla de nuevo,
+  `HorarioClaseService::activarCargas` rechaza todo el lote si alguna franja ya la tomó otra clase. Un docente no
+  puede reservar sobre una carga desactivada. Mover una franja o volverla no asignable sí cuenta esos bloques.
 - **Horario suelto** (sin asignatura): `academico_carga_academica.id_docente_asignatura`
   pasó a nullable y se agregó `id_docente` directo. Siempre va uno de los dos, nunca ambos
   (lo asegura el código, no la BD), con `unique(id_docente, id_curso)`.

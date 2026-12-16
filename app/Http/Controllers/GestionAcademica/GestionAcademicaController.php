@@ -204,7 +204,9 @@ class GestionAcademicaController extends Controller implements HasMiddleware
         $ids = $request->input('ids');
         $estado = $request->input('estado', 0);
 
-        $response = $this->service->cargaAcademica()->cambiarEstadoCargaAcademica($ids, $estado);
+        $response = $estado
+            ? $this->service->horarioClase()->activarCargas($ids)
+            : $this->service->cargaAcademica()->cambiarEstadoCargaAcademica($ids, $estado);
 
         return $this->apiResponse($response);
     }

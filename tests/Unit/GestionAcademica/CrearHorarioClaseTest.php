@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\GestionAcademica;
 
+use App\Services\GestionAcademica\DocenteHorarioService;
 use App\Services\GestionAcademica\HorarioClaseService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -110,6 +111,95 @@ class CrearHorarioClaseTest extends TestCase
         $this->assertTrue($r['error']);
         $this->assertSame($mensaje, $r['message']);
         $this->assertSame(1, DB::table('academico_horario_clase')->count());
+    }
+
+    private function tablasParaActivar(): void
+    {
+        Schema::create('curso', function (Blueprint $t) {
+            $t->increments('id');
+            $t->string('nombre');
+        });
+        Schema::create('dias_semana', function (Blueprint $t) {
+            $t->increments('id');
+            $t->string('nombre');
+        });
+        Schema::create('anio_escolar', function (Blueprint $t) {
+            $t->increments('id');
+            $t->integer('anio_inicio');
+            $t->integer('anio_fin');
+            $t->boolean('activo')->default(true);
+        });
+        Schema::create('configuracion_academica', function (Blueprint $t) {
+            $t->increments('id');
+            $t->string('tipo_calendario')->default('B');
+        });
+        DB::table('curso')->insert([['id' => 1, 'nombre' => 'Primero A'], ['id' => 2, 'nombre' => 'Segundo A']]);
+        DB::table('dias_semana')->insert(['id' => 1, 'nombre' => 'Lunes']);
+        DB::table('anio_escolar')->insert(['id' => 1, 'anio_inicio' => 2026, 'anio_fin' => 2027]);
+    }
+
+    private function activar(array $ids): array
+    {
+        return app(HorarioClaseService::class)->activarCargas($ids);
+    }
+
+    public function test_el_bloque_de_una_carga_desactivada_no_ocupa_y_ya_no_se_puede_activar_encima(): void
+    {
+        $this->tablasParaActivar();
+        DB::table('academico_carga_academica')->where('id', 1)->update(['activo' => 0]); // tiene la franja 3
+
+        // Otro docente toma esa hora en el mismo curso.
+        $this->assertFalse($this->crear(['id_franja_horaria' => 3, 'tipo' => 'CLASE', 'id_curso' => 1, 'id_docente' => 8])['error']);
+
+        // La 2 sí cabe, pero va en el mismo lote: no se activa ninguna.
+        $r = $this->activar([2, 1]);
+        $this->assertTrue($r['error']);
+        $this->assertSame('No se puede activar Primero A (Lunes 09:00): El curso ya tiene una actividad asignada en esa franja horaria. Quita primero esa actividad en Horario.', $r['message']);
+        $this->assertSame(0, DB::table('academico_carga_academica')->whereIn('id', [1, 2])->where('activo', 1)->count());
+    }
+
+    public function test_el_docente_no_reserva_sobre_una_carga_desactivada(): void
+    {
+        $this->tablasParaActivar();
+        Schema::table('curso', fn (Blueprint $t) => $t->integer('id_nivel')->default(1));
+        Schema::table('academico_esquema_horario', fn (Blueprint $t) => $t->integer('id_nivel')->default(1));
+        Schema::table('academico_docente_asignatura', fn (Blueprint $t) => $t->boolean('activo')->default(true));
+
+        // Curso 2 + asignatura 1 = carga 2, desactivada.
+        $r = app(DocenteHorarioService::class)->reservar(self::DOCENTE, 2, 1, 1, 1);
+
+        $this->assertTrue($r['error']);
+        $this->assertStringContainsString('está desactivado', $r['message']);
+        $this->assertSame(1, DB::table('academico_horario_clase')->count());
+    }
+
+    public function test_activa_si_su_franja_sigue_libre(): void
+    {
+        $this->tablasParaActivar();
+        DB::table('academico_carga_academica')->where('id', 1)->update(['activo' => 0]);
+
+        $this->assertFalse($this->activar([1])['error']);
+        $this->assertDatabaseHas('academico_carga_academica', ['id' => 1, 'activo' => 1]);
+    }
+
+    public function test_no_activa_juntas_dos_cargas_que_se_cruzan(): void
+    {
+        $this->tablasParaActivar();
+        DB::table('academico_carga_academica')->where('id', 1)->update(['activo' => 0]);
+        // La 2 es del mismo docente, en otro curso, a la misma hora.
+        DB::table('academico_horario_clase')->insert(['id_carga_academica' => 2, 'id_franja_horaria' => 3, 'tipo' => 'CLASE']);
+
+        $this->assertStringContainsString('El docente ya tiene una actividad', $this->activar([1, 2])['message']);
+    }
+
+    public function test_un_cruce_de_un_anio_anterior_no_impide_activar(): void
+    {
+        $this->tablasParaActivar();
+        DB::table('anio_escolar')->update(['activo' => 0]);
+        DB::table('anio_escolar')->insert(['id' => 2, 'anio_inicio' => 2027, 'anio_fin' => 2028]);
+        DB::table('academico_horario_clase')->insert(['id_carga_academica' => 2, 'id_franja_horaria' => 3, 'tipo' => 'CLASE']);
+
+        $this->assertFalse($this->activar([2])['error']);
     }
 
     public function test_crea_clase_con_su_carga(): void

@@ -133,7 +133,7 @@ class HorarioClaseService extends Service
      * (Primaria/Bachillerato con franjas numeradas distinto), y dos franjas con ids
      * diferentes pero la misma hora real sí son un cruce igual de real.
      */
-    public function franjaDisponibleParaCarga(FranjaHoraria $franja, ?CargaAcademica $carga): ?string
+    public function franjaDisponibleParaCarga(FranjaHoraria $franja, ?CargaAcademica $carga, array $cargasPorActivar = []): ?string
     {
         if (! $franja->asignable) {
             return 'Esta franja horaria no es asignable'.($franja->etiqueta ? " ({$franja->etiqueta})." : '.');
@@ -148,7 +148,7 @@ class HorarioClaseService extends Service
                 $q->whereHas('cargaAcademica', function ($q2) use ($carga) {
                     $q2->where('id_curso', $carga->id_curso);
                 });
-            });
+            }, $cargasPorActivar);
 
             if ($cursoOcupado) {
                 return 'El curso ya tiene una actividad asignada en esa franja horaria.';
@@ -164,7 +164,7 @@ class HorarioClaseService extends Service
                     $q2->where('id_docente', $idDocente)
                         ->orWhereHas('docenteAsignatura', fn ($q3) => $q3->where('id_docente', $idDocente));
                 });
-            });
+            }, $cargasPorActivar);
 
             if ($docenteOcupado) {
                 return 'El docente ya tiene una actividad asignada en esa franja horaria.';
@@ -175,7 +175,7 @@ class HorarioClaseService extends Service
 
         // Bloque general (reunión, planeación, etc.): reserva la franja para todo el esquema,
         // así que no puede haber ninguna otra actividad en ella.
-        $existeHorario = HorarioClase::where('id_franja_horaria', $franja->id)->exists();
+        $existeHorario = HorarioClase::queOcupa()->where('id_franja_horaria', $franja->id)->exists();
 
         return $existeHorario ? 'La franja horaria ya tiene una actividad asignada.' : null;
     }
@@ -185,14 +185,14 @@ class HorarioClaseService extends Service
      * el mismo día y se cruce en hora con $franja — intervalo exclusivo, para no marcar
      * como cruce a franjas contiguas (una termina justo cuando empieza la otra).
      */
-    private function existeCruceHorarioClase(FranjaHoraria $franja, callable $scope): bool
+    private function existeCruceHorarioClase(FranjaHoraria $franja, callable $scope, array $cargasPorActivar = []): bool
     {
         // Solo contra clases del MISMO año escolar: el cambio de año no borra los horarios
         // (ver AnioEscolarServices::cerrarYAbrirAnioEscolar), y sin esto las clases del año
         // anterior bloquearían las mismas horas en el año nuevo.
         $idAnio = $franja->loadMissing('esquema')->esquema?->id_anio_escolar;
 
-        return HorarioClase::query()
+        return HorarioClase::queOcupa($cargasPorActivar)
             ->tap($scope)
             ->whereHas('franjaHoraria', function ($q) use ($franja, $idAnio) {
                 $q->where('id_dia_semana', $franja->id_dia_semana)
@@ -201,6 +201,67 @@ class HorarioClaseService extends Service
                     ->when($idAnio, fn ($q) => $q->whereHas('esquema', fn ($q2) => $q2->where('id_anio_escolar', $idAnio)));
             })
             ->exists();
+    }
+
+    /**
+     * Activa cargas académicas. Sus bloques de horario vuelven a ocupar su franja, así que se
+     * rechaza todo si alguna ya la tomó otra clase mientras estaban desactivadas.
+     */
+    public function activarCargas(array $ids): array
+    {
+        try {
+            $cargas = CargaAcademica::with(['docenteAsignatura', 'curso:id,nombre'])->whereIn('id', $ids)->get();
+
+            if ($cargas->isEmpty()) {
+                return $this->rechazo('No se pudo cambiar el estado de las cargas académicas');
+            }
+
+            // Todo se valida antes de escribir: hay bases donde la tabla es MyISAM y no deshace nada.
+            // Cada carga se compara también con las anteriores del lote.
+            $revisadas = [];
+            foreach ($cargas->where('activo', 0) as $carga) {
+                if ($motivo = $this->motivoNoActivable($carga, $revisadas)) {
+                    return $this->rechazo($motivo);
+                }
+
+                $revisadas[] = $carga->id;
+            }
+
+            CargaAcademica::whereIn('id', $revisadas)->update(['activo' => 1]);
+
+            return ['error' => false, 'message' => 'Cargas académicas activadas', 'data' => []];
+        } catch (Exception $e) {
+            $this->sendError($e, 'Error al activar las cargas académicas');
+
+            return $this->rechazo('Error en el servidor al activar las cargas académicas.');
+        }
+    }
+
+    /** Por qué los bloques de una carga desactivada ya no caben en su franja, o null si todos caben. */
+    private function motivoNoActivable(CargaAcademica $carga, array $cargasPorActivar): ?string
+    {
+        // Los horarios de años anteriores son historial: no importa si se cruzan.
+        $anioActivo = $this->anioEscolarService->obtenerUltimoAnioEscolar()['data'] ?? null;
+
+        $bloques = HorarioClase::with('franjaHoraria.diaSemana')
+            ->where('id_carga_academica', $carga->id)
+            ->when($anioActivo, fn ($q) => $q->whereHas(
+                'franjaHoraria.esquema.anioEscolar',
+                fn ($q2) => $q2->where('anio_inicio', '>=', $anioActivo->anio_inicio)
+            ))
+            ->get();
+
+        foreach ($bloques as $bloque) {
+            $franja = $bloque->franjaHoraria;
+
+            if ($motivo = $this->franjaDisponibleParaCarga($franja, $carga, $cargasPorActivar)) {
+                $hora = substr($franja->hora_inicio, 0, 5);
+
+                return "No se puede activar {$carga->curso?->nombre} ({$franja->diaSemana?->nombre} {$hora}): {$motivo} Quita primero esa actividad en Horario.";
+            }
+        }
+
+        return null;
     }
 
     /** Ids de los esquemas que pertenecen al año escolar activo (null si no hay ninguno marcado activo=1). */

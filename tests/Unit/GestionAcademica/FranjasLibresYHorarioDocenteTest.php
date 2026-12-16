@@ -49,6 +49,7 @@ class FranjasLibresYHorarioDocenteTest extends TestCase
             $t->integer('id_curso');
             $t->integer('id_docente_asignatura')->nullable();
             $t->integer('id_docente')->nullable();
+            $t->boolean('activo')->default(true);
         });
         Schema::create('academico_horario_clase', function (Blueprint $t) {
             $t->increments('id');
@@ -110,6 +111,15 @@ class FranjasLibresYHorarioDocenteTest extends TestCase
     public function test_solo_curso_no_excluye_lo_del_docente_en_otros_cursos(): void
     {
         $this->assertSame([2, 4, 6], $this->libres(idCurso: 1));
+    }
+
+    public function test_la_clase_de_una_carga_desactivada_no_ocupa_la_franja(): void
+    {
+        DB::table('academico_carga_academica')->where('id', 3)->update(['activo' => 0]); // tenía la franja 3
+
+        $this->assertSame([3, 4, 6], $this->libres(idCarga: 1));
+        // Sin curso ni docente: solo la 1 y la 6 no tienen ninguna clase; la 3 queda libre.
+        $this->assertSame([1, 3, 6], $this->libres());
     }
 
     public function test_docente_sin_cargas_tiene_todo_libre(): void

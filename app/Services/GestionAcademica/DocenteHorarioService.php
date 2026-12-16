@@ -218,7 +218,10 @@ class DocenteHorarioService extends Service
 
             $carga = CargaAcademica::with('docenteAsignatura')->find($resultadoCarga['data']['id']);
 
-            $errorDisponibilidad = $this->horarioClaseService->franjaDisponibleParaCarga($franja, $carga);
+            // Reservar sobre una carga desactivada guardaría un bloque que nadie ve.
+            $errorDisponibilidad = $carga->activo
+                ? $this->horarioClaseService->franjaDisponibleParaCarga($franja, $carga)
+                : 'Este curso está desactivado para esa asignatura. Pide que lo activen en Carga académica.';
 
             if ($errorDisponibilidad) {
                 return [
