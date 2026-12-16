@@ -1672,9 +1672,11 @@ class NotasService extends Service
      */
     private function asistenciaDe(Collection $idsEstudiante, PeriodoAcademico $periodo): Collection
     {
-        // Asistencia por clase + asistencia diaria (cursos DIARIA): un mismo día cuenta una sola vez.
+        // Asistencia por clase (solo clases DICTADAs, como las métricas) + asistencia diaria (cursos
+        // DIARIA): un mismo día cuenta una sola vez.
         $porClase = DB::table('academico_asistencia_estudiante as ae')
             ->join('academico_asistencia_clase as ac', 'ac.id', '=', 'ae.id_asistencia_clase')
+            ->where('ac.estado', 'DICTADA')
             ->whereIn('ae.id_alumno', $idsEstudiante)
             ->whereBetween('ac.fecha', [$periodo->fecha_inicio, $periodo->fecha_fin])
             ->select('ae.id_alumno', 'ac.fecha', 'ae.estado');
