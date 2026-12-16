@@ -63,10 +63,16 @@ está en [`gestion-convivencial.md`](gestion-convivencial.md).
 - La etiqueta y el color de una franja aplican a cualquier franja y no se borran al
   volverla asignable. Desmarcar "No asignable" con "aplicar a todos los días" también
   propaga el cambio (`quitarNoAsignableDeOtrosDias`).
+- **Bloque general** (planeación, reunión, etc.: `academico_horario_clase` sin `id_carga_academica`):
+  reserva su franja para todo el esquema. No se crea si la franja tiene alguna clase, y con él nadie
+  ubica clases ahí (`franjaDisponibleParaCarga` al guardar, `soloLibres` al listar). Lo ven los
+  docentes que dictan en ese esquema. La lista de franjas lo trae en `bloque_general`.
 - **Horario suelto** (sin asignatura): `academico_carga_academica.id_docente_asignatura`
   pasó a nullable y se agregó `id_docente` directo. Siempre va uno de los dos, nunca ambos
   (lo asegura el código, no la BD), con `unique(id_docente, id_curso)`.
   - Usa el accessor `CargaAcademica::id_docente_efectivo` (no está en `$appends`).
+  - Para filtrar horarios por docente: `CargaAcademica::deDocente($id)->pluck('id')` y `whereIn('id_carga_academica', ...)`.
+    Un `whereHas` anidado sobre `HorarioClase` recorre toda la tabla (con 2.400 bloques: ~60 ms contra ~6 ms).
   - Una consulta que busque el docente debe cubrir ambos caminos (`orWhere`/`leftJoin`,
     no `whereHas`/`join`). Ya lo hacen `HorarioClaseService`, `FranjaHorariaService`,
     `DocenteHorarioService`, `HorarioExcelService` y `AsistenciaEstudianteService`.
