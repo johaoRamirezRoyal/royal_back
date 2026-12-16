@@ -105,6 +105,7 @@ class HorarioExcelService
             // academico_carga_academica.id_docente en ese caso.
             $idsDocentes = CargaAcademica::query()
                 ->join('academico_horario_clase', 'academico_horario_clase.id_carga_academica', '=', 'academico_carga_academica.id')
+                ->whereNull('academico_horario_clase.deleted_at')
                 ->leftJoin('academico_docente_asignatura', 'academico_docente_asignatura.id', '=', 'academico_carga_academica.id_docente_asignatura')
                 ->selectRaw('COALESCE(academico_carga_academica.id_docente, academico_docente_asignatura.id_docente) as id_docente')
                 ->distinct()

@@ -89,10 +89,9 @@ En las bases locales no devolvió ninguna coincidencia (2026-12-16).
 - [ ] **Probar con el backend real.** La vista se verificó en el navegador con la API simulada: ubicar,
       quitar, exportar el horario de uno y de todos, y crear y quitar un bloque de esquema.
       Al quitar una clase se borra en cascada su asistencia: usar un bloque de prueba.
-- [ ] **Revisar en pantalla** Asistencia de clases y Apartar horario, que comparten código con este
-      cambio y no se abrieron.
+- [ ] **Revisar en pantalla** Asistencia de clases, que comparte código con este cambio y no se abrió.
 - [ ] **Mover un bloque** de franja: no existe esa operación en el backend. Quitar y volver a crear
       pierde la asistencia.
-- [ ] **Legibilidad** de Franjas horarias y Horarios ocupados: funciones de casi 500 líneas,
-      `if` de hasta 4 niveles y ternarios encadenados.
+- [x] **Legibilidad** de Franjas horarias y Horarios ocupados (2026-12-16, solo frontend, sin cambios de
+      comportamiento).
 - [ ] ESLint no revisa `.ts` ni `.tsx`, así que la regla de los ternarios depende de la revisión.

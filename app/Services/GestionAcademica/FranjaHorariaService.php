@@ -6,6 +6,7 @@ use App\Models\Areas\Cursos;
 use App\Models\GestionAcademica\CargaAcademica;
 use App\Models\GestionAcademica\EsquemaHorario;
 use App\Models\GestionAcademica\FranjaHoraria;
+use App\Models\GestionAcademica\HorarioClase;
 use App\Services\Service;
 use Exception;
 use Illuminate\Database\Eloquent\Builder;
@@ -76,7 +77,7 @@ class FranjaHorariaService extends Service
         $idDocente = $carga?->id_docente_efectivo ?? $idDocente;
 
         if ($idCurso === null && $idDocente === null) {
-            $query->whereDoesntHave('horarioClase');
+            $query->whereDoesntHave('horarioClase', fn ($q) => $q->queOcupa());
 
             return;
         }
@@ -85,9 +86,11 @@ class FranjaHorariaService extends Service
 
         // Las cargas se resuelven antes: así la subconsulta de cruces entra por el índice de
         // id_carga_academica y no recorre todos los horarios del colegio por cada franja.
-        $idsCarga = CargaAcademica::query()
-            ->when($idCurso !== null, fn ($q) => $q->orWhere('id_curso', $idCurso))
-            ->when($idDocente !== null, fn ($q) => $q->orWhere(fn ($w) => $w->deDocente($idDocente)))
+        // Solo las activas: un bloque de una carga desactivada no ocupa su franja (HorarioClase::queOcupa).
+        $idsCarga = CargaAcademica::where('activo', 1)
+            ->where(fn ($activas) => $activas
+                ->when($idCurso !== null, fn ($q) => $q->orWhere('id_curso', $idCurso))
+                ->when($idDocente !== null, fn ($q) => $q->orWhere(fn ($w) => $w->deDocente($idDocente))))
             ->pluck('id');
 
         $this->sinCruceConCargas($query, $idsCarga, EsquemaHorario::whereKey($idEsquema)->value('id_anio_escolar'));
@@ -103,6 +106,7 @@ class FranjaHorariaService extends Service
     {
         $query->whereNotExists(fn ($q) => $q->selectRaw('1')
             ->from('academico_horario_clase as hc')
+            ->whereNull('hc.deleted_at')
             ->join('academico_franja_horaria as fo', 'fo.id', '=', 'hc.id_franja_horaria')
             ->join('academico_esquema_horario as eo', 'eo.id', '=', 'fo.id_esquema')
             ->where('eo.id_anio_escolar', $idAnioEscolar)
@@ -639,6 +643,15 @@ class FranjaHorariaService extends Service
                 ];
             }
 
+            // Las clases retiradas conservan su asistencia: moverla le cambiaría el día.
+            if ($franja->horarioClase()->withTrashed()->exists()) {
+                return [
+                    'error' => true,
+                    'message' => 'Esta franja tiene asistencia registrada y no se puede mover a otro día.',
+                    'data' => [],
+                ];
+            }
+
             $scopeDestino = fn () => FranjaHoraria::where('id_dia_semana', $idDiaDestino)
                 ->when(
                     $franja->id_esquema !== null,
@@ -685,6 +698,24 @@ class FranjaHorariaService extends Service
                 return [
                     'error' => true,
                     'message' => 'Debe enviar al menos una franja para eliminar.',
+                    'data' => [],
+                ];
+            }
+
+            $bloques = HorarioClase::withTrashed()->whereIn('id_franja_horaria', $ids);
+
+            if ((clone $bloques)->whereNull('deleted_at')->exists()) {
+                return [
+                    'error' => true,
+                    'message' => 'Hay clases ubicadas en esta franja. Quítalas primero en Horario (si su carga académica está desactivada, actívala antes).',
+                    'data' => [],
+                ];
+            }
+
+            if ($bloques->exists()) {
+                return [
+                    'error' => true,
+                    'message' => 'Esta franja tiene asistencia registrada y no se puede eliminar.',
                     'data' => [],
                 ];
             }

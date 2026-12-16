@@ -58,7 +58,7 @@ class CursosDelDocenteTest extends TestCase
 
     private function cursos(int $idDocente): array
     {
-        $resultado = (new CargaAcademicaService())->obtenerCursosDocente($idDocente);
+        $resultado = (new CargaAcademicaService)->obtenerCursosDocente($idDocente);
         $this->assertFalse($resultado['error']);
 
         return collect($resultado['data'])->map(fn ($c) => (int) $c->id)->all();
@@ -73,5 +73,18 @@ class CursosDelDocenteTest extends TestCase
     public function test_sin_carga_ni_direccion_no_tiene_cursos(): void
     {
         $this->assertSame([], $this->cursos(99));
+    }
+
+    public function test_agregar_un_curso_repetido_dice_si_esta_deshabilitado(): void
+    {
+        $service = new CargaAcademicaService;
+
+        $activo = $service->añadirCargaAcademicaDocente(1, 10);
+        $this->assertTrue($activo['error']);
+        $this->assertStringContainsString('Ya existe', $activo['message']);
+
+        $deshabilitado = $service->añadirCargaAcademicaDocente(6, 10);
+        $this->assertTrue($deshabilitado['error']);
+        $this->assertStringContainsString('Deshabilitadas', $deshabilitado['message']);
     }
 }

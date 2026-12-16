@@ -21,6 +21,7 @@ class AsistenciaClase extends Model
 
     public function horarioClase()
     {
-        return $this->belongsTo(HorarioClase::class, 'id_horario_clase', 'id');
+        // También los bloques retirados del horario: su asistencia se conserva.
+        return $this->belongsTo(HorarioClase::class, 'id_horario_clase', 'id')->withTrashed();
     }
 }
