@@ -144,12 +144,18 @@ Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estánd
 (`GET /carnets/valor-reposicion`) y lo cambia la 144 (`PUT`). Sin valor (null), `solicitar` responde
 422: no se aceptan solicitudes.
 - Cada solicitud guarda su cobro: `valor` (el vigente al pedirla; no cambia con la tarifa) y `pago`
-  `POR_PAGAR` → `PAGADO` (`pago_recibo` obligatorio) | `EXENTO` (`pago_motivo` obligatorio), con
+  `POR_PAGAR` → `PAGADO` (`pago_recibo`: el número del comprobante, que asigna el servidor) | `EXENTO` (`pago_motivo` obligatorio), con
   `pago_fecha` e `id_pago`. Lo registra **quien recibe el pago, no quien imprime**: opción 231 (su
   nivel: `NotasService::nivelesDeUsuario` contra `curso.id_nivel` del estudiante; sin curso, solo la
   232) o 232 (todos). `GET /carnets/solicitudes/por-pagar` y `PUT /carnets/solicitudes/{id}/pago
-  {pago, recibo?, motivo?}`, solo sobre una PENDIENTE por pagar (migración
+  {pago, motivo?}`, solo sobre una PENDIENTE por pagar (migración
   `2026_12_10_150000_seed_opciones_pagos_carnets`, sin grants).
+- **Comprobante de pago** (desde 2026-12-16; antes se escribía a mano el recibo de tesorería): al confirmar,
+  `registrarPago` pone en `pago_recibo` `CR-` + el id de la solicitud a 6 cifras (único; no es un consecutivo
+  de pagos, puede saltar números) y responde la fila del pago (`consultaPagos()`, la misma de la relación),
+  con la que el front arma el PDF `comprobantePagoCarnet`. `seguimiento` trae `documento` y `curso` para
+  volver a abrirlo. Los pagos anteriores conservan el número que se escribió. Es interno: no es una
+  factura electrónica de la DIAN. Un `recibo` en el body (front viejo) se ignora.
 - Con solo la 231 y sin nivel académico (el nivel del usuario no corresponde a ninguno, p. ej.
   "Administrativo"), `por-pagar` responde 422 con el porqué en vez de una lista vacía. Revisa que las
   asistentes tengan su `id_nivel`.
@@ -170,11 +176,11 @@ Migración `2026_12_10_140000_cobro_reposicion_carnets`. Un **solo valor estánd
   de pagar"); el test lo simula con `DB::listen`.
 - El valor es **mínimo 1**: una reposición que no se cobra se exenta con motivo, no se deja en $0.
 - Correos: la solicitud nueva le llega también a quien cobra (232, o 231 del nivel del estudiante) con
-  el valor y el enlace a «Por pagar»; `pagoRegistrado` (con valor y recibo, o el motivo) a quien la
+  el valor y el enlace a «Por pagar»; `pagoRegistrado` (con valor y comprobante, o el motivo) a quien la
   pidió y al encargado (`encargados()`: grupo «Carnets institucionales» + 144), que ya puede imprimirla.
 - **Relación de pagos** (144): `GET /carnets/pagos?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` (`pagosRegistrados`,
   por `pago_fecha`, ambos días incluidos, del más antiguo al más reciente): pagos y exenciones para el PDF
   `relacionPagosCarnets` que arma el front. El nombre en SQL de estas consultas es `nombreSql()` (uno solo
   para solicitudes, seguimiento, por pagar, pagos y avisos).
-- Fuera de alcance: pago en línea y recibos generados por OMNIA (el recibo lo da tesorería). Una
+- Fuera de alcance: pago en línea y facturación electrónica. Una
   reimpresión que la 144 hace sin solicitud no genera cobro.

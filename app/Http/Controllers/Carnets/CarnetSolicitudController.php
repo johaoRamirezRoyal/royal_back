@@ -188,7 +188,7 @@ class CarnetSolicitudController extends Controller
         return $this->apiResponse($this->carnets->porPagar($niveles));
     }
 
-    /** PUT /api/carnets/solicitudes/{id}/pago { pago: PAGADO|EXENTO, recibo?, motivo? } (231 o 232, quien recibe el pago). */
+    /** PUT /api/carnets/solicitudes/{id}/pago { pago: PAGADO|EXENTO, motivo? } (231 o 232, quien recibe el pago). El número del comprobante lo asigna el servidor. */
     public function pago(Request $request, int $id): JsonResponse
     {
         if (! $this->puedeConfirmarPago($request, $id)) {
@@ -197,14 +197,12 @@ class CarnetSolicitudController extends Controller
 
         $data = $request->validate([
             'pago' => ['required', Rule::in(['PAGADO', 'EXENTO'])],
-            'recibo' => ['nullable', 'required_if:pago,PAGADO', 'string', 'max:60'],
             'motivo' => ['nullable', 'required_if:pago,EXENTO', 'string', 'max:255'],
         ], [
-            'recibo.required_if' => 'Escribe el número del recibo de pago',
             'motivo.required_if' => 'Escribe por qué esta reposición no se cobra',
         ]);
 
-        return $this->apiResponse($this->carnets->registrarPago($id, $data['pago'], $data['recibo'] ?? null, $data['motivo'] ?? null, $request->user()->id_user));
+        return $this->apiResponse($this->carnets->registrarPago($id, $data['pago'], $data['motivo'] ?? null, $request->user()->id_user));
     }
 
     /** GET /api/carnets/solicitudes?estado=PENDIENTE|ATENDIDA|RECHAZADA&page=&per-page= (144). */

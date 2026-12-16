@@ -137,13 +137,13 @@ class CarnetAvisosTest extends TestCase
         Mail::assertSentCount(2);
     }
 
-    public function test_al_confirmar_el_pago_avisa_con_el_recibo_y_al_exentar_con_el_motivo(): void
+    public function test_al_confirmar_el_pago_avisa_con_el_comprobante_y_al_exentar_con_el_motivo(): void
     {
         $pagada = $this->solicitud(['pago' => 'PAGADO', 'pago_recibo' => 'R-88']);
         $this->avisos->pagoRegistrado($pagada);
         $this->avisos->enviarPendientes();
         Mail::assertSent(GenericMail::class, fn (GenericMail $m) => $m->hasTo('coord@colegio.test')
-            && str_contains($m->contenido, '$15.000, recibo R-88'));
+            && str_contains($m->contenido, '$15.000, comprobante R-88'));
 
         $exenta = $this->solicitud(['pago' => 'EXENTO', 'pago_motivo' => 'El carnet salió con el nombre mal escrito']);
         $this->avisos->pagoRegistrado($exenta);
