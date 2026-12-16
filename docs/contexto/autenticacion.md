@@ -9,6 +9,9 @@
    (`encryptCookies(except: [...])` en `bootstrap/app.php`).
 3. `JwtFromCookie` (agregado al inicio del grupo `api`) lee la cookie y pone
    `Authorization: Bearer`.
+   También fija `database.default` con el claim `db_connection` del token que queda en ese header,
+   venga de la cookie o del cliente (desde 2026-12-16; antes solo de la cookie, y un token de otro
+   colegio mandado por header se resolvía en la base de Royal, con el usuario de su mismo id).
 4. `auth` (`Authenticate`) responde 401 en JSON; `system` (`ValidateSystem`) responde 403
    si el claim `system` no coincide.
 
@@ -109,6 +112,20 @@ Solo aplica al login del sistema general; admisiones e instituciones tienen su p
 - Ambos endpoints son públicos.
 - En local se puede apagar con `APP_ENV=local` **y** `AUTH_DEVICE_OTP=false`. Con
   `MAIL_MAILER=log`, el código queda en `storage/logs/mail/`.
+
+## Super Admin en la base de otro colegio (`SwitchActiveConnection`)
+
+- El `id_user` de la sesión es de su base de origen. Con otra base elegida en "Bases de datos", la
+  petición sigue como la cuenta de Super Admin **activa con el mismo correo** en esa base
+  (`BasesDatosService::superAdminPorCorreo`): así `$request->user()->id_user` existe allí y es suyo.
+  Antes fallaba la FK al guardar o, si el id era de otra persona, quedaba ella como autora.
+- Sin esa cuenta solo se consulta: cualquier método que no sea de lectura responde 403.
+- **Lista de administradores** (`ADMIN_MANAGEMENT_EMAILS`, `RestrictToAdminEmails::autorizado`): además del
+  correo, la sesión tiene que haberse iniciado en la base del dominio de ese correo (claim
+  `db_connection` del token). Sin eso, un Super Admin de otro colegio se ponía un correo de la lista y
+  administraba todos. Un correo sin dominio institucional en la lista no sirve.
+- `admin-management`, `branding` y `auth` (menos `auth/check`) conservan el id de origen: con él se
+  guarda la base elegida, y sin eso no se podría volver a la propia.
 
 ## Llave maestra (`llaves_maestras`, connection `admin_management`)
 

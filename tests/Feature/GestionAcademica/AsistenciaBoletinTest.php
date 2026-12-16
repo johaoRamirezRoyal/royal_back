@@ -27,9 +27,12 @@ class AsistenciaBoletinTest extends TestCase
         $this->assertSame('sqlite', DB::connection()->getDriverName());
 
         foreach (['clase' => 'academico_asistencia_estudiante', 'diaria' => 'academico_asistencia_diaria_estudiante'] as $tipo => $tabla) {
-            Schema::create("academico_asistencia_{$tipo}", function (Blueprint $t) {
+            Schema::create("academico_asistencia_{$tipo}", function (Blueprint $t) use ($tipo) {
                 $t->increments('id');
                 $t->date('fecha');
+                if ($tipo === 'clase') {
+                    $t->string('estado')->default('DICTADA');
+                }
             });
             Schema::create($tabla, function (Blueprint $t) use ($tipo) {
                 $t->integer("id_asistencia_{$tipo}");
@@ -51,9 +54,9 @@ class AsistenciaBoletinTest extends TestCase
         });
     }
 
-    private function marcar(string $tipo, int $alumno, string $fecha, string $estado): void
+    private function marcar(string $tipo, int $alumno, string $fecha, string $estado, array $clase = []): void
     {
-        $id = DB::table("academico_asistencia_{$tipo}")->insertGetId(['fecha' => $fecha]);
+        $id = DB::table("academico_asistencia_{$tipo}")->insertGetId(['fecha' => $fecha] + $clase);
         DB::table($tipo === 'clase' ? 'academico_asistencia_estudiante' : 'academico_asistencia_diaria_estudiante')
             ->insert(["id_asistencia_{$tipo}" => $id, 'id_alumno' => $alumno, 'estado' => $estado]);
     }
@@ -66,6 +69,9 @@ class AsistenciaBoletinTest extends TestCase
         $this->marcar('diaria', 10, '2026-11-19', 'TARDE');
         $this->marcar('clase', 10, '2026-11-20', 'AUSENTE');
         $this->marcar('clase', 10, '2026-11-13', 'TARDE');  // otro periodo
+        // Clase que no se dictó: sus marcas no cuentan.
+        $this->marcar('clase', 10, '2026-11-24', 'TARDE', ['estado' => 'REPROGRAMADA']);
+        $this->marcar('clase', 10, '2026-11-25', 'AUSENTE', ['estado' => 'REPROGRAMADA']);
         $this->marcar('clase', 20, '2026-11-18', 'TARDE');
         DB::table('academico_asistencia_manual')->insert(['id_estudiante' => 20, 'id_periodo_academico' => 3, 'llegadas_tarde' => 5]);
         DB::table('llegadas_tardes')->insert([
