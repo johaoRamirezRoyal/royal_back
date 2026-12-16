@@ -162,7 +162,8 @@ pdfmake en navegador y servidor: qué se migró, deploy y pendientes), `PERMISOS
 hallazgos y pendientes), `FOTOS_CURSO_2026_11_14.md` (fotos del curso, carrusel y calendario del portal, y las carpetas y fotos sueltas de la página del docente: qué se cambió,
 deploy y pendientes), `ACUDIENTES_Y_LOGIN_2026_11_20.md` (módulo Acudientes, búsqueda de acudientes por estudiante y bandeja, creación masiva, contraseña inicial con el documento,
 límite de correos, dominios institucionales por colegio y arreglos del login: qué se cambió,
-deploy y pendientes) y `whatsapp-llegadas-tarde.md`.
+deploy y pendientes), `HORARIO_GRILLA_2026_12_16.md` (pestaña Horario en grilla, bloques que reservan la franja de todo un
+esquema y consultas por docente: qué se cambió, deploy y pendientes) y `whatsapp-llegadas-tarde.md`.
 
 Skills propias (`.claude/skills/`):
 - `sql-optimization`: medir con query log y `EXPLAIN`, índices vía migración en todas las
