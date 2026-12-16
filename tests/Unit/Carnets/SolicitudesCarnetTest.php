@@ -128,9 +128,13 @@ class SolicitudesCarnetTest extends TestCase
         $this->assertStringContainsString('razón', $this->servicio->responderSolicitud($id, 'RECHAZADA', '  ', 9)['message']);
         $this->assertSame('PENDIENTE', DB::table('carnet_solicitudes')->where('id', $id)->value('estado'));
 
-        $this->assertFalse($this->servicio->registrarPago($id, 'PAGADO', ' 1234 ', null, 9)['error']);
-        $this->assertSame('1234', DB::table('carnet_solicitudes')->where('id', $id)->value('pago_recibo'));
-        $this->assertTrue($this->servicio->registrarPago($id, 'EXENTO', null, 'Error del colegio', 9)['error']); // ya no está por pagar
+        // El número del comprobante lo asigna el servidor; la respuesta trae lo que se dibuja en él.
+        $pago = $this->servicio->registrarPago($id, 'PAGADO', null, 9);
+        $numero = sprintf('CR-%06d', $id);
+        $this->assertFalse($pago['error']);
+        $this->assertSame([$numero, 'Ana', 15000], [$pago['data']->pago_recibo, $pago['data']->nombre, (int) $pago['data']->valor]);
+        $this->assertSame($numero, DB::table('carnet_solicitudes')->where('id', $id)->value('pago_recibo'));
+        $this->assertTrue($this->servicio->registrarPago($id, 'EXENTO', 'Error del colegio', 9)['error']); // ya no está por pagar
 
         $rechazo = $this->servicio->responderSolicitud($id, 'RECHAZADA', null, 9);
         $this->assertTrue($rechazo['error']);
@@ -141,7 +145,7 @@ class SolicitudesCarnetTest extends TestCase
     public function test_rechazar_una_exenta_tambien_pide_la_razon(): void
     {
         $id = $this->servicio->solicitar(1, 'PERDIDA', null, 1)['data']['id'];
-        $this->servicio->registrarPago($id, 'EXENTO', null, 'Error del colegio', 9);
+        $this->servicio->registrarPago($id, 'EXENTO', 'Error del colegio', 9);
 
         $this->assertTrue($this->servicio->responderSolicitud($id, 'RECHAZADA', null, 9)['error']);
         $this->assertFalse($this->servicio->responderSolicitud($id, 'RECHAZADA', 'Apareció el carnet', 9)['error']);
@@ -196,8 +200,8 @@ class SolicitudesCarnetTest extends TestCase
         DB::table('carnets')->insert(['id_user' => 3, 'estado' => 'ENTREGADO']);
         $pagada = $this->servicio->solicitar(1, 'PERDIDA', null, 1)['data']['id'];
         $exenta = $this->servicio->solicitar(3, 'DANO', null, 3)['data']['id'];
-        $this->servicio->registrarPago($pagada, 'PAGADO', 'R-1', null, 9);
-        $this->servicio->registrarPago($exenta, 'EXENTO', null, 'Error del colegio', 9);
+        $this->servicio->registrarPago($pagada, 'PAGADO', null, 9);
+        $this->servicio->registrarPago($exenta, 'EXENTO', 'Error del colegio', 9);
         // Otra por pagar (no sale) y un pago fuera del rango.
         DB::table('carnet_solicitudes')->where('id', $exenta)->update(['pago_fecha' => '2026-11-30 23:59:59']);
         DB::table('carnet_solicitudes')->where('id', $pagada)->update(['pago_fecha' => '2026-12-01 00:00:00']);

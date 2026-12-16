@@ -12,6 +12,7 @@ use App\Services\FileStorageService;
 use App\Services\Noticias\CumpleanosImagen;
 use App\Services\Service;
 use Illuminate\Contracts\Database\Query\Expression;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -611,6 +612,7 @@ class CarnetService extends Service
 
         $filas = DB::table('carnet_solicitudes as s')
             ->join('usuarios as u', 'u.id_user', '=', 's.id_user')
+            ->leftJoin('curso as c', 'c.id', '=', 'u.id_curso')
             ->leftJoin('usuarios as q', 'q.id_user', '=', 's.id_solicita')
             ->leftJoin('usuarios as a', 'a.id_user', '=', 's.id_atiende')
             ->leftJoin('usuarios as pg', 'pg.id_user', '=', 's.id_pago')
@@ -619,7 +621,7 @@ class CarnetService extends Service
             ->orderByDesc('s.fecha')
             ->orderByDesc('s.id')
             ->limit($limite)
-            ->get(['s.id', 's.id_user', 's.tipo', 's.observacion', 's.estado', 's.fecha', 's.respuesta', 's.fecha_atencion',
+            ->get(['s.id', 's.id_user', 's.tipo', 's.observacion', 's.estado', 's.fecha', 's.respuesta', 's.fecha_atencion', 'u.documento', 'c.nombre as curso',
                 ...self::CAMPOS_PAGO, self::nombreSql('u', 'nombre'), self::nombreSql('q', 'solicita'), self::nombreSql('a', 'atiende'), self::nombreSql('pg', 'pago_por')]);
 
         return ['error' => false, 'message' => 'Seguimiento de solicitudes', 'data' => $filas];
@@ -677,18 +679,24 @@ class CarnetService extends Service
      */
     public function pagosRegistrados(string $desde, string $hasta): array
     {
+        $filas = $this->consultaPagos()
+            ->whereBetween('s.pago_fecha', ["{$desde} 00:00:00", "{$hasta} 23:59:59"])
+            ->orderBy('s.pago_fecha')->orderBy('s.id')
+            ->get();
 
-        $filas = DB::table('carnet_solicitudes as s')
+        return ['error' => false, 'message' => 'Pagos de reposiciones', 'data' => $filas];
+    }
+
+    /** Pagos y exenciones ya registrados, con lo que llevan la relación de pagos y el comprobante en PDF. */
+    private function consultaPagos(): Builder
+    {
+        return DB::table('carnet_solicitudes as s')
             ->join('usuarios as u', 'u.id_user', '=', 's.id_user')
             ->leftJoin('curso as c', 'c.id', '=', 'u.id_curso')
             ->leftJoin('usuarios as pg', 'pg.id_user', '=', 's.id_pago')
             ->whereIn('s.pago', ['PAGADO', 'EXENTO'])
-            ->whereBetween('s.pago_fecha', ["{$desde} 00:00:00", "{$hasta} 23:59:59"])
-            ->orderBy('s.pago_fecha')->orderBy('s.id')
-            ->get(['s.id', 's.tipo', 's.valor', 's.pago', 's.pago_recibo', 's.pago_motivo', 's.pago_fecha', 'u.documento', 'c.nombre as curso',
+            ->select(['s.id', 's.tipo', ...self::CAMPOS_PAGO, 'u.documento', 'c.nombre as curso',
                 self::nombreSql('u', 'nombre'), self::nombreSql('pg', 'pago_por')]);
-
-        return ['error' => false, 'message' => 'Pagos de reposiciones', 'data' => $filas];
     }
 
     /** Nivel académico (curso.id_nivel) del estudiante de la solicitud; null si no tiene curso. */
@@ -714,14 +722,15 @@ class CarnetService extends Service
     }
 
     /**
-     * Confirma el pago (con el número de recibo) o exenta (con el motivo) una solicitud pendiente que
-     * está por pagar. Desde ahí se puede imprimir su carnet.
+     * Confirma el pago o exenta (con el motivo) una solicitud pendiente que está por pagar. Desde ahí se
+     * puede imprimir su carnet. Al pago le asigna el número de su comprobante (CR- más el id de la
+     * solicitud: único sin llevar un consecutivo aparte) y devuelve lo que se dibuja en él.
      */
-    public function registrarPago(int $id, string $pago, ?string $recibo, ?string $motivo, int $idUsuario): array
+    public function registrarPago(int $id, string $pago, ?string $motivo, int $idUsuario): array
     {
         $total = DB::table('carnet_solicitudes')->where('id', $id)->where('estado', 'PENDIENTE')->where('pago', 'POR_PAGAR')->update([
             'pago' => $pago,
-            'pago_recibo' => $pago === 'PAGADO' ? trim((string) $recibo) : null,
+            'pago_recibo' => $pago === 'PAGADO' ? sprintf('CR-%06d', $id) : null,
             'pago_motivo' => $pago === 'EXENTO' ? trim((string) $motivo) : null,
             'pago_fecha' => now(),
             'id_pago' => $idUsuario,
@@ -732,7 +741,7 @@ class CarnetService extends Service
         }
         $this->avisos->pagoRegistrado($id);
 
-        return ['error' => false, 'message' => $pago === 'PAGADO' ? 'Pago confirmado' : 'Reposición exenta', 'data' => null];
+        return ['error' => false, 'message' => $pago === 'PAGADO' ? 'Pago confirmado' : 'Reposición exenta', 'data' => $this->consultaPagos()->where('s.id', $id)->first()];
     }
 
     /** "nombre apellido" de la tabla `$t` como columna `$como`, en las consultas de solicitudes y avisos. */

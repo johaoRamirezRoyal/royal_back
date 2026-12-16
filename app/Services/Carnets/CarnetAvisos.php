@@ -126,7 +126,7 @@ class CarnetAvisos
                         "Hay una reposición de carnet por cobrar para {$s->nombre} (documento {$s->documento}".($s->curso ? ", {$s->curso}" : '').').',
                         'Valor: '.$this->pesos($s->valor).'.',
                         '',
-                        'Cuando recibas el pago, confírmalo con el número del recibo (o exéntala con el motivo) en Reportes de carnets, pestaña «Por pagar». Hasta entonces no se puede imprimir.',
+                        'Cuando recibas el pago, confírmalo (o exéntala con el motivo) en Reportes de carnets, pestaña «Por pagar». Hasta entonces no se puede imprimir.',
                     ]),
                     $this->url('/carnets/reportar?tab=por-pagar'), 'Ver reposiciones por pagar',
                 ));
@@ -164,7 +164,7 @@ class CarnetAvisos
         }
 
         [$titulo, $linea] = $s->pago === 'PAGADO'
-            ? ["Pago confirmado: carnet de {$s->nombre}", 'Se confirmó el pago de la reposición del carnet de '.$s->nombre.' ('.$this->pesos((int) $s->valor).", recibo {$s->pago_recibo})."]
+            ? ["Pago confirmado: carnet de {$s->nombre}", 'Se confirmó el pago de la reposición del carnet de '.$s->nombre.' ('.$this->pesos((int) $s->valor).", comprobante {$s->pago_recibo})."]
             : ["Reposición sin costo: carnet de {$s->nombre}", "La reposición del carnet de {$s->nombre} no tendrá costo. Motivo: {$s->pago_motivo}"];
         $contenido = $linea."\nCon esto, la institución ya puede imprimir el carnet nuevo.";
 
