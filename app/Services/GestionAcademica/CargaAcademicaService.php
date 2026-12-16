@@ -10,11 +10,11 @@ use Illuminate\Support\Facades\DB;
 class CargaAcademicaService extends Service
 {
     /**
-     * @param bool $silentIfExists Con true, si la carga ya existe la reutiliza en vez de
-     * devolver error — usado por el autoservicio del docente (DocenteHorarioService), que
-     * solo quiere asegurarse de que la carga exista antes de apartar un horario, sin que
-     * "ya existe" sea un fallo. El flujo manual del admin (pestaña "Carga académica")
-     * sigue usando el default false: ahí sí es un error, sirve de aviso de duplicado.
+     * @param  bool  $silentIfExists  Con true, si la carga ya existe la reutiliza en vez de
+     *                                devolver error — usado por el autoservicio del docente (DocenteHorarioService), que
+     *                                solo quiere asegurarse de que la carga exista antes de apartar un horario, sin que
+     *                                "ya existe" sea un fallo. El flujo manual del admin (pestaña "Carga académica")
+     *                                sigue usando el default false: ahí sí es un error, sirve de aviso de duplicado.
      */
     public function añadirCargaAcademicaDocente(int $id_curso, int $id_docente_asignatura, bool $silentIfExists = false)
     {
@@ -27,27 +27,29 @@ class CargaAcademicaService extends Service
                 ]
             );
 
-            if (!$carga->wasRecentlyCreated && !$silentIfExists) {
+            if (! $carga->wasRecentlyCreated && ! $silentIfExists) {
                 return [
                     'error' => true,
-                    'message' => 'Ya existe una carga académica para este docente en ese curso.',
-                    'data' => []
+                    'message' => $carga->activo
+                        ? 'Ya existe una carga académica para este docente en ese curso.'
+                        : 'Ese curso está deshabilitado para esta asignatura. Actívalo desde «Deshabilitadas».',
+                    'data' => [],
                 ];
             }
 
             return [
                 'error' => false,
-                'message' => "Se ha creado la carga académica correctamente.",
-                'data' => ['id' => $carga->id]
+                'message' => 'Se ha creado la carga académica correctamente.',
+                'data' => ['id' => $carga->id],
             ];
         } catch (Exception $e) {
 
-            $this->sendError($e, "Error en el servidor al tratar de añadir la carga académica");
+            $this->sendError($e, 'Error en el servidor al tratar de añadir la carga académica');
 
             return [
                 'error' => true,
-                'message' => "Error en el servidor...",
-                'data' => []
+                'message' => 'Error en el servidor...',
+                'data' => [],
             ];
         }
     }
@@ -72,27 +74,27 @@ class CargaAcademicaService extends Service
                 ]
             );
 
-            if (!$carga->wasRecentlyCreated && !$silentIfExists) {
+            if (! $carga->wasRecentlyCreated && ! $silentIfExists) {
                 return [
                     'error' => true,
                     'message' => 'Ya existe una carga académica para este docente en ese curso.',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
             return [
                 'error' => false,
-                'message' => "Se ha creado la carga académica correctamente.",
-                'data' => ['id' => $carga->id]
+                'message' => 'Se ha creado la carga académica correctamente.',
+                'data' => ['id' => $carga->id],
             ];
         } catch (Exception $e) {
 
-            $this->sendError($e, "Error en el servidor al tratar de añadir la carga académica suelta");
+            $this->sendError($e, 'Error en el servidor al tratar de añadir la carga académica suelta');
 
             return [
                 'error' => true,
-                'message' => "Error en el servidor...",
-                'data' => []
+                'message' => 'Error en el servidor...',
+                'data' => [],
             ];
         }
     }
@@ -194,23 +196,23 @@ class CargaAcademicaService extends Service
                 return [
                     'error' => true,
                     'message' => 'No se pudo cambiar el estado de las cargas académicas',
-                    'data' => []
+                    'data' => [],
                 ];
             }
 
             return [
                 'error' => false,
                 'message' => "Se ha actualizado $data cargas académicas",
-                'data' => []
+                'data' => [],
             ];
         } catch (Exception $e) {
 
-            $this->sendError($e, "Error al cambiar el estado de las cargas académicas.");
+            $this->sendError($e, 'Error al cambiar el estado de las cargas académicas.');
 
             return [
                 'error' => true,
-                'message' => "Ha ocurrido un error en el servidor. ",
-                'data' => []
+                'message' => 'Ha ocurrido un error en el servidor. ',
+                'data' => [],
             ];
         }
     }
