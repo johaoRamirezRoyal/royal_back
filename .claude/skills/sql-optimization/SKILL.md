@@ -14,8 +14,7 @@ de esta base y de MariaDB (local: 10.4.32; confirma la de producción con `SELEC
 
 - **La BD es externa y compartida entre entornos**, con muchas tablas legacy sin migración
   (`usuarios`, `cron_opciones`, `anio_escolar`, ...). Nunca hagas `ALTER` a mano ni recrees
-  tablas: todo cambio de esquema (incluido un índice) va en una **migración** y se registra
-  en `migraciones_sql.sql` (ver `AGENTS.md`).
+  tablas: todo cambio de esquema (incluido un índice) va en una **migración**.
 - **Varias conexiones**: `mysql` (por defecto), `sami_hebreo` (segundo colegio) y
   `admin_management`. Un índice que hace falta en una casi siempre hace falta en todas;
   revisa que la tabla exista en cada base antes de migrar.
@@ -100,6 +99,5 @@ de esta base y de MariaDB (local: 10.4.32; confirma la de producción con `SELEC
 ## Cerrar el cambio
 
 - Compara antes/después: número de consultas, tiempo y `EXPLAIN`.
-- Si agregaste un índice: migración + entrada en `migraciones_sql.sql` + aplicarlo en cada
-  conexión que tenga la tabla.
+- Si agregaste un índice: migración + aplicarlo en cada conexión que tenga la tabla.
 - Si el hallazgo no es obvio, anótalo en el `docs/contexto/` del módulo.

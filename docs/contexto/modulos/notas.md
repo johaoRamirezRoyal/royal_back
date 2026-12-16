@@ -291,7 +291,7 @@ Opciones (módulo 14, no otorgadas a ningún perfil; se asignan en `/permisos`):
 **152** "Gestión Académica — Consultar notas", **153** "Gestionar referentes", **154** "Aprobar
 referentes". En producción el 149 y el 150 ya son de otros módulos: por eso no se usan.
 
-## Migraciones (en `migraciones_sql.sql`)
+## Migraciones
 
 1. `2026_11_05_110000_create_academico_grado_table`: catálogo de grados y `curso.id_grado` (ver
    gestion-academica.md). Corre **antes** que las tablas de notas (FK a `academico_grado`).
