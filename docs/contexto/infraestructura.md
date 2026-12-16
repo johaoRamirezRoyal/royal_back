@@ -371,7 +371,7 @@ Qué se cambió, el deploy y los pendientes:
   producción la base se llama `admin_managements` (con «s»), que es el valor por defecto de
   `DB_ADMIN_DATABASE`. La connection sigue siendo `admin_management`: es la clave que usan los
   modelos (`$connection`) y no se cambia. En local, `.env` puede apuntar a otra base. En los
-  scripts SQL para producción (`migraciones_sql.sql`) usa `admin_managements`.
+  scripts SQL para producción usa `admin_managements`.
 - **`MANTENIMIENTO`** (`.env`): bloquea la API con un 503.
 - **Scheduler**: en local no lo corre `composer run dev`; usa `php artisan
   schedule:work`. `schedule:run` solo dispara las tareas del minuto exacto en que se

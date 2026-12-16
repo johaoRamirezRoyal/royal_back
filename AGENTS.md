@@ -46,18 +46,6 @@ k6 run -o influxdb=http://localhost:8086/k6 tests/carga/portal-padres.js
   `POST /api/deploy/migrar-colegios` (`MigrarColegiosController`, token
   `DEPLOY_MIGRACION_TOKEN`). Las migraciones de `admin_management` declaran su propia
   `$connection` en la clase, así que ese loop no las duplica.
-- **Toda migración nueva se registra en `migraciones_sql.sql`**: al final del archivo va
-  el SQL real de su `up()`, con un encabezado `-- ---` con el nombre del archivo y una
-  línea de qué hace y por qué. Para obtenerlo sin aplicarla:
-  ```bash
-  php artisan tinker --execute="
-  \$m = require database_path('migrations/NOMBRE.php');
-  \$q = DB::connection()->pretend(function() use (\$m) { \$m->up(); });
-  foreach (\$q as \$x) { echo \$x['query'] . ';' . PHP_EOL; }"
-  ```
-  Con `insertGetId`, reescribe esa parte con `SET @v = LAST_INSERT_ID();` y anota al final
-  los ids reales. Ese archivo es solo bitácora/auditoría del DDL: nunca se ejecuta y no
-  reemplaza a `migrate:colegios`.
 - **No hardcodees correos**: los destinatarios internos salen de
   `Mails::GRUPO->recipients()` (`correos_institucionales`). Ver
   [`docs/contexto/infraestructura.md`](docs/contexto/infraestructura.md).
@@ -93,7 +81,7 @@ k6 run -o influxdb=http://localhost:8086/k6 tests/carga/portal-padres.js
   al empezar una tarea de código y `ponytail:ponytail-review` al revisar.
 - **Contexto mínimo.** Busca (`grep`/`glob`) antes de abrir archivos y lee solo los que toca
   la tarea; nada de auditorías globales para cambios chicos. Un archivo grande
-  (`storage/logs/laravel.log` pesa decenas de MB, `migraciones_sql.sql`, JSON/CSV) nunca se
+  (`storage/logs/laravel.log` pesa decenas de MB, JSON/CSV) nunca se
   lee entero: mide, busca y lee el rango; con el plugin Headroom, `headroom:headroom` (en
   Windows su script corre con `py`).
 - **Agentes** (`.claude/agents/`, todos de solo lectura): `laravel-reviewer` (revisar un

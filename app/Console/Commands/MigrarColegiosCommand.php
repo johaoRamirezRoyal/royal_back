@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Corre `migrate` una vez por cada colegio (BasesDatosService::connectionsConUsuarios()),
- * para no tener que replicar el DDL a mano en cada base (ver migraciones_sql.sql).
+ * para no tener que replicar el DDL a mano en cada base.
  *
  * Las migraciones ancladas a otra connection (hoy, `protected $connection = 'admin_management'`)
  * ejecutan su DDL ahí sin importar el `--database` de este loop, pero Laravel las REGISTRA como

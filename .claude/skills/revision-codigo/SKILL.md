@@ -1,6 +1,6 @@
 ---
 name: revision-codigo
-description: "Lista de revisión propia del backend de OMNIA (royal_back): las trampas de este repo que una revisión genérica no conoce (permisos en ruta y controller, MyISAM, migraciones_sql.sql, varias conexiones, correos y PDFs fuera de la transacción, doble hash de contraseña). Úsala al revisar un diff, un PR o un cambio terminado en este repo, junto con /code-review, que busca bugs generales."
+description: "Lista de revisión propia del backend de OMNIA (royal_back): las trampas de este repo que una revisión genérica no conoce (permisos en ruta y controller, MyISAM, varias conexiones, correos y PDFs fuera de la transacción, doble hash de contraseña). Úsala al revisar un diff, un PR o un cambio terminado en este repo, junto con /code-review, que busca bugs generales."
 ---
 
 # Revisión de código: backend OMNIA
@@ -22,8 +22,6 @@ para consultas lentas, `sql-optimization`.
 
 ## Base de datos
 
-- [ ] Migración nueva registrada al final de `migraciones_sql.sql` con su SQL real y su
-  encabezado `-- ---`.
 - [ ] No borra ni recrea tablas legacy sin migración (`usuarios`, `cron_opciones`,
   `anio_escolar`, ...).
 - [ ] Tablas MyISAM (`asistencia_mensaje`, `periodo_academico`, `academico_asignatura`,

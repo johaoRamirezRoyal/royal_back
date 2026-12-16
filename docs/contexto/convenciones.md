@@ -81,7 +81,7 @@ public function rules(): array
    ```
    Agrega el middleware `permiso` (ver [`permisos.md`](permisos.md)).
 6. Si el service debe ser singleton, regístralo en `AppServiceProvider::register()`.
-7. Si creaste una migración, regístrala en `migraciones_sql.sql`. **Al desplegar, migra antes
+7. Si creaste una migración, **al desplegar, migra antes
    (o junto) con el código y en cada base de datos de institución** (`SwitchActiveConnection`
    cambia de BD por colegio; `php artisan migrate` solo migra la conexión por defecto). Ya
    pasó: el código que consulta `curso.id_director` salió sin su migración y `/observaciones/
