@@ -3,15 +3,17 @@
 namespace App\Services\Carnets;
 
 use App\Enums\TipoPerfil;
-use App\Models\Usuarios\Perfil;
 use App\Models\Carnets\Carnet;
 use App\Models\Carnets\ConfiguracionCarnets;
+use App\Models\Usuarios\Perfil;
 use App\Models\Usuarios\Usuario;
 use App\Services\AnioEscolar\AnioEscolarServices;
 use App\Services\FileStorageService;
 use App\Services\Noticias\CumpleanosImagen;
 use App\Services\Service;
+use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -22,7 +24,6 @@ use Illuminate\Support\Facades\DB;
  */
 class CarnetService extends Service
 {
-
     /** Acudiente, Proveedor y Egresado no llevan carnet; todo otro perfil es "trabajador". */
     public const TIPOS_SIN_CARNET = [TipoPerfil::ACUDIENTE, TipoPerfil::PROVEEDOR, TipoPerfil::EGRESADO];
 
@@ -63,8 +64,7 @@ class CarnetService extends Service
         private AnioEscolarServices $anios,
         private CarnetPlantillaService $plantillas,
         private CarnetAvisos $avisos,
-    ) {
-    }
+    ) {}
 
     public static function transicionPermitida(string $actual, string $nuevo): bool
     {
@@ -135,7 +135,7 @@ class CarnetService extends Service
                 ->when($filtros['estado_carnet'] ?? null, fn ($q, $estado) => $estado === 'SIN_CARNET'
                     ? $q->whereNull('c.id')
                     : $q->where('c.estado', $estado))
-                ->when(!empty($filtros['sin_foto']), fn ($q) => $q->where(fn ($s) => $s->whereNull('usuarios.foto_carnet')->orWhere('usuarios.foto_carnet', '')))
+                ->when(! empty($filtros['sin_foto']), fn ($q) => $q->where(fn ($s) => $s->whereNull('usuarios.foto_carnet')->orWhere('usuarios.foto_carnet', '')))
                 ->when($filtros['s'] ?? null, function ($q, $busqueda) {
                     foreach (preg_split('/\s+/', trim($busqueda)) as $palabra) {
                         $q->where(fn ($s) => $s->where('usuarios.nombre', 'LIKE', "%$palabra%")
@@ -168,6 +168,7 @@ class CarnetService extends Service
             return ['error' => false, 'message' => 'Carnets obtenidos', 'data' => $usuarios];
         } catch (\Exception $e) {
             $this->sendError($e, 'Error al listar carnets');
+
             return ['error' => true, 'message' => 'Error al listar los carnets.'];
         }
     }
@@ -235,7 +236,7 @@ class CarnetService extends Service
                 $anterior = Carnet::where('id_user', $u->id_user)->latest('id')->lockForUpdate()->first();
 
                 if ($anterior && in_array($anterior->estado, [...self::POR_ENTREGAR, 'ENTREGADO'], true)) {
-                    $observacion = 'Reemplazado por la versión ' . ($anterior->version + 1);
+                    $observacion = 'Reemplazado por la versión '.($anterior->version + 1);
                     $anterior->update([
                         'estado' => 'ANULADO',
                         'fecha_estado' => $ahora,
@@ -269,6 +270,7 @@ class CarnetService extends Service
             ];
         } catch (\Exception $e) {
             $this->sendError($e, 'Error al emitir carnets');
+
             return ['error' => true, 'message' => 'Error al emitir los carnets.'];
         }
     }
@@ -329,7 +331,7 @@ class CarnetService extends Service
     }
 
     /** Usuarios a imprimir en el orden de impresión, o el mensaje de por qué no se puede. Todos deben tener foto. */
-    private function usuariosParaImprimir(array $ids, bool $bloquearSinPagar = true): \Illuminate\Support\Collection|string
+    private function usuariosParaImprimir(array $ids, bool $bloquearSinPagar = true): Collection|string
     {
         $usuarios = $this->poblacion(null)
             ->whereIn('id_user', $ids)
@@ -341,17 +343,17 @@ class CarnetService extends Service
             return 'Alguno de los usuarios no existe, está inactivo o no lleva carnet.';
         }
 
-        $sinFoto = $usuarios->filter(fn ($u) => !$u->foto_carnet);
+        $sinFoto = $usuarios->filter(fn ($u) => ! $u->foto_carnet);
         if ($sinFoto->isNotEmpty()) {
-            return 'Sin foto de carnet: ' . $sinFoto->map(fn ($u) => trim("$u->nombre $u->apellido"))->join(', ') . '.';
+            return 'Sin foto de carnet: '.$sinFoto->map(fn ($u) => trim("$u->nombre $u->apellido"))->join(', ').'.';
         }
 
         // Una reposición solicitada no se imprime hasta que su pago esté confirmado o exento.
         $sinPagar = ! $bloquearSinPagar ? [] : DB::table('carnet_solicitudes')->whereIn('id_user', $usuarios->pluck('id_user'))
             ->where('estado', 'PENDIENTE')->where('pago', 'POR_PAGAR')->pluck('id_user')->all();
         if ($sinPagar) {
-            return 'Reposición sin pagar: ' . $usuarios->whereIn('id_user', $sinPagar)->map(fn ($u) => trim("$u->nombre $u->apellido"))->join(', ')
-                . '. Se imprime cuando la asistente de nivel confirme el pago o la exente (Reportes de carnets, «Por pagar»).';
+            return 'Reposición sin pagar: '.$usuarios->whereIn('id_user', $sinPagar)->map(fn ($u) => trim("$u->nombre $u->apellido"))->join(', ')
+                .'. Se imprime cuando la asistente de nivel confirme el pago o la exente (Reportes de carnets, «Por pagar»).';
         }
 
         return $usuarios->toBase();
@@ -361,7 +363,7 @@ class CarnetService extends Service
     public function cambiarEstado(int $idCarnet, string $estado, ?string $observacion, int $idUsuario): array
     {
         $carnet = Carnet::find($idCarnet);
-        if (!$carnet) {
+        if (! $carnet) {
             return ['error' => true, 'message' => 'El carnet no existe.', 'status' => 404];
         }
 
@@ -369,7 +371,7 @@ class CarnetService extends Service
             return ['error' => true, 'message' => 'Este carnet ya fue reemplazado por una versión más reciente.', 'status' => 422];
         }
 
-        if (!self::transicionPermitida($carnet->estado, $estado)) {
+        if (! self::transicionPermitida($carnet->estado, $estado)) {
             return ['error' => true, 'message' => "Un carnet {$carnet->estado} no puede pasar a {$estado}.", 'status' => 422];
         }
 
@@ -449,10 +451,10 @@ class CarnetService extends Service
     public function eliminarFoto(int $idUser): array
     {
         $usuario = $this->poblacion(null)->find($idUser);
-        if (!$usuario) {
+        if (! $usuario) {
             return ['error' => true, 'message' => 'El usuario no existe, está inactivo o no lleva carnet.', 'status' => 404];
         }
-        if (!$usuario->foto_carnet) {
+        if (! $usuario->foto_carnet) {
             return ['error' => true, 'message' => 'Este usuario no tiene foto de carnet.', 'status' => 422];
         }
 
@@ -460,13 +462,14 @@ class CarnetService extends Service
             $anterior = $usuario->foto_carnet;
             $usuario->foto_carnet = null;
             $usuario->save();
-            if (str_starts_with($anterior, self::CARPETA_FOTOS . '/')) {
+            if (str_starts_with($anterior, self::CARPETA_FOTOS.'/')) {
                 $this->archivos->eliminar($anterior);
             }
 
             return ['error' => false, 'message' => 'Foto eliminada', 'data' => null];
         } catch (\Exception $e) {
             $this->sendError($e, 'Error al eliminar la foto de carnet');
+
             return ['error' => true, 'message' => 'No se pudo eliminar la foto.'];
         }
     }
@@ -475,7 +478,7 @@ class CarnetService extends Service
     public function subirFoto(int $idUser, UploadedFile $archivo): array
     {
         $usuario = $this->poblacion(null)->find($idUser);
-        if (!$usuario) {
+        if (! $usuario) {
             return ['error' => true, 'message' => 'El usuario no existe, está inactivo o no lleva carnet.', 'status' => 404];
         }
 
@@ -485,6 +488,7 @@ class CarnetService extends Service
             return ['error' => false, 'message' => 'Foto actualizada', 'data' => ['foto' => $usuario->foto_carnet]];
         } catch (\Exception $e) {
             $this->sendError($e, 'Error al subir la foto de carnet');
+
             return ['error' => true, 'message' => 'No se pudo guardar la foto.'];
         }
     }
@@ -496,7 +500,7 @@ class CarnetService extends Service
         $usuario->save();
 
         // ponytail: las fotos legadas (en la raíz del disco) no se borran; pueden estar en uso en otra parte.
-        if ($anterior && str_starts_with($anterior, self::CARPETA_FOTOS . '/')) {
+        if ($anterior && str_starts_with($anterior, self::CARPETA_FOTOS.'/')) {
             $this->archivos->eliminar($anterior);
         }
     }
@@ -505,7 +509,7 @@ class CarnetService extends Service
      * Fotos en lote: cada archivo se llama como el documento del usuario
      * (`1234567.jpg`). Devuelve qué se asignó y qué no se pudo asignar.
      *
-     * @param UploadedFile[] $archivos
+     * @param  UploadedFile[]  $archivos
      */
     public function subirFotosLote(array $archivos): array
     {
@@ -525,6 +529,7 @@ class CarnetService extends Service
                         ? 'Ningún estudiante o trabajador activo tiene ese documento.'
                         : 'Hay varios usuarios activos con ese documento.',
                 ];
+
                 continue;
             }
 
@@ -548,7 +553,7 @@ class CarnetService extends Service
             ->with('nivelRelacion:id,nombre')
             ->find($idUser);
 
-        if (!$usuario) {
+        if (! $usuario) {
             return ['error' => false, 'message' => 'Este perfil no lleva carnet', 'data' => null];
         }
 
@@ -731,7 +736,7 @@ class CarnetService extends Service
     }
 
     /** "nombre apellido" de la tabla `$t` como columna `$como`, en las consultas de solicitudes y avisos. */
-    public static function nombreSql(string $t, string $como): \Illuminate\Contracts\Database\Query\Expression
+    public static function nombreSql(string $t, string $como): Expression
     {
         return DB::raw("TRIM(CONCAT(COALESCE({$t}.nombre, ''), ' ', COALESCE({$t}.apellido, ''))) as {$como}");
     }

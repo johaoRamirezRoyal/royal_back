@@ -97,10 +97,10 @@ class CarnetAvisos
         $propia = (int) $s->id_user === (int) $s->id_solicita;
         $quien = $propia ? "{$s->nombre} pidió un carnet nuevo" : "{$s->solicita} pidió un carnet nuevo para {$s->nombre}";
         $contenido = implode("\n", array_filter([
-            "{$quien} (documento {$s->documento}" . ($s->curso ? ", {$s->curso}" : '') . ').',
-            'Motivo: ' . (self::TIPOS[$s->tipo] ?? $s->tipo) . '.',
+            "{$quien} (documento {$s->documento}".($s->curso ? ", {$s->curso}" : '').').',
+            'Motivo: '.(self::TIPOS[$s->tipo] ?? $s->tipo).'.',
             $s->observacion ? "Observación: «{$s->observacion}»" : null,
-            $s->valor !== null ? 'Valor de la reposición: ' . $this->pesos($s->valor) . ', por pagar. Se imprime cuando la asistente de nivel confirme el pago o la exente.' : null,
+            $s->valor !== null ? 'Valor de la reposición: '.$this->pesos($s->valor).', por pagar. Se imprime cuando la asistente de nivel confirme el pago o la exente.' : null,
             '',
             'Atiéndela en Carnets institucionales, botón «Solicitudes».',
         ], fn ($l) => $l !== null));
@@ -123,8 +123,8 @@ class CarnetAvisos
                 $this->mail->send($cobran, new GenericMail(
                     "Reposición de carnet por cobrar: {$s->nombre}",
                     implode("\n", [
-                        "Hay una reposición de carnet por cobrar para {$s->nombre} (documento {$s->documento}" . ($s->curso ? ", {$s->curso}" : '') . ').',
-                        'Valor: ' . $this->pesos($s->valor) . '.',
+                        "Hay una reposición de carnet por cobrar para {$s->nombre} (documento {$s->documento}".($s->curso ? ", {$s->curso}" : '').').',
+                        'Valor: '.$this->pesos($s->valor).'.',
                         '',
                         'Cuando recibas el pago, confírmalo con el número del recibo (o exéntala con el motivo) en Reportes de carnets, pestaña «Por pagar». Hasta entonces no se puede imprimir.',
                     ]),
@@ -149,7 +149,7 @@ class CarnetAvisos
             $this->mail->send($s->correo_solicita, new GenericMail(
                 "Tu solicitud de carnet fue {$resultado}",
                 implode("\n", array_filter([
-                    ($propia ? 'Tu solicitud de carnet nuevo' : "La solicitud de carnet que hiciste para {$s->nombre}") . " fue {$resultado}.",
+                    ($propia ? 'Tu solicitud de carnet nuevo' : "La solicitud de carnet que hiciste para {$s->nombre}")." fue {$resultado}.",
                     $respuesta,
                 ])),
             ));
@@ -164,9 +164,9 @@ class CarnetAvisos
         }
 
         [$titulo, $linea] = $s->pago === 'PAGADO'
-            ? ["Pago confirmado: carnet de {$s->nombre}", 'Se confirmó el pago de la reposición del carnet de ' . $s->nombre . ' (' . $this->pesos((int) $s->valor) . ", recibo {$s->pago_recibo})."]
+            ? ["Pago confirmado: carnet de {$s->nombre}", 'Se confirmó el pago de la reposición del carnet de '.$s->nombre.' ('.$this->pesos((int) $s->valor).", recibo {$s->pago_recibo})."]
             : ["Reposición sin costo: carnet de {$s->nombre}", "La reposición del carnet de {$s->nombre} no tendrá costo. Motivo: {$s->pago_motivo}"];
-        $contenido = $linea . "\nCon esto, la institución ya puede imprimir el carnet nuevo.";
+        $contenido = $linea."\nCon esto, la institución ya puede imprimir el carnet nuevo.";
 
         if ($s->correo_solicita && $s->estado_solicita === 'activo') {
             $this->mail->send($s->correo_solicita, new GenericMail($titulo, $contenido));
@@ -177,7 +177,7 @@ class CarnetAvisos
         if ($administradores) {
             $this->mail->send($administradores, new GenericMail(
                 "Carnet listo para imprimir: {$s->nombre}",
-                $linea . "\nYa puedes imprimir su carnet en Carnets institucionales.",
+                $linea."\nYa puedes imprimir su carnet en Carnets institucionales.",
                 $this->url('/carnets'), 'Ir a Carnets',
             ));
         }
@@ -203,7 +203,7 @@ class CarnetAvisos
     /** 15000 → "$15.000". */
     private function pesos(int $valor): string
     {
-        return '$' . number_format($valor, 0, ',', '.');
+        return '$'.number_format($valor, 0, ',', '.');
     }
 
     private function solicitud(int $id): ?object
@@ -220,6 +220,6 @@ class CarnetAvisos
 
     private function url(string $ruta): string
     {
-        return rtrim((string) config('app.frontend_url'), '/') . $ruta;
+        return rtrim((string) config('app.frontend_url'), '/').$ruta;
     }
 }
