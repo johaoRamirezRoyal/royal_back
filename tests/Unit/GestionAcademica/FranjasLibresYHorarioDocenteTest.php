@@ -56,6 +56,7 @@ class FranjasLibresYHorarioDocenteTest extends TestCase
             $t->integer('id_carga_academica')->nullable();
             $t->integer('id_franja_horaria');
             $t->string('tipo')->default('CLASE');
+            $t->softDeletes();
         });
 
         DB::table('dias_semana')->insert(['id' => 1, 'nombre' => 'Lunes', 'abreviatura' => 'Lun', 'orden' => 1]);
@@ -120,6 +121,13 @@ class FranjasLibresYHorarioDocenteTest extends TestCase
         $this->assertSame([3, 4, 6], $this->libres(idCarga: 1));
         // Sin curso ni docente: solo la 1 y la 6 no tienen ninguna clase; la 3 queda libre.
         $this->assertSame([1, 3, 6], $this->libres());
+    }
+
+    public function test_un_bloque_retirado_deja_libre_su_franja(): void
+    {
+        DB::table('academico_horario_clase')->where('id_franja_horaria', 3)->update(['deleted_at' => now()]);
+
+        $this->assertSame([3, 4, 6], $this->libres(idCarga: 1));
     }
 
     public function test_docente_sin_cargas_tiene_todo_libre(): void

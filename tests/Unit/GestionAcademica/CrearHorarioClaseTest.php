@@ -2,7 +2,9 @@
 
 namespace Tests\Unit\GestionAcademica;
 
+use App\Models\GestionAcademica\AsistenciaClase;
 use App\Services\GestionAcademica\DocenteHorarioService;
+use App\Services\GestionAcademica\FranjaHorariaService;
 use App\Services\GestionAcademica\HorarioClaseService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +61,15 @@ class CrearHorarioClaseTest extends TestCase
             $t->string('tipo')->nullable();
             $t->string('descripcion')->nullable();
             $t->timestamps();
+            $t->softDeletes();
+            $t->unique(['id_carga_academica', 'id_franja_horaria']);
+        });
+        Schema::create('academico_asistencia_clase', function (Blueprint $t) {
+            $t->increments('id');
+            $t->integer('id_horario_clase');
+            $t->date('fecha');
+            $t->string('estado')->default('DICTADA');
+            $t->string('observacion')->nullable();
         });
 
         DB::table('academico_esquema_horario')->insert(['id' => 1, 'id_anio_escolar' => 1]);
@@ -111,6 +122,51 @@ class CrearHorarioClaseTest extends TestCase
         $this->assertTrue($r['error']);
         $this->assertSame($mensaje, $r['message']);
         $this->assertSame(1, DB::table('academico_horario_clase')->count());
+    }
+
+    public function test_quitar_retira_el_bloque_con_asistencia_y_al_volver_a_ubicarlo_lo_recupera(): void
+    {
+        DB::table('academico_asistencia_clase')->insert(['id' => 1, 'id_horario_clase' => 1, 'fecha' => '2026-12-01']);
+        DB::table('academico_horario_clase')->insert(['id' => 2, 'id_carga_academica' => 1, 'id_franja_horaria' => 1, 'tipo' => 'CLASE']); // sin asistencia
+        $servicio = app(HorarioClaseService::class);
+
+        $this->assertFalse($servicio->eliminarHorarios([1, 2])['error']);
+        $this->assertSoftDeleted('academico_horario_clase', ['id' => 1]);
+        $this->assertDatabaseMissing('academico_horario_clase', ['id' => 2]);
+        $this->assertSame(1, AsistenciaClase::with('horarioClase')->find(1)->horarioClase->id);
+
+        // Ya no está en el horario: quitarlo otra vez no encuentra nada y no lo borra.
+        $this->assertTrue($servicio->eliminarHorarios([1])['error']);
+        $this->assertSoftDeleted('academico_horario_clase', ['id' => 1]);
+
+        // La misma clase en la misma franja: el mismo bloque, con su asistencia.
+        $this->assertFalse($this->crear(['id_franja_horaria' => 3, 'tipo' => 'CLASE', 'id_carga_academica' => 1])['error']);
+        $this->assertNotSoftDeleted('academico_horario_clase', ['id' => 1]);
+        $this->assertSame(1, DB::table('academico_horario_clase')->count());
+    }
+
+    public function test_un_bloque_retirado_deja_libre_su_franja(): void
+    {
+        DB::table('academico_horario_clase')->update(['deleted_at' => now()]);
+
+        $this->assertFalse($this->crear(['id_franja_horaria' => 3, 'tipo' => 'CLASE', 'id_curso' => 1, 'id_docente' => 8])['error']);
+    }
+
+    public function test_una_franja_con_clases_o_con_asistencia_no_se_elimina_ni_se_mueve(): void
+    {
+        $franjas = app(FranjaHorariaService::class);
+        $this->assertStringContainsString('Quítalas primero', $franjas->eliminarFranjaHoraria([3])['message']);
+
+        DB::table('academico_horario_clase')->update(['deleted_at' => now()]);
+        $this->assertSame('Esta franja tiene asistencia registrada y no se puede eliminar.', $franjas->eliminarFranjaHoraria([3])['message']);
+        $this->assertSame('Esta franja tiene asistencia registrada y no se puede mover a otro día.', $franjas->moverFranjaADia(3, 2)['message']);
+        $this->assertFalse($franjas->eliminarFranjaHoraria([1])['error']);
+    }
+
+    public function test_el_docente_no_quita_bloques_ajenos(): void
+    {
+        $this->assertTrue(app(DocenteHorarioService::class)->eliminar(8, [1])['error']);
+        $this->assertNotSoftDeleted('academico_horario_clase', ['id' => 1]);
     }
 
     private function tablasParaActivar(): void

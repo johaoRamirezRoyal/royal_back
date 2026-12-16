@@ -71,6 +71,14 @@ está en [`gestion-convivencial.md`](gestion-convivencial.md).
   (`HorarioClase::queOcupa`), así otro docente puede tomar esa hora. Al activarla de nuevo,
   `HorarioClaseService::activarCargas` rechaza todo el lote si alguna franja ya la tomó otra clase. Un docente no
   puede reservar sobre una carga desactivada. Mover una franja o volverla no asignable sí cuenta esos bloques.
+- **Quitar un bloque conserva su asistencia** (`HorarioClase::quitar`, desde 2026-12-16): sin asistencia se borra; con
+  asistencia se retira (`deleted_at`). Ubicar de nuevo la misma clase en la misma franja lo recupera
+  (`HorarioClase::ubicar`; hay un único por carga y franja).
+  - No uses `HorarioClase::...->delete()` ni `create()` directo: usa `quitar` y `ubicar`.
+  - SQL crudo sobre `academico_horario_clase`: lo que arma el horario lleva `whereNull('deleted_at')`; lo que consulta
+    asistencia **no**, o la asistencia de los bloques retirados desaparece.
+  - Una franja con bloques, vigentes o retirados, no se elimina ni se mueve de día.
+  - `GET /mi-horario?historial=1` agrega las clases fuera del horario con `retirado: true`.
 - **Horario suelto** (sin asignatura): `academico_carga_academica.id_docente_asignatura`
   pasó a nullable y se agregó `id_docente` directo. Siempre va uno de los dos, nunca ambos
   (lo asegura el código, no la BD), con `unique(id_docente, id_curso)`.

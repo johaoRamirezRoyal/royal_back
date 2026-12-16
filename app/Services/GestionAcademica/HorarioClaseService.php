@@ -37,7 +37,7 @@ class HorarioClaseService extends Service
                 return $this->rechazo($error);
             }
 
-            $horario = HorarioClase::create([...$data, 'id_carga_academica' => $carga?->id]);
+            $horario = HorarioClase::ubicar([...$data, 'id_carga_academica' => $carga?->id]);
 
             return [
                 'error' => false,
@@ -338,6 +338,8 @@ class HorarioClaseService extends Service
      *                                  es un documento informativo de "todo lo que hay agendado", no un flujo de edición,
      *                                  así que un bloque con una asignatura desactivada igual debe aparecer en vez de
      *                                  desaparecer silenciosamente del horario del docente.
+     * @param  bool  $incluirRetirados  Si es true, trae también los bloques quitados del horario que
+     *                                  conservan asistencia (para el historial del docente).
      * @return array{
      *     error: bool,
      *     message: string,
@@ -350,7 +352,8 @@ class HorarioClaseService extends Service
         ?int $id_asignatura,
         ?int $id_dia_semana,
         bool $incluirNoAsignables = false,
-        bool $incluirInactivos = false
+        bool $incluirInactivos = false,
+        bool $incluirRetirados = false
     ): array {
 
         try {
@@ -379,6 +382,8 @@ class HorarioClaseService extends Service
             $idsEsquemaDocente = $id_docente ? $this->esquemasDelDocente($id_docente, $idsEsquemaAnioActivo) : collect();
 
             $horario = HorarioClase::query()
+
+                ->when($incluirRetirados, fn ($query) => $query->withTrashed())
 
                 ->with([
 
@@ -621,7 +626,7 @@ class HorarioClaseService extends Service
     }
 
     /**
-     * Elimina uno o varios horarios.
+     * Quita uno o varios bloques del horario; su asistencia se conserva (HorarioClase::quitar).
      *
      * @param  array  $ids  IDs de los horarios a eliminar.
      * @return array{
@@ -642,7 +647,7 @@ class HorarioClaseService extends Service
                 ];
             }
 
-            $eliminados = HorarioClase::whereIn('id', $ids)->delete();
+            $eliminados = HorarioClase::quitar($ids);
 
             if ($eliminados === 0) {
                 return [

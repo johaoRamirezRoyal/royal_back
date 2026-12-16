@@ -260,7 +260,7 @@ class GestionAcademicaController extends Controller implements HasMiddleware
 
     public function verMiHorario(Request $request)
     {
-        return $this->apiResponse($this->service->docenteHorario()->misHorarios($request->user()->id_user));
+        return $this->apiResponse($this->service->docenteHorario()->misHorarios($request->user()->id_user, $request->boolean('historial')));
     }
 
     public function reservarMiHorario(MiHorarioRequest $request)
