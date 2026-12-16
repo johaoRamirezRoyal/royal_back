@@ -52,6 +52,12 @@ class FranjaHoraria extends Model
         return $this->hasOne(HorarioClase::class, 'id_franja_horaria', 'id');
     }
 
+    /** Planeación, reunión, etc. de todo el esquema (sin carga académica): reserva la franja. */
+    public function bloqueGeneral(): HasOne
+    {
+        return $this->horarioClase()->whereNull('id_carga_academica');
+    }
+
     public function pivote()
     {
         return $this->belongsTo(FranjaHoraria::class, 'id_franja_pivote', 'id');

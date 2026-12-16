@@ -59,6 +59,8 @@ class FranjaHorariaService extends Service
      * Deja solo las franjas donde se puede ubicar una clase. Las no asignables (receso, almuerzo)
      * nunca lo son.
      *
+     * Una franja con un bloque general (reunión, planeación...) está reservada para todo el esquema.
+     *
      * Con curso y/o docente (de la carga, si ya existe, o sueltos: el autoservicio del docente la
      * crea recién al confirmar, ver DocenteHorarioService::reservar) excluye las franjas donde ese
      * CURSO o ese DOCENTE ya tiene clase: ninguno puede estar en dos a la vez. La ocupada por otro
@@ -78,6 +80,8 @@ class FranjaHorariaService extends Service
 
             return;
         }
+
+        $query->whereDoesntHave('bloqueGeneral');
 
         // Las cargas se resuelven antes: así la subconsulta de cruces entra por el índice de
         // id_carga_academica y no recorre todos los horarios del colegio por cada franja.
@@ -143,6 +147,8 @@ class FranjaHorariaService extends Service
                 )->where('id_esquema', $idEsquemaResuelto)
                 ->when($id_dia_semana, fn ($query) => $query->where('id_dia_semana', $id_dia_semana))
                 ->when($disponible, fn ($query) => $this->soloLibres($query, $idEsquemaResuelto, $id_curso, $id_carga_academica, $id_docente))
+                // Para ver y quitar los bloques generales al ubicar (pestaña Horario).
+                ->when(! $disponible, fn ($query) => $query->with('bloqueGeneral:id,id_franja_horaria,tipo'))
                 ->orderBy('dias_semana.orden')
                 ->orderBy('academico_franja_horaria.hora_inicio')
                 ->get();

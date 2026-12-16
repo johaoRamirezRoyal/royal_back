@@ -140,6 +140,10 @@ class HorarioClaseService extends Service
         }
 
         if ($carga) {
+            if ($franja->bloqueGeneral()->exists()) {
+                return 'Esta franja está reservada para todo el esquema.';
+            }
+
             $cursoOcupado = $this->existeCruceHorarioClase($franja, function ($q) use ($carga) {
                 $q->whereHas('cargaAcademica', function ($q2) use ($carga) {
                     $q2->where('id_curso', $carga->id_curso);
@@ -169,8 +173,8 @@ class HorarioClaseService extends Service
             return null;
         }
 
-        // Sin docente (receso, almuerzo, etc.): la franja es compartida por todo el
-        // colegio, así que solo puede tener una actividad.
+        // Bloque general (reunión, planeación, etc.): reserva la franja para todo el esquema,
+        // así que no puede haber ninguna otra actividad en ella.
         $existeHorario = HorarioClase::where('id_franja_horaria', $franja->id)->exists();
 
         return $existeHorario ? 'La franja horaria ya tiene una actividad asignada.' : null;

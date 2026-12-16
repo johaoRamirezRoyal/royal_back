@@ -135,6 +135,19 @@ class CrearHorarioClaseTest extends TestCase
         $this->assertDatabaseHas('academico_horario_clase', ['id_franja_horaria' => 1, 'id_carga_academica' => null, 'tipo' => 'REUNION']);
     }
 
+    public function test_bloque_general_reserva_la_franja_para_todo_el_esquema(): void
+    {
+        $this->assertFalse($this->crear(['id_franja_horaria' => 1, 'tipo' => 'REUNION'])['error']);
+
+        $r = $this->crear(['id_franja_horaria' => 1, 'tipo' => 'CLASE', 'id_carga_academica' => 1]);
+        $this->assertTrue($r['error']);
+        $this->assertSame('Esta franja está reservada para todo el esquema.', $r['message']);
+
+        // Al quitarlo, la franja vuelve a quedar disponible.
+        DB::table('academico_horario_clase')->whereNull('id_carga_academica')->delete();
+        $this->assertFalse($this->crear(['id_franja_horaria' => 1, 'tipo' => 'CLASE', 'id_carga_academica' => 1])['error']);
+    }
+
     public function test_otro_tipo_con_carga_admite_una_asignatura_desactivada(): void
     {
         $this->assertFalse($this->crear(['id_franja_horaria' => 1, 'tipo' => 'REUNION', 'id_carga_academica' => 3])['error']);

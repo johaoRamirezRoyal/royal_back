@@ -54,6 +54,7 @@ class FranjasLibresYHorarioDocenteTest extends TestCase
             $t->increments('id');
             $t->integer('id_carga_academica')->nullable();
             $t->integer('id_franja_horaria');
+            $t->string('tipo')->default('CLASE');
         });
 
         DB::table('dias_semana')->insert(['id' => 1, 'nombre' => 'Lunes', 'abreviatura' => 'Lun', 'orden' => 1]);
@@ -83,9 +84,10 @@ class FranjasLibresYHorarioDocenteTest extends TestCase
             ['id_carga_academica' => 2, 'id_franja_horaria' => 2],
             ['id_carga_academica' => 3, 'id_franja_horaria' => 3],
             ['id_carga_academica' => 4, 'id_franja_horaria' => 4],
-            ['id_carga_academica' => null, 'id_franja_horaria' => 5], // bloque general: no bloquea
             ['id_carga_academica' => 1, 'id_franja_horaria' => 30],
         ]);
+        // Bloque general: la franja 5 queda reservada para todo el esquema.
+        DB::table('academico_horario_clase')->insert(['id_carga_academica' => null, 'id_franja_horaria' => 5, 'tipo' => 'REUNION']);
     }
 
     private function libres(?int $idCurso = null, ?int $idCarga = null, ?int $idDocente = null): array
@@ -97,22 +99,30 @@ class FranjasLibresYHorarioDocenteTest extends TestCase
 
     public function test_con_carga_excluye_lo_del_curso_y_lo_del_docente_por_hora_real(): void
     {
-        $this->assertSame([4, 5, 6], $this->libres(idCarga: 1));
+        $this->assertSame([4, 6], $this->libres(idCarga: 1));
     }
 
     public function test_con_curso_y_docente_sueltos_excluye_lo_de_ambos(): void
     {
-        $this->assertSame([4, 5, 6], $this->libres(idCurso: 1, idDocente: self::DOCENTE));
+        $this->assertSame([4, 6], $this->libres(idCurso: 1, idDocente: self::DOCENTE));
     }
 
     public function test_solo_curso_no_excluye_lo_del_docente_en_otros_cursos(): void
     {
-        $this->assertSame([2, 4, 5, 6], $this->libres(idCurso: 1));
+        $this->assertSame([2, 4, 6], $this->libres(idCurso: 1));
     }
 
     public function test_docente_sin_cargas_tiene_todo_libre(): void
     {
-        $this->assertSame([1, 2, 3, 4, 5, 6], $this->libres(idDocente: 99));
+        $this->assertSame([1, 2, 3, 4, 6], $this->libres(idDocente: 99));
+    }
+
+    public function test_la_lista_completa_dice_que_franja_tiene_un_bloque_general(): void
+    {
+        $franjas = collect((new FranjaHorariaService)->verFranjasHorarias(1)['data'])->keyBy('id');
+
+        $this->assertSame('REUNION', $franjas[5]['bloque_general']['tipo']);
+        $this->assertNull($franjas[3]['bloque_general']);
     }
 
     public function test_esquemas_del_docente_por_los_dos_caminos(): void
