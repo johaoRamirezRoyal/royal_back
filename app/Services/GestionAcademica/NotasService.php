@@ -1663,7 +1663,7 @@ class NotasService extends Service
     /**
      * Lo que el boletín muestra de asistencia en el periodo, por estudiante:
      * - inasistencias: días con alguna clase marcada AUSENTE (asistencia de clases);
-     * - llegadas_tarde: llegadas a la portería (sin las revocadas).
+     * - llegadas_tarde: días con alguna marca TARDE en la asistencia (las de portería van aparte, no se suman).
      * Cada dato es el escrito a mano (academico_asistencia_manual) si lo hay, y si no, el conteo de
      * los registros. `*_registradas` = el conteo (null: no hay ningún registro de ese tipo en el
      * periodo); `*_manual` = lo escrito a mano (null: nada). Así la UI avisa cuántos ya cuenta.
@@ -1684,14 +1684,13 @@ class NotasService extends Service
             ->whereBetween('d.fecha', [$periodo->fecha_inicio, $periodo->fecha_fin])
             ->select('de.id_alumno', 'd.fecha', 'de.estado');
         $clases = DB::query()->fromSub($porClase->unionAll($diaria), 't')
-            ->selectRaw("t.id_alumno, count(distinct case when t.estado = 'AUSENTE' then t.fecha end) as faltas")
-            ->groupBy('t.id_alumno')->pluck('faltas', 'id_alumno');
-        $tardes = $this->llegadasTarde($idsEstudiante, $periodo);
+            ->selectRaw("t.id_alumno, count(distinct case when t.estado = 'AUSENTE' then t.fecha end) as faltas, count(distinct case when t.estado = 'TARDE' then t.fecha end) as tardes")
+            ->groupBy('t.id_alumno')->get()->keyBy('id_alumno');
         $manual = AsistenciaManual::whereIn('id_estudiante', $idsEstudiante)->where('id_periodo_academico', $periodo->id)->get()->keyBy('id_estudiante');
 
-        return $idsEstudiante->mapWithKeys(function ($id) use ($clases, $tardes, $manual) {
-            $faltas = $clases->has($id) ? (int) $clases[$id] : null;
-            $llegadas = $tardes->has($id) ? (int) $tardes[$id] : null;
+        return $idsEstudiante->mapWithKeys(function ($id) use ($clases, $manual) {
+            $faltas = $clases->has($id) ? (int) $clases[$id]->faltas : null;
+            $llegadas = $clases->has($id) ? (int) $clases[$id]->tardes : null;
             $m = $manual->get($id);
 
             return [$id => [
@@ -1703,16 +1702,6 @@ class NotasService extends Service
                 'llegadas_manual' => $m?->llegadas_tarde,
             ]];
         });
-    }
-
-    /** id_estudiante → llegadas tarde a la portería dentro del periodo (sin las revocadas). */
-    private function llegadasTarde(Collection $idsEstudiante, PeriodoAcademico $periodo): Collection
-    {
-        return DB::table('llegadas_tardes')
-            ->whereIn('id_alumno', $idsEstudiante)->where('revocado', 0)
-            ->whereBetween('fecha', [$periodo->fecha_inicio, $periodo->fecha_fin])
-            ->selectRaw('id_alumno, count(*) as n')->groupBy('id_alumno')
-            ->pluck('n', 'id_alumno');
     }
 
     /**

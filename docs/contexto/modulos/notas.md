@@ -161,7 +161,8 @@ desempeños: academico_escala_valoracion ──< academico_escala_valoracion_niv
   `{ nombre, abreviatura }`), `estudiante.usuario` (`usuarios.user`), `numero_lista` (posición en
   la lista del curso por apellido), `inasistencias` (días distintos con alguna clase marcada
   `AUSENTE` en `academico_asistencia_estudiante` dentro de las fechas del periodo) y
-  `llegadas_tarde` (`llegadas_tardes` no revocadas dentro de las fechas del periodo). Las fotos
+  `llegadas_tarde` (desde el 2026-12-16, días distintos con alguna marca `TARDE` en la asistencia por
+  clase o diaria; las de portería, `llegadas_tardes`, van aparte y no se suman). Las fotos
   anteriores no los traen.
 - **Asistencia a mano** (2026-11-18, `asistenciaDe`, tabla `academico_asistencia_manual`): cada dato
   del boletín es el escrito a mano si lo hay, **aunque haya registros**, y si no, el conteo de los
