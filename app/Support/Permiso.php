@@ -40,6 +40,7 @@ final class Permiso
     public const PERMISOS_LICENCIAS_APROBAR = 83;       // "Permisos - Aprobar/Rechazar"
     public const CAPACITACIONES = 85;                   // "Capacitacion"
     public const CAPACITACIONES_CONFIGURAR = 86;        // "Configurar Capacitacion"
+    public const PERFILES_USUARIOS = 87;                // "Listado Personal HV" (/gestion-humana/perfiles-usuarios)
     public const PERMISOS_LICENCIAS_DETALLE = 90;       // "Ver Detalle Permiso"
     public const PERMISOS_LICENCIAS_OPERATIVOS = 92;    // "Permisos Operativos"
     public const CAPACITACIONES_REALIZADAS = 93;        // "Listado de certificados Capacitaciones"
@@ -47,8 +48,7 @@ final class Permiso
     public const INDICADORES_AIRES = 95;                // "Indicadores de gestion Aires"
     public const GESTION_ACADEMICA = 99;                // "Gestión Académica"
     public const CONFIGURACION_ASISTENCIA = 100;        // "Configuración de asistencia"
-    // 101 "Llegadas Tarde Academicas" no tiene constante: el backend no la consulta (sin la 99
-    // el acceso a Llegadas tarde ya es el restringido); solo la usa el frontend para gatear.
+    public const LLEGADAS_TARDE = 101;                  // "Llegadas Tarde Academicas" (sin la 99, acceso restringido)
     public const METRICAS_ASISTENCIA_ACADEMICA = 102;   // "Asistencia Docentes"
     public const COMPRAS_GESTION = 104;                 // "Compras — Gestión de compras"
     public const COMPRAS_VENTAS = 105;                  // "Compras — Ventas"
@@ -65,6 +65,7 @@ final class Permiso
     public const EVALUACIONES_ADMIN = 122;              // "Evaluaciones — Configuración y administración"
     public const EVALUACIONES_RESULTADOS = 123;         // "Evaluaciones — Ver resultados"
     public const EVALUACIONES_REALIZAR = 124;           // "Evaluaciones — Realizar evaluaciones"
+    public const METRICAS_ASISTENCIA_TRABAJADORES = 127; // "Metricas Asistencias"
     public const NOTICIAS_CORREOS_DISTRIBUCION = 128;   // "Noticias — Correos de distribución"
     public const ENCUESTAS_ADMIN = 129;                 // "Encuestas — Administrar encuestas y salones"
     public const ENCUESTAS_RESULTADOS = 130;            // "Encuestas — Ver resultados"
@@ -131,6 +132,13 @@ final class Permiso
 
     /** Cualquiera de estas abre la lista de estudiantes de la hoja de vida y su ficha. */
     public const HOJA_DE_VIDA_ENTRADA = [self::HOJA_DE_VIDA_CONSULTAR, self::HOJA_DE_VIDA_ACUDIENTES, self::HOJA_DE_VIDA_OBSERVACIONES, self::HOJA_DE_VIDA_ACTAS];
+
+    /** Módulos que buscan personas en GET /usuarios/paginados. Uno nuevo que la use se agrega aquí. */
+    public const LISTAR_USUARIOS = [
+        self::USUARIOS, self::INVENTARIO, self::PRESTAMOS_INVENTARIO, self::BIBLIOTECA, self::ENFERMERIA_ATENCIONES,
+        self::ASISTENCIA_TRABAJADORES, self::METRICAS_ASISTENCIA_TRABAJADORES, self::PERFILES_USUARIOS,
+        self::GESTION_ACADEMICA, self::LLEGADAS_TARDE,
+    ];
 
     /**
      * Opciones que QUITAN capacidades en vez de darlas. Super Admin tiene todas las demás

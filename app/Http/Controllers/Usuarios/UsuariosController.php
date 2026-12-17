@@ -80,6 +80,10 @@ class UsuariosController extends Controller
     // GET /usuariosPaginados
     public function mostrarTodosUsuariosActivoPaginado(Request $request)
     {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_USUARIOS)) {
+            return $rechazo;
+        }
+
         $per_page = $request->input('per-page', 10);
         $response = $this->service_usuarios->mostrarTodosUsuariosActivoPaginado($per_page);
 
@@ -92,6 +96,10 @@ class UsuariosController extends Controller
 
     public function mostrarTodosUsuariosPaginado(Request $request)
     {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_USUARIOS, Permiso::BIBLIOTECA)) {
+            return $rechazo;
+        }
+
         $per_page = $request->input('per-page', 10);
         $response = $this->service_usuarios->mostrarTodosUsuariosPaginado($per_page, auth()->id());
 
@@ -104,6 +112,10 @@ class UsuariosController extends Controller
 
     public function mostrarUsuariosPaginados(Request $request)
     {
+        if ($rechazo = $this->sinAcceso($request, ...Permiso::LISTAR_USUARIOS)) {
+            return $rechazo;
+        }
+
         $per_page = $request->input('per-page', 10);
         $perfil_filtro = $request->input('perfiles');
 
@@ -145,8 +157,12 @@ class UsuariosController extends Controller
         return $this->paginatedResponse($response);
     }
 
-    public function mostrarTodosUsuarios()
+    public function mostrarTodosUsuarios(Request $request)
     {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_USUARIOS)) {
+            return $rechazo;
+        }
+
         return response()->json(
             $this->service_usuarios->mostrarTodosUsuarios(),
             200
@@ -165,6 +181,10 @@ class UsuariosController extends Controller
 
     public function filtrarUsuarios(Request $request)
     {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_USUARIOS)) {
+            return $rechazo;
+        }
+
         $datos = $request->all();
         $search = $request->input('s', '');
         $sort = $request->input('sort', '');
@@ -201,8 +221,13 @@ class UsuariosController extends Controller
         ], 200);
     }
 
-    public function mostrarInfoUsuarioId($id)
+    /** La ficha propia (la usan Trámites, Permisos y Certificados) o, con «Usuarios», la de cualquiera. */
+    public function mostrarInfoUsuarioId(Request $request, $id)
     {
+        if ((int) $id !== (int) $request->user()->id_user && ($rechazo = $this->sinAcceso($request, self::OPCION_USUARIOS))) {
+            return $rechazo;
+        }
+
         $usuario_id = $id;
 
         if (empty($usuario_id)) {
@@ -224,7 +249,8 @@ class UsuariosController extends Controller
         return response()->json([
             'error' => false,
             'message' => 'Usuario encontrado',
-            'data' => $response['usuario'],
+            // Binarios que no van en un JSON (daban 500); la firma tiene su propia ruta.
+            'data' => $response['usuario']->makeHidden(['foto_digital', 'firma_digital']),
         ]);
     }
 

@@ -195,4 +195,6 @@ tienen esa sesión. Una ruta que entregue datos de otros usuarios y no exija una
 `personal` (`SoloPersonal`, desde 2026-12-17): responde 403 a acudientes y estudiantes, salvo en su propia ficha
 (`/usuarios/{id}`). `SoloPersonalTest` falla si una ruta GET nueva de `/usuarios` no lo lleva. 
 `/usuarios/paginados` solo trae los acudientes de cada estudiante (teléfono y correo) a quien tiene la 57 (Enfermería).
-Pendiente: pedir además una opción por módulo en `/usuarios/paginados` y las demás (hoy las ve cualquier trabajador).
+Y esa lista pide una de `Permiso::LISTAR_USUARIOS`: un módulo nuevo que busque personas ahí se agrega a esa constante.
+`/usuarios/{id}` es la ficha propia, o cualquiera con la 2. Pendiente: `/usuarios/select` (id, nombre y documento; la ve
+cualquier trabajador).
