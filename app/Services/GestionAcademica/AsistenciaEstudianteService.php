@@ -61,14 +61,7 @@ class AsistenciaEstudianteService extends Service
                 ->when(filled($id_curso), fn($q) => $q->whereHas('asistenciaClase.horarioClase.cargaAcademica', fn($q2) => $q2->where('id_curso', $id_curso)))
                 ->get();
 
-            if ($asistencias->isEmpty()) {
-                return [
-                    'error'   => true,
-                    'message' => 'No se encontraron asistencias.',
-                    'data'    => []
-                ];
-            }
-
+            // Vacía = todos presentes; no es un error (ver AsistenciaClaseService::verAsistenciaClase).
             return [
                 'error'   => false,
                 'message' => 'Asistencias obtenidas.',
