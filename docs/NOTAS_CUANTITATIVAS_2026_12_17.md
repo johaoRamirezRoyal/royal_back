@@ -39,7 +39,7 @@ del frontend. Este documento explica qué se integró, qué se corrigió y qué 
 | Cerrar el nivel guardaba boletines vacíos de un curso donde el docente solo había abierto la planilla | Cuenta lo calificado (notas de columnas activas o ajustes), no que exista la planilla: `cursosConNotas`. El registro avisa igual |
 | No se podía cambiar la escala de un nivel con sistema: escala y rangos se rechazaban entre sí y el mensaje pedía algo imposible | El mensaje explica los pasos: «Sin sistema», cambiar escala y rangos, reasignar. La regla no cambió |
 | Una nota guardada justo durante el cierre podía no coincidir con el boletín | El cierre bloquea las planillas del curso, y cada escritura bloquea la suya y vuelve a mirar el cierre |
-| Una planilla abierta sin calificar conservaba para siempre la configuración de ese día | Al abrirla toma la vigente (`actualizarSinCalificar`); queda fija con la primera nota o ajuste |
+| Una planilla abierta sin calificar conservaba para siempre la configuración de ese día | Al abrirla, y al guardar su primera nota o ajuste, toma la vigente (`actualizarSinCalificar`); ahí queda fija |
 | Esc no contraía la tabla a pantalla completa | Ya no cuenta los `Sheet` cerrados, que siguen montados |
 | «Ajustar definitiva» se cerraba perdiendo lo escrito | Pide confirmar, y no se cierra mientras guarda |
 
@@ -82,3 +82,6 @@ En local, `sami_royal` ya tiene las seis migraciones; `sami_hebreo_nueva`, ningu
 - [ ] El cierre simultáneo solo está cubierto en la parte numérica: referentes, descriptiva,
       observaciones y asistencia a mano siguen validando el cierre antes de escribir, sin bloqueo.
 - [ ] Vista del acudiente y del estudiante.
+- [ ] **Después de publicar el frontend**, borrar lo que Mi curso ya no usa: `PUT /cursos/mi-curso/carnets/entregar`
+      (146), `GET /carnets/solicitudes/mi-curso`, `PUT /cursos/mi-curso/repiten` y los datos de carnet de `miCurso`.
+      El frontend publicado todavía los llama.

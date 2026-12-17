@@ -95,6 +95,8 @@ class NotasCuantitativasService extends Service
             if (! $planilla) {
                 return ['error' => true, 'message' => 'La planilla no existe todavía: ábrela antes de guardar.'];
             }
+            // La primera nota fija la configuración: que sea la vigente, también si el docente la tenía abierta de antes.
+            $planilla = self::actualizarSinCalificar($planilla, $ctx);
 
             $config = $planilla->configuracion;
             $componentes = collect($config['componentes'])->keyBy('id');
@@ -450,7 +452,7 @@ class NotasCuantitativasService extends Service
     }
 
     /**
-     * Al abrir una planilla que nunca se ha calificado (sin historial), en plazo y sin cierre, toma la
+     * Al abrir (o calificar por primera vez) una planilla sin historial, en plazo y sin cierre, toma la
      * configuración vigente del nivel: así una corrección del sistema llega a las que solo se abrieron.
      * Con la primera nota o ajuste queda fija. Las notas fijas se crean de nuevo; las del docente se
      * conservan, salvo las de un componente que ya no está o que pasó a ser fijo: se desactivan, y reaparecen si el
@@ -859,7 +861,7 @@ class NotasCuantitativasService extends Service
     public function ajustar(array $actor, int $idCurso, int $idPeriodo, int $idAsignatura, int $idEstudiante, mixed $valor, string $motivo): array
     {
         try {
-            $curso = Cursos::with('nivel:id,metodo_calificacion')->find($idCurso, ['id', 'id_nivel', 'id_grado', 'activo']);
+            $curso = Cursos::with('nivel:id,nombre,metodo_calificacion,id_sistema_evaluacion')->find($idCurso, ['id', 'id_nivel', 'id_grado', 'activo']);
             $periodo = PeriodoAcademico::find($idPeriodo);
             if (! $curso || ! $periodo) {
                 return ['error' => true, 'message' => 'Curso o periodo no encontrado'];
@@ -877,6 +879,8 @@ class NotasCuantitativasService extends Service
             if (! $planilla) {
                 return ['error' => true, 'message' => 'Esta asignatura aún no tiene planilla en el periodo: no hay definitiva que ajustar.'];
             }
+            // Como la primera nota: un ajuste también fija la configuración.
+            $planilla = self::actualizarSinCalificar($planilla, ['curso' => $curso, 'periodo' => $periodo]);
             if (! NotasService::estudiantesDe($idCurso, $idPeriodo)->contains('id_user', $idEstudiante)) {
                 return ['error' => true, 'message' => 'El estudiante no está en este curso.'];
             }
