@@ -69,8 +69,10 @@ está en [`gestion-convivencial.md`](gestion-convivencial.md).
   docentes que dictan en ese esquema. La lista de franjas lo trae en `bloque_general`.
 - **Carga desactivada:** sus bloques se conservan (con su asistencia) pero no se ven ni ocupan la franja
   (`HorarioClase::queOcupa`), así otro docente puede tomar esa hora. Al activarla de nuevo,
-  `HorarioClaseService::activarCargas` rechaza todo el lote si alguna franja ya la tomó otra clase. Un docente no
-  puede reservar sobre una carga desactivada. Mover una franja o volverla no asignable sí cuenta esos bloques.
+  `HorarioClaseService::activarCargas` retira (con su asistencia) los bloques cuya franja ya tomó otra clase y los
+  devuelve en `data`. Al docente no se le ofrece ni puede reservar una carga desactivada, y el Excel no la incluye. Mover una franja o volverla no asignable sí cuenta esos bloques.
+- **Un docente solo escribe la asistencia de sus clases** (`AsistenciaClaseService::rechazoSiEsAjena`, desde 2026-12-17);
+  con la 99, la de cualquiera. Una ruta nueva que escriba asistencia tiene que pasar por ahí.
 - **Quitar un bloque conserva su asistencia** (`HorarioClase::quitar`, desde 2026-12-16): sin asistencia se borra; con
   asistencia se retira (`deleted_at`). Ubicar de nuevo la misma clase en la misma franja lo recupera
   (`HorarioClase::ubicar`; hay un único por carga y franja).

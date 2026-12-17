@@ -109,7 +109,10 @@ class DocenteHorarioService extends Service
                     'nombre' => $curso->nombre,
                     'nivel' => $curso->nivel ? ['id' => $curso->nivel->id, 'nombre' => $curso->nivel->nombre] : null,
                     'esquema' => $esquema ? ['id' => $esquema->id, 'nombre' => $esquema->nombre] : null,
-                    'asignaturas' => $asignaturasDocente->map(function ($da) use ($curso, $cargasExistentes, $horariosPorCarga) {
+                    // Sin las desactivadas en ese curso: reservar() las rechaza.
+                    'asignaturas' => $asignaturasDocente->reject(
+                        fn ($da) => ! ($cargasExistentes->get("{$curso->id}-{$da->id}")->activo ?? true)
+                    )->map(function ($da) use ($curso, $cargasExistentes, $horariosPorCarga) {
                         $carga = $cargasExistentes->get("{$curso->id}-{$da->id}");
                         $horario = $carga ? $horariosPorCarga->get($carga->id) : null;
 
@@ -130,7 +133,7 @@ class DocenteHorarioService extends Service
                         ];
                     })->values(),
                 ];
-            })->values();
+            })->filter(fn ($curso) => $curso['asignaturas']->isNotEmpty())->values();
 
             return [
                 'error' => false,

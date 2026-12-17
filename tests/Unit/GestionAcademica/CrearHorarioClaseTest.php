@@ -199,19 +199,22 @@ class CrearHorarioClaseTest extends TestCase
         return app(HorarioClaseService::class)->activarCargas($ids);
     }
 
-    public function test_el_bloque_de_una_carga_desactivada_no_ocupa_y_ya_no_se_puede_activar_encima(): void
+    public function test_al_activar_se_retira_el_bloque_cuya_hora_ya_tomo_otra_clase(): void
     {
         $this->tablasParaActivar();
-        DB::table('academico_carga_academica')->where('id', 1)->update(['activo' => 0]); // tiene la franja 3
+        DB::table('academico_asistencia_clase')->insert(['id' => 1, 'id_horario_clase' => 1, 'fecha' => '2026-12-01']);
+        DB::table('academico_horario_clase')->insert(['id' => 2, 'id_carga_academica' => 1, 'id_franja_horaria' => 1, 'tipo' => 'CLASE']);
+        DB::table('academico_carga_academica')->where('id', 1)->update(['activo' => 0]); // franjas 1 y 3
 
-        // Otro docente toma esa hora en el mismo curso.
+        // Otro docente toma la franja 3 en el mismo curso.
         $this->assertFalse($this->crear(['id_franja_horaria' => 3, 'tipo' => 'CLASE', 'id_curso' => 1, 'id_docente' => 8])['error']);
 
-        // La 2 sí cabe, pero va en el mismo lote: no se activa ninguna.
-        $r = $this->activar([2, 1]);
-        $this->assertTrue($r['error']);
-        $this->assertSame('No se puede activar Primero A (Lunes 09:00): El curso ya tiene una actividad asignada en esa franja horaria. Quita primero esa actividad en Horario.', $r['message']);
-        $this->assertSame(0, DB::table('academico_carga_academica')->whereIn('id', [1, 2])->where('activo', 1)->count());
+        $r = $this->activar([1]);
+        $this->assertFalse($r['error']);
+        $this->assertSame(['Primero A (Lunes 09:00)'], $r['data']);
+        $this->assertDatabaseHas('academico_carga_academica', ['id' => 1, 'activo' => 1]);
+        $this->assertSoftDeleted('academico_horario_clase', ['id' => 1]); // conserva su asistencia
+        $this->assertNotSoftDeleted('academico_horario_clase', ['id' => 2]); // esta sí cabía
     }
 
     public function test_el_docente_no_reserva_sobre_una_carga_desactivada(): void
@@ -238,14 +241,15 @@ class CrearHorarioClaseTest extends TestCase
         $this->assertDatabaseHas('academico_carga_academica', ['id' => 1, 'activo' => 1]);
     }
 
-    public function test_no_activa_juntas_dos_cargas_que_se_cruzan(): void
+    public function test_al_activar_dos_cargas_que_se_cruzan_solo_queda_el_bloque_de_la_primera(): void
     {
         $this->tablasParaActivar();
         DB::table('academico_carga_academica')->where('id', 1)->update(['activo' => 0]);
         // La 2 es del mismo docente, en otro curso, a la misma hora.
-        DB::table('academico_horario_clase')->insert(['id_carga_academica' => 2, 'id_franja_horaria' => 3, 'tipo' => 'CLASE']);
+        DB::table('academico_horario_clase')->insert(['id' => 2, 'id_carga_academica' => 2, 'id_franja_horaria' => 3, 'tipo' => 'CLASE']);
 
-        $this->assertStringContainsString('El docente ya tiene una actividad', $this->activar([1, 2])['message']);
+        $this->assertSame(['Segundo A (Lunes 09:00)'], $this->activar([1, 2])['data']);
+        $this->assertSame([1], DB::table('academico_horario_clase')->pluck('id')->all());
     }
 
     public function test_un_cruce_de_un_anio_anterior_no_impide_activar(): void
@@ -255,7 +259,8 @@ class CrearHorarioClaseTest extends TestCase
         DB::table('anio_escolar')->insert(['id' => 2, 'anio_inicio' => 2027, 'anio_fin' => 2028]);
         DB::table('academico_horario_clase')->insert(['id_carga_academica' => 2, 'id_franja_horaria' => 3, 'tipo' => 'CLASE']);
 
-        $this->assertFalse($this->activar([2])['error']);
+        $this->assertSame([], $this->activar([2])['data']);
+        $this->assertNotSoftDeleted('academico_horario_clase', ['id_carga_academica' => 2]);
     }
 
     public function test_crea_clase_con_su_carga(): void

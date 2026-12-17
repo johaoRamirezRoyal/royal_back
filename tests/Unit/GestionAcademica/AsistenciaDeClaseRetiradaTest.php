@@ -2,12 +2,24 @@
 
 namespace Tests\Unit\GestionAcademica;
 
+use App\Http\Controllers\GestionAcademica\GestionAcademicaController;
+use App\Http\Requests\GestionAcademica\AsistenciaClaseLoteRequest;
+use App\Http\Requests\GestionAcademica\AsistenciaClaseRequest;
+use App\Http\Requests\GestionAcademica\AsistenciaEstudianteRequest;
+use App\Models\Usuarios\Usuario;
+use App\Services\GestionAcademica\AsistenciaClaseService;
 use App\Services\GestionAcademica\ConsultaAsistenciaClaseService;
 use App\Services\GestionAcademica\DocenteHorarioService;
 use App\Services\GestionAcademica\HorarioClaseService;
+use App\Services\Usuarios\PermisosPerfil;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
+use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClassConstant;
 use Tests\TestCase;
 
 /**
@@ -84,6 +96,64 @@ class AsistenciaDeClaseRetiradaTest extends TestCase
         $consulta = app(ConsultaAsistenciaClaseService::class)->listar([]);
         $this->assertFalse($consulta['error'], $consulta['message']);
         $this->assertStringContainsString('Primero A', json_encode($consulta['data']));
+    }
+
+    public function test_el_excel_no_mezcla_la_clase_desactivada_con_la_que_tomo_su_hora(): void
+    {
+        DB::table('academico_carga_academica')->update(['activo' => 0]);
+        DB::table('curso')->insert(['id' => 2, 'nombre' => 'Segundo B']);
+        DB::table('academico_carga_academica')->insert(['id' => 2, 'id_docente_asignatura' => 1, 'id_curso' => 2, 'activo' => 1]);
+        $this->assertFalse(app(HorarioClaseService::class)->añadirHorarioClase(['id_franja_horaria' => 1, 'tipo' => 'CLASE', 'id_carga_academica' => 2])['error']);
+
+        // Como lo pide HorarioExcelService.
+        $bloques = app(HorarioClaseService::class)->verHorario(self::DOCENTE, null, null, null, false, true)['data'];
+        $this->assertSame([2], $bloques->pluck('id_carga_academica')->all());
+    }
+
+    public function test_un_docente_solo_escribe_la_asistencia_de_sus_clases(): void
+    {
+        $servicio = app(AsistenciaClaseService::class);
+
+        $this->assertNull($servicio->rechazoSiEsAjena(self::DOCENTE, [1, 2]));
+        $this->assertNull($servicio->rechazoSiEsAjena(self::DOCENTE, idsSesion: [1]));
+        $this->assertSame(403, $servicio->rechazoSiEsAjena(8, [1])['status']);
+        $this->assertSame(403, $servicio->rechazoSiEsAjena(8, idsSesion: [1])['status']);
+        $this->assertSame(403, $servicio->rechazoSiEsAjena(self::DOCENTE, [1, 99])['status']);
+        $this->assertSame(403, $servicio->rechazoSiEsAjena(self::DOCENTE)['status']);
+
+        // Una clase que ya no está en su horario sigue siendo suya.
+        app(HorarioClaseService::class)->eliminarHorarios([1]);
+        $this->assertNull($servicio->rechazoSiEsAjena(self::DOCENTE, [1]));
+    }
+
+    public static function rutasQueEscriben(): array
+    {
+        $estudiantes = [['id_alumno' => 5, 'estado' => 'AUSENTE']];
+
+        return [
+            'crear clase' => ['crearAsistenciaClase', AsistenciaClaseRequest::class, ['id_horario_clase' => 2, 'fecha' => '2026-12-14', 'estado' => 'DICTADA']],
+            'actualizar clase' => ['actualizarAsistenciaClase', AsistenciaClaseRequest::class, ['id' => 1, 'estado' => 'CANCELADA']],
+            'guardar lote' => ['guardarAsistenciaClaseLote', AsistenciaClaseLoteRequest::class, ['ids_horario_clase' => [1], 'fecha' => '2026-12-07', 'estado' => 'CANCELADA']],
+            'crear estudiantes' => ['crearAsistenciaEstudiantes', AsistenciaEstudianteRequest::class, ['id_asistencia_clase' => 1, 'estudiantes' => $estudiantes]],
+            'eliminar estudiantes' => ['eliminarAsistenciaEstudiante', Request::class, ['ids' => [1]]],
+        ];
+    }
+
+    #[DataProvider('rutasQueEscriben')]
+    public function test_cada_ruta_rechaza_la_clase_de_otro_docente(string $metodo, string $clase, array $datos): void
+    {
+        DB::table('academico_asistencia_estudiante')->insert(['id' => 1, 'id_asistencia_clase' => 1, 'id_alumno' => 5, 'estado' => 'TARDE']);
+        $antes = [DB::table('academico_asistencia_clase')->get(), DB::table('academico_asistencia_estudiante')->get()];
+
+        $peticion = $clase::create('/', 'POST', $datos);
+        $peticion->setUserResolver(fn () => (new Usuario)->forceFill(['id_user' => 8]));
+        $peticion->attributes->set((new ReflectionClassConstant(PermisosPerfil::class, 'ATRIBUTO'))->getValue(), []); // sin la 99
+        if ($peticion instanceof FormRequest) {
+            $peticion->setValidator(Validator::make($datos, array_fill_keys(array_keys($datos), 'required')));
+        }
+
+        $this->assertSame(403, app(GestionAcademicaController::class)->{$metodo}($peticion)->getStatusCode());
+        $this->assertEquals($antes, [DB::table('academico_asistencia_clase')->get(), DB::table('academico_asistencia_estudiante')->get()]);
     }
 
     public function test_el_historial_incluye_las_clases_de_una_carga_desactivada(): void

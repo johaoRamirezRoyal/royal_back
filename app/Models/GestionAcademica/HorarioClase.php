@@ -71,12 +71,12 @@ class HorarioClase extends Model
      * Los bloques que ocupan su franja: los generales (sin carga) y los de una carga activa. El de
      * una carga desactivada se conserva con su asistencia, pero no se ve ni ocupa la hora.
      *
-     * @param  array<int>  $cargasPorActivar  Cargas desactivadas que se cuentan como activas.
+     * @param  array<int>  $idsPorActivar  Bloques de cargas por activar, que se cuentan como si ya ocuparan.
      */
-    public function scopeQueOcupa(Builder $query, array $cargasPorActivar = []): Builder
+    public function scopeQueOcupa(Builder $query, array $idsPorActivar = []): Builder
     {
         return $query->where(fn (Builder $q) => $q->whereNull('id_carga_academica')
-            ->orWhereIn('id_carga_academica', $cargasPorActivar)
+            ->orWhereIn('id', $idsPorActivar)
             ->orWhereHas('cargaAcademica', fn ($q2) => $q2->where('activo', 1)));
     }
 
