@@ -147,14 +147,8 @@ class AsistenciaClaseService extends Service
                 })
                 ->get();
 
-            if ($asistencias->isEmpty()) {
-                return [
-                    'error' => true,
-                    'message' => 'No se encontraron asistencias',
-                    'data' => []
-                ];
-            }
-
+            // Sin registros no es un error: es una clase sin tomar. Va como lista vacía para que quien
+            // llama la distinga de una consulta que falló.
             return [
                 'error' => false,
                 'message' => 'Asistencias obtenidas.',

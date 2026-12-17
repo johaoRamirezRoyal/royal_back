@@ -197,6 +197,17 @@ class AsistenciaDeClaseRetiradaTest extends TestCase
         $this->assertSame(['id_user', 'nombre', 'apellido', 'documento', 'foto'], array_keys($r['data'][0]));
     }
 
+    public function test_una_clase_sin_tomar_responde_una_lista_vacia_y_no_un_error(): void
+    {
+        $controller = app(GestionAcademicaController::class);
+        $datos = ['id_horario_clase' => 2, 'fecha' => '2026-12-07'];
+
+        foreach (['verAsistenciasClase', 'verAsistenciasEstudiantes'] as $metodo) {
+            $r = $controller->{$metodo}($this->peticion(Request::class, $datos, self::DOCENTE));
+            $this->assertSame([200, []], [$r->getStatusCode(), $r->getData(true)['data']]);
+        }
+    }
+
     public function test_el_docente_ve_los_estudiantes_de_su_clase(): void
     {
         DB::table('academico_asistencia_estudiante')->insert(['id' => 1, 'id_asistencia_clase' => 1, 'id_alumno' => 5, 'estado' => 'TARDE']);
