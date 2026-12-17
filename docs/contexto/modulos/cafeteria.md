@@ -27,8 +27,10 @@ Siguen presupuesto, compras e inventario. Ventas, caja y billetera son de una et
   **422** con su mensaje. Si lo que falta es el registro, usa `ReglaCafeteria::noExiste()`, que
   responde **404**. No uses en esos mensajes palabras que `Controller::apiResponse`
   toma como error de red o de base («conexión», «host», «database»…): las convierte en 503/500.
-- **Migraciones**: `php artisan migrate` en **cada** base de colegio
-  (`--database=sami_hebreo`, …), y su SQL en `migraciones_sql.sql`.
+- **Migraciones**: `php artisan migrate:colegios`, que recorre todas las bases de colegio.
+- **Opciones 233 a 236** (hasta el 2026-12-17 eran 176 a 179, ocupadas en producción). Si a un Super Admin
+  no le sale el módulo, su base tiene los ids viejos: ver
+  [`CAFETERIA_2026_11_22.md`](../../CAFETERIA_2026_11_22.md#puesta-al-día-2026-12-17).
 
 ## Etapa 1: estructura (opción 233) y personal (opción 234)
 

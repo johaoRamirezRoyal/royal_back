@@ -178,6 +178,40 @@ Detalle en `docs/contexto/modulos/cafeteria.md` del frontend y en su `DESIGN.md`
 - **Probado** en escritorio y a 360px con Super Admin. `tsc` sin errores nuevos (61, los de
   siempre) y el build de producción pasa.
 
+## Puesta al día (2026-12-17)
+
+La rama estaba 170 commits detrás de `main` en el backend y 131 en el frontend. Se integró `main`
+(incluidas las notas cuantitativas) y se corrigió lo que chocaba. Commits locales, sin push.
+
+- **Opciones renumeradas.** En producción, los ids 176 a 223 ya están ocupados por duplicados de otras
+  opciones, así que las migraciones habrían fallado:
+
+  | Opción | Antes | Ahora |
+  |---|---|---|
+  | Estructura | 176 | **233** |
+  | Personal | 177 | **234** |
+  | Catálogo | 178 | **235** |
+  | Proveedores y productos | 179 | **236** |
+
+  Las propuestas para las etapas siguientes pasaron de 180–186 a 237–243. Este documento y los de
+  contexto ya usan los números nuevos, también al contar lo de noviembre.
+- **Una base que ya corrió las migraciones viejas** conserva los ids anteriores, y el módulo no le sale ni
+  al Super Admin. Se arregla una vez, sin volver a migrar. Antes, confirma que 233 a 236 estén libres y
+  que ningún perfil tenga otorgadas 176 a 179 (`cron_permisos`):
+
+  ```sql
+  UPDATE cron_opciones SET id = id + 57
+  WHERE id BETWEEN 176 AND 179 AND id_modulo = 16 AND nombre LIKE 'Cafeter%';
+  ```
+
+  Ya se hizo en `sami_royal` local (4 filas, ninguna otorgada).
+- **Carga de páginas:** las 11 páginas usan `lazyPagina`, la misma protección del router: si el archivo
+  es de un build anterior, la página se recarga.
+- **Formularios:** los 15 que usan `FormSheet` piden confirmar antes de perder lo escrito y no se cierran
+  mientras guardan (prop obligatoria `borrador`).
+- **Verificación:** el frontend compila, con los mismos 61 errores de `tsc`, y las 40 rutas del backend
+  cargan. **No** se corrieron las pruebas de Cafetería (usan la base del `.env`) ni se abrió el navegador.
+
 ## Despliegue
 
 1. **Antes de migrar, en cada base de colegio** (`mysql`, `sami_hebreo`, `sami_play`…):
@@ -186,10 +220,8 @@ Detalle en `docs/contexto/modulos/cafeteria.md` del frontend y en su `DESIGN.md`
      `SELECT id, nombre FROM cron_opciones WHERE id BETWEEN 233 AND 236;`.
    - Confirma que `dias_semana` exista y sea InnoDB.
 2. **Migraciones `2026_11_22_100000` … `2026_11_22_110300` en cada base** (etapas 1 y 2):
-   `php artisan migrate --database=<connection>`.
-   - Las de tablas no recorren las bases solas: se corren por base, como pide
-     `contexto/permisos.md`.
-   - El SQL puro está al final de `migraciones_sql.sql`.
+   `php artisan migrate:colegios`, que recorre todos los colegios. En producción lo corre el workflow al
+   subir `produccion`; confirma después que quedaron en cada base.
 3. **Permisos:** en cada colegio, otorga en `/permisos` la 233, 234, 235 o 236 a los perfiles
    que administrarán cada parte de la cafetería. Sin eso, solo el Super Admin la ve (fail-closed).
 4. **Frontend:** se despliega con la rama `feat/cafeteria` fusionada. No requiere variables de
@@ -197,7 +229,8 @@ Detalle en `docs/contexto/modulos/cafeteria.md` del frontend y en su `DESIGN.md`
 
 ## Pendientes
 
-- **Fusión** de las dos ramas `feat/cafeteria`.
+- **Fusión** de las dos ramas `feat/cafeteria` en `main` (al día con `main` desde el 2026-12-17).
+- **Correr las 33 pruebas** y repasar el módulo en el navegador tras la puesta al día.
 - **Probar con un perfil** que tenga una sola de las opciones (233, 234, 235 o 236), para ver
   el menú y las rutas filtradas.
 - **Recrear en local** datos de prueba de la etapa 1 (almacenes, horarios, personal) perdidos
