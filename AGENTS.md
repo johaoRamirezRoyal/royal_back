@@ -147,7 +147,7 @@ esta tabla.
 | [`modulos/evaluaciones.md`](docs/contexto/modulos/evaluaciones.md) | Evaluaciones (Gestor de Calidad) y Encuestas |
 | [`modulos/instituciones.md`](docs/contexto/modulos/instituciones.md) | portal de jardines asociados y su admin |
 | [`modulos/carnets.md`](docs/contexto/modulos/carnets.md) | carnets institucionales: impresión, fotos, entregas y carnet digital; solicitudes y reportes (147/230), cobro de la reposición (valor, pagos 231/232, exención, bloqueo al imprimir), relación de pagos, carga inicial de entregas, correos (`CarnetAvisos`, grupo `Mails::CARNETS`) |
-| [`modulos/notas.md`](docs/contexto/modulos/notas.md) | notas: método por nivel, escala de desempeños, propósitos, referentes por grado y asignatura (con subreferentes), envío por asignatura y aprobación (opciones 152–154), periodos pasados y registro fuera de plazo, evaluación descriptiva (solo el director), planilla (el director califica sus asignaturas en la vista del curso), asistencia del boletín (a mano), título del propósito en el boletín, cierre y boletín (vista previa sin cerrar), registro de boletines (172–173), plazo de corrección, migraciones |
+| [`modulos/notas.md`](docs/contexto/modulos/notas.md) | notas: método por nivel, notas cuantitativas (sistemas de evaluación, planilla numérica, ajuste, cierre y boletín), escala de desempeños, propósitos, referentes por grado y asignatura (con subreferentes), envío por asignatura y aprobación (opciones 152–154), periodos pasados y registro fuera de plazo, evaluación descriptiva (solo el director), planilla (el director califica sus asignaturas en la vista del curso), asistencia del boletín (a mano), título del propósito en el boletín, cierre y boletín (vista previa sin cerrar), registro de boletines (172–173), plazo de corrección, migraciones |
 | [`modulos/reservas.md`](docs/contexto/modulos/reservas.md) | reservas de salones: estados, salones con autorización del responsable |
 | [`modulos/acudientes.md`](docs/contexto/modulos/acudientes.md) | acudientes (opción 175): crear, editar, estado, enviar acceso al portal para padres |
 | [`modulos/fotos-curso.md`](docs/contexto/modulos/fotos-curso.md) | fotos de clases y actividades que publican los docentes para el portal para padres |
@@ -163,7 +163,9 @@ hallazgos y pendientes), `FOTOS_CURSO_2026_11_14.md` (fotos del curso, carrusel 
 deploy y pendientes), `ACUDIENTES_Y_LOGIN_2026_11_20.md` (módulo Acudientes, búsqueda de acudientes por estudiante y bandeja, creación masiva, contraseña inicial con el documento,
 límite de correos, dominios institucionales por colegio y arreglos del login: qué se cambió,
 deploy y pendientes), `HORARIO_GRILLA_2026_12_16.md` (pestaña Horario en grilla, bloques que reservan la franja de todo un
-esquema y consultas por docente: qué se cambió, deploy y pendientes) y `whatsapp-llegadas-tarde.md`.
+esquema y consultas por docente: qué se cambió, deploy y pendientes),
+`NOTAS_CUANTITATIVAS_2026_12_17.md` (notas numéricas: integración en `main`, qué se corrigió en la auditoría,
+deploy y pendientes) y `whatsapp-llegadas-tarde.md`.
 
 Skills propias (`.claude/skills/`):
 - `sql-optimization`: medir con query log y `EXPLAIN`, índices vía migración en todas las
