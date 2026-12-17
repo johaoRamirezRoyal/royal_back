@@ -291,6 +291,8 @@ Route::get('/horario/exportar-todos', [GestionAcademicaController::class, 'expor
  * fecha_fin requiere fecha_inicio. Ejemplo:
  * ?id_horario_clase[]=1&id_horario_clase[]=2&fecha_inicio=2026-07-01&fecha_fin=2026-07-31
  */
+// Estudiantes del curso de una clase, para tomar su asistencia: ?id_horario_clase= (un docente, solo las suyas)
+Route::get('/asistencias-clase/estudiantes', [GestionAcademicaController::class, 'verEstudiantesClase'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA], [TipoPerfil::DOCENTE]));
 Route::get('/asistencias-clase', [GestionAcademicaController::class, 'verAsistenciasClase'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA], [TipoPerfil::DOCENTE]));
 
 /**

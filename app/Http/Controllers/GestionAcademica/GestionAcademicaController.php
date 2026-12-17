@@ -38,7 +38,7 @@ class GestionAcademicaController extends Controller implements HasMiddleware
     // académica ni Llegadas tarde. verFranjasHorarias es de lectura y lo necesita "apartar
     // horario". Un método nuevo de autoservicio va aquí Y en su ruta (perfil:3,perfil:14).
     private const METODOS_DOCENTE = [
-        'verAsistenciasClase', 'crearAsistenciaClase', 'actualizarAsistenciaClase', 'guardarAsistenciaClaseLote',
+        'verAsistenciasClase', 'verEstudiantesClase', 'crearAsistenciaClase', 'actualizarAsistenciaClase', 'guardarAsistenciaClaseLote',
         'verAsistenciasEstudiantes', 'crearAsistenciaEstudiantes', 'eliminarAsistenciaEstudiante',
         'verMiMenuHorario', 'verMiHorario', 'reservarMiHorario', 'actualizarDescripcionMiHorario', 'eliminarMiHorario', 'exportarMiHorario',
         'verMetricasAsistencia', 'obtenerMisCursos', 'verFranjasHorarias',
@@ -432,6 +432,13 @@ class GestionAcademicaController extends Controller implements HasMiddleware
             $fecha_inicio,
             $fecha_fin
         ));
+    }
+
+    public function verEstudiantesClase(Request $request)
+    {
+        $id = (int) $request->validate(['id_horario_clase' => ['required', 'integer']])['id_horario_clase'];
+
+        return $this->apiResponse($this->rechazoAsistenciaAjena($request, [$id]) ?? $this->service->asistenciaClase()->estudiantesDeClase($id));
     }
 
     /** Sin Gestión Académica, un docente solo ve y escribe la asistencia de sus clases. */

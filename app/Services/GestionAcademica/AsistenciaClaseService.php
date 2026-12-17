@@ -49,6 +49,21 @@ class AsistenciaClaseService extends Service
             : ['error' => true, 'message' => 'Solo puedes ver y registrar la asistencia de tus propias clases.', 'data' => [], 'status' => 403];
     }
 
+    /** Estudiantes activos del curso de una clase, con lo justo para tomar su asistencia. */
+    public function estudiantesDeClase(int $idHorarioClase): array
+    {
+        $idCurso = HorarioClase::withTrashed()->with('cargaAcademica')->find($idHorarioClase)?->cargaAcademica?->id_curso;
+
+        if (! $idCurso) {
+            return ['error' => true, 'message' => 'La clase no existe o no es de un curso.', 'data' => [], 'status' => 404];
+        }
+
+        return ['error' => false, 'message' => 'Estudiantes obtenidos correctamente', 'data' => AsistenciaDiariaService::estudiantesDelCurso($idCurso)
+            ->orderBy('nombre')->orderBy('apellido')
+            // `foto` como en la asistencia diaria: el front usa una sola lista para las dos modalidades.
+            ->get(['id_user', 'nombre', 'apellido', 'documento', 'foto_carnet as foto'])];
+    }
+
     public function agregarAsistenciaClase(array $data): array
     {
         if ($rechazo = $this->rechazoPorModalidadDiaria([$data['id_horario_clase'] ?? 0])) {

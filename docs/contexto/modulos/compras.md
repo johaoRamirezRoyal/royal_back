@@ -68,8 +68,8 @@ inicial 0 ─ aprobar (coordinador/admin) → 1 + crea `solicitudes` en 0
 - Una solicitud cerrada, en devolución o en stock (2, 3, 4) conserva su estado al editarla.
 
 `verificar-entrega`: la `decision` (`cerrar`/`devolucion`) la elige el usuario, no se
-deduce. `VerificarEntregaRequest::after()` rechaza `cerrar` si algún rubro es `No` y
-`devolucion` sin ninguna observación (test en `tests/Unit/ProcesoCompra`).
+deduce. Se puede cerrar aunque algún rubro no cumpla (desde 2026-12-15);
+`VerificarEntregaRequest::after()` rechaza `devolucion` sin ninguna observación (test en `tests/Unit/ProcesoCompra`).
 
 Correos (fuera de la transacción, no bloqueantes): al crear → coordinadores del nivel; al
 verificar la entrega → solicitante + coordinadores. Los dos llevan además el grupo
