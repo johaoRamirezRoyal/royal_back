@@ -25,7 +25,8 @@ Comunes.
 Un proveedor es un `Usuario` con `perfil=17`; `proveedor_detalle`, `proveedor_documento`,
 `proveedor_contactos` y `proveedor_banco` usan `id_proveedor = id_user`.
 
-- Sin gate: `GET /proveedores`, `/select` (solo activos) y `/tipos-documento`.
+- `GET /proveedores` (con teléfonos y correos) y `/tipos-documento` piden la 61; `/select` (id y nombre de los activos),
+  61, 104 o 105. El select de responsable (`GET /usuarios/all/activos`: id y nombre), 104 o 105.
 - Opción 61: el detalle, el CRUD (crea el usuario con perfil 17 más su detalle), el
   estado, los documentos (`FileStorageService`, en `proveedores/documentos`; en producción es
   el disco `cloudinary` y la carpeta es privada), los contactos y los bancos.

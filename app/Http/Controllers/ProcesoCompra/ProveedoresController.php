@@ -31,9 +31,13 @@ class ProveedoresController extends Controller
         return in_array($activo, [0, 1], true) ? null : $this->error('El estado debe ser 0 o 1', 422);
     }
 
-    // GET /proveedores — lectura compartida (dropdown de solicitudes)
-    public function listar()
+    // GET /proveedores — con teléfonos y correos: solo la página Proveedores
+    public function listar(Request $request)
     {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_PROVEEDORES)) {
+            return $rechazo;
+        }
+
         return $this->apiResponse($this->proveedoresServices->listar());
     }
 
@@ -96,9 +100,13 @@ class ProveedoresController extends Controller
         return $this->apiResponse($this->proveedoresServices->cambiarEstado($id, $estado, $request->user()->id_user));
     }
 
-    // GET /proveedores/select — solo id y nombre para dropdown
+    // GET /proveedores/select — solo id y nombre para dropdown (seguimiento de compras)
     public function listarParaSelect(Request $request)
     {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_PROVEEDORES, Permiso::COMPRAS_GESTION, Permiso::COMPRAS_VENTAS)) {
+            return $rechazo;
+        }
+
         return $this->apiResponse($this->proveedoresServices->listarParaSelect());
     }
 

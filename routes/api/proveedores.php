@@ -4,8 +4,8 @@ use App\Http\Controllers\ProcesoCompra\ProveedoresController;
 use Illuminate\Support\Facades\Route;
 use App\Support\Permiso;
 
-Route::get('/', [ProveedoresController::class, 'listar']);
-Route::get('/select', [ProveedoresController::class, 'listarParaSelect']);
+Route::get('/', [ProveedoresController::class, 'listar'])->middleware(Permiso::ruta([Permiso::PROVEEDORES]));
+Route::get('/select', [ProveedoresController::class, 'listarParaSelect'])->middleware(Permiso::ruta([Permiso::PROVEEDORES, Permiso::COMPRAS_GESTION, Permiso::COMPRAS_VENTAS]));
 Route::get('/tipos-documento', [ProveedoresController::class, 'listarTiposDocumento'])->middleware(Permiso::ruta([Permiso::PROVEEDORES]));
 Route::get('/{id}', [ProveedoresController::class, 'ver'])->where('id', '[0-9]+')->middleware(Permiso::ruta([Permiso::PROVEEDORES]));
 Route::get('/{id}/compras', [ProveedoresController::class, 'listarCompras'])->where('id', '[0-9]+')->middleware(Permiso::ruta([Permiso::COMPRAS_LISTADO_SOLICITUDES, Permiso::PROVEEDORES]));
