@@ -74,7 +74,8 @@ está en [`gestion-convivencial.md`](gestion-convivencial.md).
 - **Un docente solo ve y escribe la asistencia de sus clases** (`AsistenciaClaseService::rechazoSiEsAjena`, desde
   2026-12-17); con la 99, la de cualquiera. Una ruta nueva de asistencia abierta al docente tiene que pasar por ahí.
   `GET /asistencias-clase` filtra (`bloquesPropios`) en vez de rechazar: el historial pide también recesos y reuniones.
-  `GET /asistencias-estudiante` le exige `id_horario_clase` o `id_clase`.
+  `GET /asistencias-estudiante` le exige `id_horario_clase` o `id_clase`. La lista para tomar asistencia sale de
+  `GET /asistencias-clase/estudiantes?id_horario_clase=` (solo ese curso y los datos mínimos), no de `/usuarios/paginados`.
 - **Quitar un bloque conserva su asistencia** (`HorarioClase::quitar`, desde 2026-12-16): sin asistencia se borra; con
   asistencia se retira (`deleted_at`). Ubicar de nuevo la misma clase en la misma franja lo recupera
   (`HorarioClase::ubicar`; hay un único por carga y franja).

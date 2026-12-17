@@ -43,7 +43,7 @@ class AsistenciaDeClaseRetiradaTest extends TestCase
                 $t->string($columna)->nullable();
             }
         });
-        $tabla('usuarios', ['id_user', 'nombre', 'apellido', 'perfil', 'estado', 'id_curso']);
+        $tabla('usuarios', ['id_user', 'nombre', 'apellido', 'perfil', 'estado', 'id_curso', 'documento', 'foto_carnet', 'correo']);
         $tabla('perfiles', ['id_perfil', 'tipo']);
         $tabla('nivel_academico', ['id', 'nombre']);
         $tabla('curso', ['id', 'nombre', 'id_nivel', 'modalidad_asistencia']);
@@ -137,6 +137,7 @@ class AsistenciaDeClaseRetiradaTest extends TestCase
             'guardar lote' => ['guardarAsistenciaClaseLote', AsistenciaClaseLoteRequest::class, ['ids_horario_clase' => [1], 'fecha' => '2026-12-07', 'estado' => 'CANCELADA']],
             'crear estudiantes' => ['crearAsistenciaEstudiantes', AsistenciaEstudianteRequest::class, ['id_asistencia_clase' => 1, 'estudiantes' => $estudiantes]],
             'ver estudiantes de una clase' => ['verAsistenciasEstudiantes', Request::class, ['id_horario_clase' => 1, 'fecha' => '2026-12-07']],
+            'lista del curso' => ['verEstudiantesClase', Request::class, ['id_horario_clase' => 1]],
             'ver estudiantes de una sesión' => ['verAsistenciasEstudiantes', Request::class, ['id_clase' => 1]],
             'ver un estudiante sin decir la clase' => ['verAsistenciasEstudiantes', Request::class, ['id_estudiante' => 5]],
             'eliminar estudiantes' => ['eliminarAsistenciaEstudiante', Request::class, ['ids' => [1]]],
@@ -180,6 +181,20 @@ class AsistenciaDeClaseRetiradaTest extends TestCase
         $this->assertEquals([1], $sesiones(self::DOCENTE));
         $this->assertEquals([], $sesiones(8));
         $this->assertEquals([1], $sesiones(8, [Permiso::GESTION_ACADEMICA]));
+    }
+
+    public function test_la_lista_trae_solo_los_estudiantes_activos_del_curso_y_sin_datos_de_mas(): void
+    {
+        DB::table('perfiles')->insert(['id_perfil' => 16, 'tipo' => 'ESTUDIANTE']);
+        $estudiante = fn (int $id, string $nombre, int $curso, string $estado = 'activo') => [
+            'id_user' => $id, 'nombre' => $nombre, 'perfil' => 16, 'estado' => $estado, 'id_curso' => $curso, 'correo' => 'x@x.co',
+        ];
+        DB::table('usuarios')->insert([$estudiante(21, 'Zoe', 1), $estudiante(22, 'Beto', 1), $estudiante(23, 'Otro curso', 2), $estudiante(24, 'Retirado', 1, 'inactivo')]);
+
+        $r = app(GestionAcademicaController::class)->verEstudiantesClase($this->peticion(Request::class, ['id_horario_clase' => 1], self::DOCENTE))->getData(true);
+
+        $this->assertSame(['Beto', 'Zoe'], array_column($r['data'], 'nombre'));
+        $this->assertSame(['id_user', 'nombre', 'apellido', 'documento', 'foto'], array_keys($r['data'][0]));
     }
 
     public function test_el_docente_ve_los_estudiantes_de_su_clase(): void

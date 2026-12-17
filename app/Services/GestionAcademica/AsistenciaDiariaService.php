@@ -10,6 +10,7 @@ use App\Models\Usuarios\Perfil;
 use App\Models\Usuarios\Usuario;
 use App\Services\Service;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -27,7 +28,7 @@ class AsistenciaDiariaService extends Service
     }
 
     /** Estudiantes activos del curso (mismo criterio que consulta y métricas: usuarios.id_curso hoy). */
-    private function estudiantesDelCurso(int $idCurso)
+    public static function estudiantesDelCurso(int $idCurso): Builder
     {
         return Usuario::where('id_curso', $idCurso)
             ->whereIn('perfil', Perfil::idsDeTipo(TipoPerfil::ESTUDIANTE))
@@ -147,7 +148,7 @@ class AsistenciaDiariaService extends Service
                 ->where(['id_curso' => $idCurso, 'fecha' => $fecha])->first();
             $excepciones = $registro?->estudiantes->keyBy('id_alumno') ?? collect();
 
-            $estudiantes = $this->estudiantesDelCurso($idCurso)
+            $estudiantes = self::estudiantesDelCurso($idCurso)
                 ->orderByRaw('TRIM(apellido), TRIM(nombre)')
                 ->get(['id_user', 'nombre', 'apellido', 'documento', 'foto_carnet'])
                 ->map(fn ($e) => [
@@ -189,7 +190,7 @@ class AsistenciaDiariaService extends Service
                 return $rechazo;
             }
 
-            $idsCurso = $this->estudiantesDelCurso($idCurso)->pluck('id_user')->all();
+            $idsCurso = self::estudiantesDelCurso($idCurso)->pluck('id_user')->all();
             $porAlumno = collect($estudiantes)->keyBy('id_alumno'); // sin duplicados de estudiante
             if ($porAlumno->keys()->diff($idsCurso)->isNotEmpty()) {
                 return $this->falla('Hay estudiantes que no pertenecen a este curso');
