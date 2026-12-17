@@ -453,7 +453,8 @@ class NotasCuantitativasService extends Service
      * Al abrir una planilla que nunca se ha calificado (sin historial), en plazo y sin cierre, toma la
      * configuración vigente del nivel: así una corrección del sistema llega a las que solo se abrieron.
      * Con la primera nota o ajuste queda fija. Las notas fijas se crean de nuevo; las del docente se
-     * conservan, salvo las de un componente que ya no está o que pasó a ser fijo: se desactivan.
+     * conservan, salvo las de un componente que ya no está o que pasó a ser fijo: se desactivan, y reaparecen si el
+     * componente vuelve a ser del docente.
      */
     private static function actualizarSinCalificar(PlanillaCuantitativa $planilla, array $ctx): PlanillaCuantitativa
     {
@@ -473,13 +474,36 @@ class NotasCuantitativasService extends Service
             $planilla->refresh();
             $fijas = fn (array $config) => collect($config['componentes'])->filter(fn ($c) => ! empty($c['notas_fijas']))->pluck('id');
             $delDocente = collect($foto['componentes'])->pluck('id')->diff($fijas($foto));
-            Actividad::where('id_planilla', $planilla->id)->whereIn('id_componente', $fijas($planilla->configuracion))->delete();
+            Actividad::where('id_planilla', $planilla->id)->where('activo', true)->whereIn('id_componente', $fijas($planilla->configuracion))->delete();
             Actividad::where('id_planilla', $planilla->id)->whereNotIn('id_componente', $delDocente)->update(['activo' => false]);
+            // Sin calificaciones, las desactivadas son las que ocultó otro cambio: si su componente vuelve, reaparecen.
+            Actividad::where('id_planilla', $planilla->id)->whereIn('id_componente', $delDocente)->update(['activo' => true]);
             $planilla->update(['id_sistema' => $sistema->id, 'configuracion' => $foto]);
             self::crearNotasFijas($planilla);
 
             return $planilla;
         });
+    }
+
+    /**
+     * Notas (columnas) del docente que ocultó un cambio del sistema (`actualizarSinCalificar`), para
+     * avisarle hasta que empiece a calificar. Son las desactivadas sin ninguna nota: al quitar una, el
+     * docente la borra si no tiene notas y solo la desactiva si las tiene.
+     *
+     * @return array<int, array{descripcion: string, componente: ?string}>
+     */
+    private static function notasOcultas(PlanillaCuantitativa $planilla): array
+    {
+        $ocultas = DB::table('academico_actividad as a')
+            ->leftJoin('academico_sistema_evaluacion_componente as c', 'c.id', '=', 'a.id_componente')
+            ->where('a.id_planilla', $planilla->id)->where('a.activo', false)
+            ->whereNotExists(fn ($q) => $q->from('academico_nota_cuantitativa as n')->whereColumn('n.id_actividad', 'a.id'))
+            ->orderBy('a.orden')->get(['a.nombre', 'a.descripcion', 'c.nombre as componente']);
+        if ($ocultas->isEmpty() || NotaCuantitativaHistorial::where('id_planilla', $planilla->id)->exists()) {
+            return [];
+        }
+
+        return $ocultas->map(fn ($a) => ['descripcion' => $a->descripcion ?: $a->nombre, 'componente' => $a->componente])->all();
     }
 
     /** Bloquea las planillas de un curso en un periodo hasta el fin de la transacción (la usa el cierre). */
@@ -561,6 +585,7 @@ class NotasCuantitativasService extends Service
                 'fijas' => ! empty($c['notas_fijas'] ?? null),
                 'actividades' => $actividades->where('id_componente', $c['id'])->map(fn (Actividad $a) => ['id' => $a->id, 'nombre' => $a->nombre, 'descripcion' => $a->descripcion, 'fecha' => $a->fecha?->format('Y-m-d')])->values(),
             ])->values(),
+            'notas_ocultas' => self::notasOcultas($planilla),
             'rangos' => array_map(fn ($r) => [
                 'id_escala' => $r['id_escala'], 'nombre' => $rangos[$r['id_escala']]['nombre'] ?? '—',
                 'abreviatura' => $rangos[$r['id_escala']]['abreviatura'] ?? null, 'color' => $rangos[$r['id_escala']]['color'] ?? null,

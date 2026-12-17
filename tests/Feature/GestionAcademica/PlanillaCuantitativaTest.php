@@ -101,7 +101,7 @@ class PlanillaCuantitativaTest extends TestCase
         $tabla('academico_escala_valoracion_nivel', fn (Blueprint $t) => [$t->integer('id_escala'), $t->integer('id_nivel_academico')]);
         $tabla('academico_boletin', fn (Blueprint $t) => [$t->integer('id_cierre'), $t->integer('id_estudiante'), $t->integer('id_periodo_academico'), $t->integer('id_curso'), $t->text('datos'), $t->timestamps()]);
         $tabla('academico_cierre_periodo', fn (Blueprint $t) => [$t->integer('id_curso'), $t->integer('id_periodo_academico'), $t->integer('id_usuario'), $t->dateTime('fecha')->nullable()]);
-        $tabla('academico_sistema_evaluacion_componente', fn (Blueprint $t) => $t->integer('minimo_notas')->nullable());
+        $tabla('academico_sistema_evaluacion_componente', fn (Blueprint $t) => [$t->string('nombre')->nullable(), $t->integer('minimo_notas')->nullable()]);
         $tabla('academico_planilla_cuantitativa', fn (Blueprint $t) => [
             $t->integer('id_curso'), $t->integer('id_asignatura'), $t->integer('id_periodo_academico'), $t->integer('id_sistema'), $t->text('configuracion'), $t->timestamps(),
         ]);
@@ -438,6 +438,26 @@ class PlanillaCuantitativaTest extends TestCase
         DB::table('academico_sistema_evaluacion_componente')->where('id', 1)->update(['porcentaje' => 60]);
         DB::table('academico_sistema_evaluacion_componente')->where('id', 2)->update(['porcentaje' => 40]);
         $this->assertEquals(70, $abrir()[1]['porcentaje']);
+
+        // Sin calificar de nuevo, el componente del docente pasa a fijo: se le avisa qué columnas se ocultaron.
+        DB::table('academico_nota_cuantitativa')->delete();
+        DB::table('academico_nota_cuantitativa_historial')->delete();
+        $ocultas = fn () => $this->s->planilla(self::DOCENTE, self::CURSO, self::PERIODO, self::ASIGNATURA)['data']['notas_ocultas'];
+        $this->assertSame([], $ocultas());
+        DB::table('academico_sistema_evaluacion_componente')->where('id', 1)->update(['notas_fijas' => '["Única"]']);
+        $this->assertSame([
+            ['descripcion' => 'Nota 1', 'componente' => 'Procesos'], ['descripcion' => 'Nota 2', 'componente' => 'Procesos'],
+        ], $ocultas());
+        // Si el componente vuelve a ser del docente, sus columnas reaparecen.
+        $fijas = fn (?string $notas) => DB::table('academico_sistema_evaluacion_componente')->where('id', 1)->update(['notas_fijas' => $notas]);
+        $fijas(null);
+        $this->assertSame([$this->a1, $this->a2], $abrir()[1]['actividades']->pluck('id')->all());
+        $this->assertSame([], $ocultas());
+        $fijas('["Única"]');
+        // El aviso se va al empezar a calificar.
+        $r = $this->guardar([[self::E1, $abrir()[1]['actividades'][0]['id'], '4']]);
+        $this->assertFalse($r['error'], $r['message']);
+        $this->assertSame([], $r['data']['notas_ocultas']);
     }
 
     /** El mensaje indica el único camino posible: escala y rangos se validan uno contra el otro. */
