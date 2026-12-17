@@ -129,10 +129,10 @@ final class Permiso
     public const CARNETS_REPORTAR = 230;                // "Carnets — Reportar carnets de estudiantes" (solicitar el carnet de cualquier estudiante y seguir las que pidió)
     public const CARNETS_PAGOS_NIVEL = 231;             // "Carnets — Confirmar pago de reposiciones (su nivel)" (asistente de nivel: confirma el pago o exenta las de estudiantes de su nivel)
     public const CARNETS_PAGOS_TODOS = 232;             // "Carnets — Confirmar pago de reposiciones (todos los niveles)"
-    public const CAFETERIA_ESTRUCTURA = 176;            // "Cafetería — Estructura" (cafeterías, puntos de venta, terminales, horarios, almacenes y funciones del personal)
-    public const CAFETERIA_PERSONAL = 177;              // "Cafetería — Personal" (asignar personal a las cafeterías)
-    public const CAFETERIA_CATALOGO = 178;              // "Cafetería — Catálogo" (categorías, unidades, conversiones, productos y precios)
-    public const CAFETERIA_PROVEEDORES = 179;           // "Cafetería — Proveedores y productos" (qué productos ofrece cada proveedor de Compras)
+    public const CAFETERIA_ESTRUCTURA = 233;            // "Cafetería — Estructura" (cafeterías, puntos de venta, terminales, horarios, almacenes y funciones del personal)
+    public const CAFETERIA_PERSONAL = 234;              // "Cafetería — Personal" (asignar personal a las cafeterías)
+    public const CAFETERIA_CATALOGO = 235;              // "Cafetería — Catálogo" (categorías, unidades, conversiones, productos y precios)
+    public const CAFETERIA_PROVEEDORES = 236;           // "Cafetería — Proveedores y productos" (qué productos ofrece cada proveedor de Compras)
 
     /** Cualquiera de estas abre la lista de estudiantes de la hoja de vida y su ficha. */
     public const HOJA_DE_VIDA_ENTRADA = [self::HOJA_DE_VIDA_CONSULTAR, self::HOJA_DE_VIDA_ACUDIENTES, self::HOJA_DE_VIDA_OBSERVACIONES, self::HOJA_DE_VIDA_ACTAS];

@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Estructura de la cafetería (opción 176): cafeterías, puntos de venta, terminales, horarios,
+ * Estructura de la cafetería (opción 233): cafeterías, puntos de venta, terminales, horarios,
  * almacenes y de qué almacenes se abastece cada punto. Las reglas viven aquí, no en el
  * frontend: estados por transición, nada nuevo en una cafetería cerrada, un solo almacén
  * predeterminado por punto y franjas horarias que no se cruzan.

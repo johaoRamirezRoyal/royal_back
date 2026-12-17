@@ -15,9 +15,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * Catálogo de la cafetería (opción 178): categorías, unidades, conversiones, productos y
+ * Catálogo de la cafetería (opción 235): categorías, unidades, conversiones, productos y
  * precios. Los catálogos y la lista de productos también los lee quien tiene Proveedores y
- * productos (179). Reglas en CatalogoCafeteriaService.
+ * productos (236). Reglas en CatalogoCafeteriaService.
  */
 class CatalogoCafeteriaController extends Controller
 {
@@ -27,13 +27,13 @@ class CatalogoCafeteriaController extends Controller
     {
     }
 
-    /** GET /api/cafeteria/catalogo/catalogos — categorías, unidades, conversiones, tipos y puntos (178 o 179). */
+    /** GET /api/cafeteria/catalogo/catalogos — categorías, unidades, conversiones, tipos y puntos (235 o 236). */
     public function catalogos(Request $request): JsonResponse
     {
         return $this->con($request, fn () => $this->service->catalogos(), Permiso::CAFETERIA_CATALOGO, Permiso::CAFETERIA_PROVEEDORES);
     }
 
-    /** GET /api/cafeteria/productos?s=&id_categoria=&tipo_producto=&activo= (178 o 179) */
+    /** GET /api/cafeteria/productos?s=&id_categoria=&tipo_producto=&activo= (235 o 236) */
     public function productos(Request $request): JsonResponse
     {
         return $this->con($request, fn () => $this->service->listarProductos($request->only('s', 'id_categoria', 'tipo_producto', 'activo')), Permiso::CAFETERIA_CATALOGO, Permiso::CAFETERIA_PROVEEDORES);
@@ -97,7 +97,7 @@ class CatalogoCafeteriaController extends Controller
         return $this->con($request, fn () => $this->service->actualizarConversion($conversion, $request->validated()));
     }
 
-    /** Sin opciones explícitas, exige Catálogo (178). */
+    /** Sin opciones explícitas, exige Catálogo (235). */
     private function con(Request $request, callable $accion, int ...$opciones): JsonResponse
     {
         if ($rechazo = $this->sinAcceso($request, ...($opciones ?: [Permiso::CAFETERIA_CATALOGO]))) {

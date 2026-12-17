@@ -7,8 +7,8 @@ use App\Http\Controllers\Cafeteria\ProveedoresCafeteriaController;
 use App\Support\Permiso;
 use Illuminate\Support\Facades\Route;
 
-// Cafetería: etapa 1, estructura (176) y personal (177); etapa 2, catálogo (178) y proveedores
-// y productos (179). El controller repite el permiso.
+// Cafetería: etapa 1, estructura (233) y personal (234); etapa 2, catálogo (235) y proveedores
+// y productos (236). El controller repite el permiso.
 
 Route::get('/catalogos', [EstructuraCafeteriaController::class, 'catalogos'])
     ->middleware(Permiso::ruta([Permiso::CAFETERIA_ESTRUCTURA, Permiso::CAFETERIA_PERSONAL]));
@@ -36,7 +36,7 @@ Route::middleware(Permiso::ruta([Permiso::CAFETERIA_ESTRUCTURA]))->controller(Es
     Route::put('/roles-operativos/{rol}', 'updateRol')->whereNumber('rol');
 });
 
-// Etapa 2: catálogo (178) y proveedores y productos (179). Quien tiene 179 lee los catálogos y
+// Etapa 2: catálogo (235) y proveedores y productos (236). Quien tiene 236 lee los catálogos y
 // los productos para elegir qué ofrece cada proveedor.
 Route::middleware(Permiso::ruta([Permiso::CAFETERIA_CATALOGO, Permiso::CAFETERIA_PROVEEDORES]))->controller(CatalogoCafeteriaController::class)->group(function () {
     Route::get('/catalogo/catalogos', 'catalogos');

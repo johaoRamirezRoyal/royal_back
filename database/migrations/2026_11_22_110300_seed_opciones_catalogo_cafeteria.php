@@ -5,8 +5,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Opciones de la etapa 2 de la cafetería (módulo 16):
- * - 178 «Cafetería — Catálogo»: categorías, unidades, conversiones, productos y precios.
- * - 179 «Cafetería — Proveedores y productos»: qué productos ofrece cada proveedor (el
+ * - 235 «Cafetería — Catálogo»: categorías, unidades, conversiones, productos y precios.
+ * - 236 «Cafetería — Proveedores y productos»: qué productos ofrece cada proveedor (el
  *   proveedor en sí se administra en Compras, opción 61).
  * Ids explícitos (falla si están ocupados por otra cosa). No se otorgan: el Super Admin las tiene
  * todas y cada colegio decide en /permisos.
@@ -16,8 +16,8 @@ return new class extends Migration
     private const MODULO = 16; // Cafetería
 
     private const OPCIONES = [
-        178 => 'Cafetería — Catálogo',
-        179 => 'Cafetería — Proveedores y productos',
+        235 => 'Cafetería — Catálogo',
+        236 => 'Cafetería — Proveedores y productos',
     ];
 
     public function up(): void

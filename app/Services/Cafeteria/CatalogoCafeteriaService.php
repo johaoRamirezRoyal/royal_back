@@ -14,7 +14,7 @@ use Carbon\CarbonImmutable;
 use Throwable;
 
 /**
- * Catálogo de la cafetería (opción 178): categorías, unidades de medida, conversiones,
+ * Catálogo de la cafetería (opción 235): categorías, unidades de medida, conversiones,
  * productos y sus precios con vigencia. Reglas:
  * - Códigos del sistema: CAT-001, PRD-0001; la unidad, de su abreviatura.
  * - Una categoría no puede quedar debajo de sí misma ni de una de sus hijas.
@@ -29,7 +29,7 @@ class CatalogoCafeteriaService
     use EjecutaOperacion;
     use GeneraCodigo;
 
-    /** Catálogos para los formularios del catálogo (178 o 179). */
+    /** Catálogos para los formularios del catálogo (235 o 236). */
     public function catalogos(): array
     {
         try {

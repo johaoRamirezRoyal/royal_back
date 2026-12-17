@@ -10,7 +10,7 @@ use App\Support\Permiso;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/** Personal de la cafetería (opción 177). Reglas en PersonalCafeteriaService. */
+/** Personal de la cafetería (opción 234). Reglas en PersonalCafeteriaService. */
 class PersonalCafeteriaController extends Controller
 {
     use VerificaPermisos;

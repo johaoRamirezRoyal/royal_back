@@ -11,7 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * Proveedores y productos de la cafetería (opción 179). El proveedor es el de Compras; aquí solo
+ * Proveedores y productos de la cafetería (opción 236). El proveedor es el de Compras; aquí solo
  * qué productos ofrece. Reglas en ProveedoresCafeteriaService.
  */
 class ProveedoresCafeteriaController extends Controller

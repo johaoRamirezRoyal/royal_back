@@ -12,7 +12,7 @@ use App\Support\Permiso;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
-/** Reglas de la estructura de la cafetería (EstructuraCafeteriaService) y su permiso (176). */
+/** Reglas de la estructura de la cafetería (EstructuraCafeteriaService) y su permiso (233). */
 class EstructuraCafeteriaTest extends CafeteriaTestCase
 {
     private EstructuraCafeteriaService $service;

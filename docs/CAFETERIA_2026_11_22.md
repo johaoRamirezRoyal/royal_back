@@ -37,7 +37,7 @@ El modelo pedía validarlo antes de escribir código (§8). Se revisó `royal_ba
 | Choques de nombres | Ninguna de las tablas del modelo existe | Sin choque físico, sí semántico (C4) |
 | Motores | `usuarios`, `perfiles`, `proveedor_detalle`, `cron_*`, `estudiantes_padres` y `dias_semana` son InnoDB | Nada de la cafetería toca tablas MyISAM |
 | `dia_semana tinyint` | Ya existe el catálogo `dias_semana` (1 = lunes … 7 = domingo), con FK en los horarios académicos | Los horarios usan `id_dia_semana` con FK |
-| Permisos | `cron_modulos` llega hasta el 15 y `cron_opciones` hasta el 175 en `sami_royal` | Módulo 16 y opciones 176+ con id explícito |
+| Permisos | `cron_modulos` llega hasta el 15 y `cron_opciones` hasta el 175 en `sami_royal` | Módulo 16 y opciones 233+ con id explícito |
 | Comandos programados | Solo corren en la conexión por defecto | La etapa 1 no tiene ninguno; los que vengan deben recorrer las bases |
 
 `sami_hebreo` y `sami_play` no existen en local: hay que repetir estas comprobaciones en cada
@@ -62,7 +62,7 @@ base antes de migrar (ver Despliegue).
 
 ## Qué cambió en el backend
 
-### Etapa 1: estructura (176) y personal (177)
+### Etapa 1: estructura (233) y personal (234)
 
 - **Migraciones** (`2026_11_22_1000xx`): `caf_cafeterias`, `caf_puntos_venta`,
   `caf_terminales_venta`, `caf_almacenes`, `caf_puntos_venta_almacenes` (columna generada
@@ -70,7 +70,7 @@ base antes de migrar (ver Despliegue).
   ALMACENISTA y COCINA), `caf_asignaciones_personal`, `caf_horarios_cafeteria` y
   `caf_horarios_punto_venta` (FK a `dias_semana`).
 - **`2026_11_22_100500_seed_modulo_y_opciones_cafeteria`**: módulo 16 «Cafetería» y opciones
-  176 «Cafetería — Estructura» y 177 «Cafetería — Personal».
+  233 «Cafetería — Estructura» y 234 «Cafetería — Personal».
   - Usan id explícito y fallan si el id está ocupado por otra cosa.
   - **No se otorgan**: el Super Admin las tiene implícitas y cada colegio las asigna en
     `/permisos`.
@@ -133,12 +133,12 @@ transacción. Todas pasan. La suite completa tiene 37 fallos **previos**, idént
 - la columna `terminos` de otra rama;
 - `sami_hebreo` y `sami_play` no existen en local.
 
-### Etapa 2: catálogo (178) y proveedores y productos (179)
+### Etapa 2: catálogo (235) y proveedores y productos (236)
 
 Hecha el 2026-11-22, en las mismas ramas. Reglas y endpoints en
-[`contexto/modulos/cafeteria.md`](contexto/modulos/cafeteria.md#etapa-2-catálogo-opción-178-y-proveedores-y-productos-opción-179).
+[`contexto/modulos/cafeteria.md`](contexto/modulos/cafeteria.md#etapa-2-catálogo-opción-235-y-proveedores-y-productos-opción-236).
 - **Migraciones** `2026_11_22_110000` … `110300`: categorías, unidades (con 5 sembradas) y
-  conversiones (con 2); productos y precios; productos por proveedor; opciones 178 y 179.
+  conversiones (con 2); productos y precios; productos por proveedor; opciones 235 y 236.
 - **Decisiones nuevas:**
   - Los productos llevan código del sistema `PRD-0001` (cuatro cifras: serán muchos) y la
     unidad, uno sacado de su abreviatura.
@@ -151,7 +151,7 @@ Hecha el 2026-11-22, en las mismas ramas. Reglas y endpoints en
   único de conversiones pasaba de 64 caracteres (ahora se llama `uq_caf_conversion_unidades`).
   Después de ese fallo se corrió `migrate:rollback --step=4`, que deshizo las cuatro últimas
   migraciones **de la etapa 1** (la fallida no estaba registrada). Se perdieron los datos de
-  prueba locales de almacenes, personal, horarios y los permisos 176/177 de `sami_royal`. No
+  prueba locales de almacenes, personal, horarios y los permisos 233/234 de `sami_royal`. No
   afecta otro entorno. Lección en `contexto/modulos/cafeteria.md` (Pendientes).
 - **Pruebas:** 13 nuevas (33 en total), todas pasan.
 
@@ -160,7 +160,7 @@ Hecha el 2026-11-22, en las mismas ramas. Reglas y endpoints en
 Detalle en `docs/contexto/modulos/cafeteria.md` del frontend y en su `DESIGN.md`.
 
 - **Ruta `/cafeteria`:** fuera de `AppLayout`, con layout y navegación propios. Repite el candado
-  del QR de portería. La entrada «Cafetería» del sidebar general pide la 176 o la 177.
+  del QR de portería. La entrada «Cafetería» del sidebar general pide la 233 o la 234.
 - **Arquitectura por secciones** (`src/pages/Cafeteria/`):
   - `nucleo/`: lo del módulo (registro de secciones, rutas generadas con carga perezosa, layout,
     splashes y catálogos).
@@ -181,16 +181,16 @@ Detalle en `docs/contexto/modulos/cafeteria.md` del frontend y en su `DESIGN.md`
 ## Despliegue
 
 1. **Antes de migrar, en cada base de colegio** (`mysql`, `sami_hebreo`, `sami_play`…):
-   - Confirma que el módulo 16 y las opciones 176 a 179 estén libres o ya tengan esos nombres:
+   - Confirma que el módulo 16 y las opciones 233 a 236 estén libres o ya tengan esos nombres:
      `SELECT id, nombre FROM cron_modulos WHERE id = 16;` y
-     `SELECT id, nombre FROM cron_opciones WHERE id BETWEEN 176 AND 179;`.
+     `SELECT id, nombre FROM cron_opciones WHERE id BETWEEN 233 AND 236;`.
    - Confirma que `dias_semana` exista y sea InnoDB.
 2. **Migraciones `2026_11_22_100000` … `2026_11_22_110300` en cada base** (etapas 1 y 2):
    `php artisan migrate --database=<connection>`.
    - Las de tablas no recorren las bases solas: se corren por base, como pide
      `contexto/permisos.md`.
    - El SQL puro está al final de `migraciones_sql.sql`.
-3. **Permisos:** en cada colegio, otorga en `/permisos` la 176, 177, 178 o 179 a los perfiles
+3. **Permisos:** en cada colegio, otorga en `/permisos` la 233, 234, 235 o 236 a los perfiles
    que administrarán cada parte de la cafetería. Sin eso, solo el Super Admin la ve (fail-closed).
 4. **Frontend:** se despliega con la rama `feat/cafeteria` fusionada. No requiere variables de
    entorno nuevas.
@@ -198,7 +198,7 @@ Detalle en `docs/contexto/modulos/cafeteria.md` del frontend y en su `DESIGN.md`
 ## Pendientes
 
 - **Fusión** de las dos ramas `feat/cafeteria`.
-- **Probar con un perfil** que tenga una sola de las opciones (176, 177, 178 o 179), para ver
+- **Probar con un perfil** que tenga una sola de las opciones (233, 234, 235 o 236), para ver
   el menú y las rutas filtradas.
 - **Recrear en local** datos de prueba de la etapa 1 (almacenes, horarios, personal) perdidos
   en el incidente de la etapa 2.
@@ -206,9 +206,9 @@ Detalle en `docs/contexto/modulos/cafeteria.md` del frontend y en su `DESIGN.md`
   - presupuesto (3);
   - compras y recepción (4), que necesita decidir antes **C6**;
   - inventario (5).
-  Cada etapa crea sus opciones (178 Catálogo y 179 Proveedores y productos ya existen;
-  propuesta para las demás: 180 Solicitar compras, 181 Aprobar solicitudes y órdenes, 182 Órdenes y recepciones, 183 Ver
-  inventario, 184 Transferencias y ajustes, 185 Aprobar ajustes, 186 Presupuesto) y la sección
+  Cada etapa crea sus opciones (235 Catálogo y 236 Proveedores y productos ya existen;
+  propuesta para las demás: 237 Solicitar compras, 238 Aprobar solicitudes y órdenes, 239 Órdenes y recepciones, 240 Ver
+  inventario, 241 Transferencias y ajustes, 242 Aprobar ajustes, 243 Presupuesto) y la sección
   correspondiente del frontend con su receta.
 - **Menores de la revisión, sin corregir:**
   - una cafetería ACTIVA puede quedar sin puntos activos si se desactiva el último;

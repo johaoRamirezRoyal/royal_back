@@ -13,7 +13,7 @@ use App\Models\Usuarios\Usuario;
 use Throwable;
 
 /**
- * Personal de la cafetería (opción 177): quién trabaja en cada cafetería, con qué función y
+ * Personal de la cafetería (opción 234): quién trabaja en cada cafetería, con qué función y
  * desde cuándo. La función (rol operativo) no da permisos de la API: eso sigue en
  * cron_opciones/cron_permisos. Una persona puede estar en varias cafeterías y funciones.
  */

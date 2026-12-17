@@ -19,9 +19,9 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /**
- * Estructura de la cafetería (opción 176): cafeterías, puntos de venta, terminales, horarios,
+ * Estructura de la cafetería (opción 233): cafeterías, puntos de venta, terminales, horarios,
  * almacenes y funciones del personal. Los catálogos y la lista de funciones también los lee
- * quien tiene Personal (177). Reglas en EstructuraCafeteriaService.
+ * quien tiene Personal (234). Reglas en EstructuraCafeteriaService.
  */
 class EstructuraCafeteriaController extends Controller
 {
@@ -31,7 +31,7 @@ class EstructuraCafeteriaController extends Controller
     {
     }
 
-    /** GET /api/cafeteria/catalogos — cafeterías, funciones, días, estados y tipos (176 o 177). */
+    /** GET /api/cafeteria/catalogos — cafeterías, funciones, días, estados y tipos (233 o 234). */
     public function catalogos(Request $request): JsonResponse
     {
         if ($rechazo = $this->sinAcceso($request, Permiso::CAFETERIA_ESTRUCTURA, Permiso::CAFETERIA_PERSONAL)) {
@@ -152,7 +152,7 @@ class EstructuraCafeteriaController extends Controller
         return $this->con($request, fn () => $this->service->actualizarRol($rol, $request->validated()));
     }
 
-    /** Todas las acciones de estructura exigen la 176 (igual que su ruta). */
+    /** Todas las acciones de estructura exigen la 233 (igual que su ruta). */
     private function con(Request $request, callable $accion): JsonResponse
     {
         if ($rechazo = $this->sinAcceso($request, Permiso::CAFETERIA_ESTRUCTURA)) {

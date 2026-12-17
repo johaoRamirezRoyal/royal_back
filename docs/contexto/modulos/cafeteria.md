@@ -30,7 +30,7 @@ Siguen presupuesto, compras e inventario. Ventas, caja y billetera son de una et
 - **Migraciones**: `php artisan migrate` en **cada** base de colegio
   (`--database=sami_hebreo`, …), y su SQL en `migraciones_sql.sql`.
 
-## Etapa 1: estructura (opción 176) y personal (opción 177)
+## Etapa 1: estructura (opción 233) y personal (opción 234)
 
 Tablas: `caf_cafeterias`, `caf_puntos_venta`, `caf_terminales_venta`, `caf_almacenes`,
 `caf_puntos_venta_almacenes`, `caf_roles_operativos` (con 4 funciones sembradas),
@@ -112,27 +112,27 @@ Código: `EstructuraCafeteriaService` + `EstructuraCafeteriaController` y
 
 | Método y ruta | Opción | Qué hace |
 |---|---|---|
-| `GET /catalogos` | 176 o 177 | Cafeterías, funciones, `dias_semana`, estados y tipos |
-| `GET/POST /cafeterias`, `GET/PUT /cafeterias/{id}` | 176 | Listar (con conteos), crear, ver el detalle (puntos, terminales, horarios, almacenes) y editar |
-| `PUT /cafeterias/{id}/estado` `{estado}` | 176 | Cambiar el estado según las transiciones |
-| `PUT /cafeterias/{id}/horarios`, `PUT /puntos-venta/{id}/horarios` | 176 | `{horarios: [{id_dia_semana, hora_apertura, hora_cierre}]}` |
-| `POST /cafeterias/{id}/puntos-venta`, `PUT /puntos-venta/{id}` | 176 | Crear y editar puntos |
-| `PUT /puntos-venta/{id}/almacenes` | 176 | `{almacenes: [{id_almacen, es_predeterminado}]}` |
-| `POST /puntos-venta/{id}/terminales`, `PUT /terminales/{id}` | 176 | Crear y editar terminales |
-| `GET/POST /almacenes`, `PUT /almacenes/{id}` | 176 | `?id_cafeteria={id\|central}` |
-| `POST /roles-operativos`, `PUT /roles-operativos/{id}` | 176 | Funciones del personal (la lista sale en `/catalogos`) |
-| `GET/POST /personal` | 177 | Listar (`?id_cafeteria=&estado=&id_user=`) y asignar |
-| `GET /personal/candidatos?s=` | 177 | Personal activo que se puede asignar (máx. 20) |
-| `PUT /personal/{id}/finalizar` `{fecha_fin?}`, `PUT /personal/{id}/revocar` | 177 | Terminar una asignación |
+| `GET /catalogos` | 233 o 234 | Cafeterías, funciones, `dias_semana`, estados y tipos |
+| `GET/POST /cafeterias`, `GET/PUT /cafeterias/{id}` | 233 | Listar (con conteos), crear, ver el detalle (puntos, terminales, horarios, almacenes) y editar |
+| `PUT /cafeterias/{id}/estado` `{estado}` | 233 | Cambiar el estado según las transiciones |
+| `PUT /cafeterias/{id}/horarios`, `PUT /puntos-venta/{id}/horarios` | 233 | `{horarios: [{id_dia_semana, hora_apertura, hora_cierre}]}` |
+| `POST /cafeterias/{id}/puntos-venta`, `PUT /puntos-venta/{id}` | 233 | Crear y editar puntos |
+| `PUT /puntos-venta/{id}/almacenes` | 233 | `{almacenes: [{id_almacen, es_predeterminado}]}` |
+| `POST /puntos-venta/{id}/terminales`, `PUT /terminales/{id}` | 233 | Crear y editar terminales |
+| `GET/POST /almacenes`, `PUT /almacenes/{id}` | 233 | `?id_cafeteria={id\|central}` |
+| `POST /roles-operativos`, `PUT /roles-operativos/{id}` | 233 | Funciones del personal (la lista sale en `/catalogos`) |
+| `GET/POST /personal` | 234 | Listar (`?id_cafeteria=&estado=&id_user=`) y asignar |
+| `GET /personal/candidatos?s=` | 234 | Personal activo que se puede asignar (máx. 20) |
+| `PUT /personal/{id}/finalizar` `{fecha_fin?}`, `PUT /personal/{id}/revocar` | 234 | Terminar una asignación |
 
-## Etapa 2: catálogo (opción 178) y proveedores y productos (opción 179)
+## Etapa 2: catálogo (opción 235) y proveedores y productos (opción 236)
 
 Tablas: `caf_categorias_productos` (jerárquica), `caf_unidades_medida` (con UND, KG, G, L y ML
 sembradas), `caf_conversiones_unidades` (con KG→G y L→ML), `caf_productos`,
 `caf_precios_productos` y `caf_proveedor_productos`.
 
-Código: `CatalogoCafeteriaService` + `CatalogoCafeteriaController` (178) y
-`ProveedoresCafeteriaService` + `ProveedoresCafeteriaController` (179).
+Código: `CatalogoCafeteriaService` + `CatalogoCafeteriaController` (235) y
+`ProveedoresCafeteriaService` + `ProveedoresCafeteriaController` (236).
 
 ### Reglas
 
@@ -163,7 +163,7 @@ Código: `CatalogoCafeteriaService` + `CatalogoCafeteriaController` (178) y
   - **Borrar** solo un precio que aún no empieza. El precio que terminaba justo el día antes se
     alarga hasta donde llegaba el borrado: si el borrado no tenía fin, vuelve a quedar abierto;
     si era una promoción, llega hasta su fin y la continuación sigue después.
-- **Proveedores** (179): el de Compras, activo y de tipo PROVEEDOR; el nombre sale de
+- **Proveedores** (236): el de Compras, activo y de tipo PROVEEDOR; el nombre sale de
   `proveedor_detalle.nombre` o, si no tiene ficha, del usuario. Un vínculo por proveedor y
   producto. **Un solo preferido por producto** (marcar uno desmarca a los demás); un vínculo
   inactivo deja de ser preferido. Proveedor y producto de un vínculo no se cambian.
@@ -172,17 +172,17 @@ Código: `CatalogoCafeteriaService` + `CatalogoCafeteriaController` (178) y
 
 | Método y ruta | Opción | Qué hace |
 |---|---|---|
-| `GET /catalogo/catalogos` | 178 o 179 | Categorías, unidades, conversiones, tipos (con sus marcas sugeridas) y puntos de venta de cafeterías no cerradas |
-| `GET /productos?s=&id_categoria=&tipo_producto=&activo=` | 178 o 179 | Lista con `precio_general` vigente hoy |
-| `POST /productos`, `GET/PUT /productos/{id}` | 178 | Crear, ver (con precios y proveedores) y editar |
-| `POST /productos/{id}/precios` `{id_punto_venta?, precio, vigencia_desde, vigencia_hasta?}` | 178 | Nuevo precio |
-| `DELETE /precios/{id}` | 178 | Borrar un precio que aún no empieza |
-| `POST /categorias`, `PUT /categorias/{id}` | 178 | Categorías (la lista sale en `/catalogo/catalogos`) |
-| `POST /unidades`, `PUT /unidades/{id}` | 178 | Unidades de medida |
-| `POST /conversiones`, `PUT /conversiones/{id}` | 178 | Conversiones (al editar, solo factor y `activa`) |
-| `GET /proveedores?s=` | 179 | Proveedores activos de Compras con `productos_count` |
-| `GET /proveedores/{id}/productos` | 179 | El proveedor y los productos que ofrece |
-| `POST /proveedor-productos`, `PUT /proveedor-productos/{id}` | 179 | Agregar un producto a un proveedor y editar sus condiciones |
+| `GET /catalogo/catalogos` | 235 o 236 | Categorías, unidades, conversiones, tipos (con sus marcas sugeridas) y puntos de venta de cafeterías no cerradas |
+| `GET /productos?s=&id_categoria=&tipo_producto=&activo=` | 235 o 236 | Lista con `precio_general` vigente hoy |
+| `POST /productos`, `GET/PUT /productos/{id}` | 235 | Crear, ver (con precios y proveedores) y editar |
+| `POST /productos/{id}/precios` `{id_punto_venta?, precio, vigencia_desde, vigencia_hasta?}` | 235 | Nuevo precio |
+| `DELETE /precios/{id}` | 235 | Borrar un precio que aún no empieza |
+| `POST /categorias`, `PUT /categorias/{id}` | 235 | Categorías (la lista sale en `/catalogo/catalogos`) |
+| `POST /unidades`, `PUT /unidades/{id}` | 235 | Unidades de medida |
+| `POST /conversiones`, `PUT /conversiones/{id}` | 235 | Conversiones (al editar, solo factor y `activa`) |
+| `GET /proveedores?s=` | 236 | Proveedores activos de Compras con `productos_count` |
+| `GET /proveedores/{id}/productos` | 236 | El proveedor y los productos que ofrece |
+| `POST /proveedor-productos`, `PUT /proveedor-productos/{id}` | 236 | Agregar un producto a un proveedor y editar sus condiciones |
 
 ### Pruebas
 
@@ -193,8 +193,8 @@ la prueba de acceso y la del Super Admin van separadas.
 
 ## Pendientes
 
-- Repetir en `sami_hebreo` y `sami_play` las comprobaciones de la validación (ids 16 y 176 a
-  179 libres, `dias_semana` InnoDB) y migrar ahí.
+- Repetir en `sami_hebreo` y `sami_play` las comprobaciones de la validación (ids 16 y 233 a
+  236 libres, `dias_semana` InnoDB) y migrar ahí.
 - **Tras un `migrate` que falla, no uses `migrate:rollback --step`**: la migración fallida no
   queda registrada y el rollback deshace las anteriores (pasó el 2026-11-22 en local y borró los
   datos de prueba de la etapa 1). Borra a mano solo las tablas a medias y vuelve a migrar.

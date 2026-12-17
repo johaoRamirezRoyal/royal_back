@@ -5,9 +5,9 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Módulo 16 «Cafetería» y sus opciones de la etapa 1:
- * - 176 «Cafetería — Estructura»: cafeterías, puntos de venta, terminales, horarios, almacenes
+ * - 233 «Cafetería — Estructura»: cafeterías, puntos de venta, terminales, horarios, almacenes
  *   y funciones del personal (roles operativos).
- * - 177 «Cafetería — Personal»: asignar personal a las cafeterías.
+ * - 234 «Cafetería — Personal»: asignar personal a las cafeterías.
  * Ids explícitos (falla si están ocupados por otra cosa). No se otorgan: el Super Admin las
  * recibe todas y cada colegio decide en /permisos a qué perfiles dárselas.
  */
@@ -16,8 +16,8 @@ return new class extends Migration
     private const MODULO = ['id' => 16, 'nombre' => 'Cafetería'];
 
     private const OPCIONES = [
-        176 => 'Cafetería — Estructura',
-        177 => 'Cafetería — Personal',
+        233 => 'Cafetería — Estructura',
+        234 => 'Cafetería — Personal',
     ];
 
     public function up(): void

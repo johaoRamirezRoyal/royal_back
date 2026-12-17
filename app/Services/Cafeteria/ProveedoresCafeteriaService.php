@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Proveedores y productos de la cafetería (opción 179). El proveedor es el de Compras
+ * Proveedores y productos de la cafetería (opción 236). El proveedor es el de Compras
  * (decisión C1): un usuario activo de tipo PROVEEDOR, con nombre en `proveedor_detalle`. Aquí
  * solo se dice qué productos ofrece cada uno; su ficha se administra en Compras.
  * Un producto tiene a lo sumo un proveedor preferido (activo).
