@@ -196,5 +196,5 @@ tienen esa sesión. Una ruta que entregue datos de otros usuarios y no exija una
 (`/usuarios/{id}`). `SoloPersonalTest` falla si una ruta GET nueva de `/usuarios` no lo lleva. 
 `/usuarios/paginados` solo trae los acudientes de cada estudiante (teléfono y correo) a quien tiene la 57 (Enfermería).
 Y esa lista pide una de `Permiso::LISTAR_USUARIOS`: un módulo nuevo que busque personas ahí se agrega a esa constante.
-`/usuarios/{id}` es la ficha propia, o cualquiera con la 2. Pendiente: `/usuarios/select` (id, nombre y documento; la ve
-cualquier trabajador).
+`/usuarios/{id}` es la ficha propia, o cualquiera con la 2. `/usuarios/select` (elegir
+responsable) pide una de `Permiso::ELEGIR_RESPONSABLE`.

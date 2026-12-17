@@ -171,8 +171,12 @@ class UsuariosController extends Controller
 
     // GET /usuarios/select — listado liviano (id_user, nom_user, documento, perfil) para
     // poblar selects; trabajadores + estudiantes, excluye Proveedor (17) y Acudiente (6).
-    public function usuariosSelectInventario()
+    public function usuariosSelectInventario(Request $request)
     {
+        if ($rechazo = $this->sinAcceso($request, ...Permiso::ELEGIR_RESPONSABLE)) {
+            return $rechazo;
+        }
+
         return response()->json(
             $this->service_usuarios->usuariosSelectInventario(),
             200
