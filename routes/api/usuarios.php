@@ -9,7 +9,7 @@ Route::post('/firma', [UsuariosController::class, 'subirFirma']);
 
 // `personal` (SoloPersonal): lo que entrega datos de otros usuarios no es para acudientes ni estudiantes.
 Route::get('/mis-permisos', [UsuariosController::class, 'misPermisos']);
-Route::get('/filtro', [UsuariosController::class, 'filtrarUsuarios'])->middleware('personal');
+Route::get('/filtro', [UsuariosController::class, 'filtrarUsuarios'])->middleware(Permiso::ruta([Permiso::USUARIOS]));
 Route::get('/perfiles', [UsuariosController::class, 'mostrarTodosPerfiles']);
 // ?solo_academicos=1 filtra a los niveles con id_nivel_academico asignado (clasificación
 // general de usuario: Preescolar/Primaria/Bachillerato) — excluye Administrativo/Acudiente/
@@ -21,10 +21,10 @@ Route::get('/niveles-academicos', [UsuariosController::class, 'mostrarTodosNivel
 Route::get('/select', [UsuariosController::class, 'usuariosSelectInventario'])->middleware('personal');
 
 Route::get('/all/activos', [UsuariosController::class, 'mostrarTodosUsuariosActivos'])->middleware(Permiso::ruta([Permiso::COMPRAS_GESTION, Permiso::COMPRAS_VENTAS]));
-Route::get('/all/general', [UsuariosController::class, 'mostrarTodosUsuariosPaginado'])->middleware('personal');
-Route::get('/', [UsuariosController::class, 'mostrarTodosUsuariosActivoPaginado'])->middleware('personal');
-Route::get('/all', [UsuariosController::class, 'mostrarTodosUsuarios'])->middleware('personal');
-Route::get('/paginados', [UsuariosController::class, 'mostrarUsuariosPaginados'])->middleware('personal');
+Route::get('/all/general', [UsuariosController::class, 'mostrarTodosUsuariosPaginado'])->middleware(Permiso::ruta([Permiso::USUARIOS, Permiso::BIBLIOTECA]));
+Route::get('/', [UsuariosController::class, 'mostrarTodosUsuariosActivoPaginado'])->middleware(Permiso::ruta([Permiso::USUARIOS]));
+Route::get('/all', [UsuariosController::class, 'mostrarTodosUsuarios'])->middleware(Permiso::ruta([Permiso::USUARIOS]));
+Route::get('/paginados', [UsuariosController::class, 'mostrarUsuariosPaginados'])->middleware(Permiso::ruta(Permiso::LISTAR_USUARIOS));
 
 Route::get('/{id}', [UsuariosController::class, 'mostrarInfoUsuarioId'])->where('id', '[0-9]+')->middleware('personal');
 

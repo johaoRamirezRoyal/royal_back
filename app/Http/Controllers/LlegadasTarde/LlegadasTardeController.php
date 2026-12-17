@@ -29,7 +29,7 @@ class LlegadasTardeController extends Controller
 
 
     // "Llegadas Tarde Academicas": acceso solo a este submódulo (ver OPCION_ACCESO_COMPLETO).
-    private const OPCION_SOLO_LLEGADAS_TARDE = 101;
+    private const OPCION_SOLO_LLEGADAS_TARDE = Permiso::LLEGADAS_TARDE;
 
     // Un Docente SIN la opción 99 (Gestión Académica completa) consulta todas las llegadas
     // tarde del colegio en solo lectura (ver obtenerLlegadasTarde). Con la 99 (ej. también
