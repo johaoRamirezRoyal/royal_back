@@ -139,7 +139,7 @@ con `--aplicar`.
   `ObservacionEstudianteController::acceso()`. La ruta solo responde "¿puede entrar?".
 - **Sin middleware a propósito**: autoservicio (`/info-perfil`, `/documentos-varios`),
   catálogos de lectura (`/cursos`, lecturas de `/usuarios` y `/areas`) y
-  `/compartido/historia-clinica`.
+  `/compartido` (lo protege `inscripcion.acudiente`, ver autenticacion.md).
 
 ## Reglas
 

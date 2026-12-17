@@ -7,6 +7,7 @@ use App\Models\Admisiones\Aspirante;
 use App\Models\Admisiones\Inscripcion;
 use App\Models\HistoriaClinica\HceHermano;
 use App\Models\Usuarios\Usuario;
+use App\Support\Permiso;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Mockery;
@@ -31,7 +32,7 @@ class InscripcionDelAcudienteTest extends TestCase
 
     private const ESTADO = [1 => 'BORRADOR', 2 => 'BORRADOR', 3 => 'EN REVISION (ADMISIONES)', 4 => 'EN REVISION (PSICOLOGIA)'];
 
-    private function pasa(string $metodo, string $uri, array $cuerpo, array $claims = ['system' => 'admissions'], ?int $usuario = 7): bool
+    private function pasa(string $metodo, string $uri, array $cuerpo, array $claims = ['system' => 'admissions'], ?int $usuario = 7, array $opciones = []): bool
     {
         $payload = Mockery::mock();
         $payload->shouldReceive('get')->andReturnUsing(fn ($k) => $claims[$k] ?? null);
@@ -45,6 +46,8 @@ class InscripcionDelAcudienteTest extends TestCase
         $request = Request::create("/{$uri}", $metodo, $cuerpo);
         $request->setRouteResolver(fn () => new Route($metodo, $uri, []));
         $request->setUserResolver(fn () => $usuario ? tap(new Usuario(), fn ($u) => $u->id_user = $usuario) : null);
+
+        $request->attributes->set('permisos_perfil', array_fill_keys($opciones, true));
 
         $middleware = new class(self::DATOS, self::DUENO, self::ESTADO) extends InscripcionDelAcudiente {
             public function __construct(private array $datos, private array $dueno, private array $estado) {}
@@ -139,10 +142,23 @@ class InscripcionDelAcudienteTest extends TestCase
         $this->assertTrue($this->pasa('GET', 'api/compartido/anio-academico/todos', []));
     }
 
-    public function test_personal_y_modo_admin_pasan_como_antes(): void
+    public function test_una_sesion_general_necesita_una_opcion_de_admisiones(): void
     {
-        $this->assertTrue($this->pasa('DELETE', 'api/admisiones/aspirante', ['id' => 20], ['system' => 'general'], 1));
-        $this->assertTrue($this->pasa('GET', 'api/compartido/citasPsicologia', [], ['system' => 'general'], 1));
+        foreach (['GET api/compartido/inscripcion', 'GET api/compartido/inscripcionesPsicologa', 'GET api/compartido/citasPsicologia',
+            'PUT api/compartido/inscripcion/estado', 'POST api/compartido/citaPsicologia', 'GET api/compartido/ruta-nueva'] as $ruta) {
+            [$metodo, $uri] = explode(' ', $ruta);
+            $this->assertFalse($this->pasa($metodo, $uri, ['codigo' => 'ROYAL-1'], ['system' => 'general'], 7, [99]), $ruta);
+            foreach (Permiso::ADMISIONES_PERSONAL as $opcion) {
+                $this->assertTrue($this->pasa($metodo, $uri, ['codigo' => 'ROYAL-1'], ['system' => 'general'], 1, [$opcion]), $ruta);
+            }
+        }
+
+        // Los años y periodos escolares los usan otros módulos.
+        $this->assertTrue($this->pasa('GET', 'api/compartido/anio-academico/periodo/todos', [], ['system' => 'general'], 1));
+    }
+
+    public function test_el_modo_admin_pasa(): void
+    {
         $this->assertTrue($this->pasa('DELETE', 'api/admisiones/aspirante', ['id' => 20], ['system' => 'admissions', 'source' => 'token_exchange'], 1));
     }
 

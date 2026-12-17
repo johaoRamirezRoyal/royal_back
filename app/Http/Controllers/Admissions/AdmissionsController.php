@@ -165,7 +165,9 @@ class AdmissionsController extends Controller
         }
 
         if ($attempts > 5) {
-            Cache::forget("verify_{$request->token}");
+            // Se anula el código: borraba otra clave ("verify_") y se podía seguir probando.
+            Cache::forget($key);
+            Cache::forget("email_token_{$data['email']}");
             Cache::forget($attemptsKey);
 
             return $this->error('Demasiados intentos', 429);
@@ -1038,7 +1040,6 @@ class AdmissionsController extends Controller
         $data = $request->validate([
             'estado' => 'required|integer|exists:admisiones_estados,id',
             'id_inscripcion' => 'required|integer|exists:admisiones_inscripciones,id',
-            'updated_by' => 'required|integer|exists:usuarios,id_user',
             'email' => 'nullable|email',
         ]);
 
@@ -1046,7 +1047,7 @@ class AdmissionsController extends Controller
             $data['id_inscripcion'],
             $data['estado'],
             $data['email'] ?? null,
-            $data['updated_by']
+            $request->user()->id_user
         );
 
         return $this->apiResponse($response);
