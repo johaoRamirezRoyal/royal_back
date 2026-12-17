@@ -421,6 +421,11 @@ class GestionAcademicaController extends Controller implements HasMiddleware
         $fecha_inicio = $request->input('fecha_inicio');
         $fecha_fin = $request->input('fecha_fin');
 
+        // Se filtra en vez de rechazar: el historial pide todo su horario, con recesos y reuniones.
+        if (! PermisosPerfil::tiene($request, self::OPCION_GESTION_ACADEMICA)) {
+            $id_horario_clase = $this->service->asistenciaClase()->bloquesPropios($request->user()->id_user, (array) $id_horario_clase);
+        }
+
         return $this->apiResponse($this->service->asistenciaClase()->verAsistenciaClase(
             $id_horario_clase,
             $fecha,
@@ -429,7 +434,7 @@ class GestionAcademicaController extends Controller implements HasMiddleware
         ));
     }
 
-    /** Sin Gestión Académica, un docente solo escribe la asistencia de sus clases. */
+    /** Sin Gestión Académica, un docente solo ve y escribe la asistencia de sus clases. */
     private function rechazoAsistenciaAjena(Request $request, array $idsHorarioClase = [], array $idsSesion = []): ?array
     {
         return PermisosPerfil::tiene($request, self::OPCION_GESTION_ACADEMICA)
@@ -462,7 +467,14 @@ class GestionAcademicaController extends Controller implements HasMiddleware
 
     public function verAsistenciasEstudiantes(Request $request)
     {
-        return $this->apiResponse($this->service->asistenciaEstudiante()->verAsistenciaEstudiantesFiltrada(
+        // Un docente tiene que decir de qué clase suya: sin ella, las de un estudiante o curso entero no son solo suyas.
+        $rechazo = $this->rechazoAsistenciaAjena(
+            $request,
+            array_filter([$request->input('id_horario_clase')]),
+            array_filter([$request->input('id_clase')]),
+        );
+
+        return $this->apiResponse($rechazo ?? $this->service->asistenciaEstudiante()->verAsistenciaEstudiantesFiltrada(
             id_estudiante:    $request->input('id_estudiante'),
             id_curso:         $request->input('id_curso'),
             fecha:            $request->input('fecha'),

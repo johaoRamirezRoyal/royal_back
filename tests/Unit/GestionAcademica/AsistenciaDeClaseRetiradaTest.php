@@ -12,6 +12,7 @@ use App\Services\GestionAcademica\ConsultaAsistenciaClaseService;
 use App\Services\GestionAcademica\DocenteHorarioService;
 use App\Services\GestionAcademica\HorarioClaseService;
 use App\Services\Usuarios\PermisosPerfil;
+use App\Support\Permiso;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Request;
@@ -126,7 +127,7 @@ class AsistenciaDeClaseRetiradaTest extends TestCase
         $this->assertNull($servicio->rechazoSiEsAjena(self::DOCENTE, [1]));
     }
 
-    public static function rutasQueEscriben(): array
+    public static function rutasDeAsistencia(): array
     {
         $estudiantes = [['id_alumno' => 5, 'estado' => 'AUSENTE']];
 
@@ -135,25 +136,60 @@ class AsistenciaDeClaseRetiradaTest extends TestCase
             'actualizar clase' => ['actualizarAsistenciaClase', AsistenciaClaseRequest::class, ['id' => 1, 'estado' => 'CANCELADA']],
             'guardar lote' => ['guardarAsistenciaClaseLote', AsistenciaClaseLoteRequest::class, ['ids_horario_clase' => [1], 'fecha' => '2026-12-07', 'estado' => 'CANCELADA']],
             'crear estudiantes' => ['crearAsistenciaEstudiantes', AsistenciaEstudianteRequest::class, ['id_asistencia_clase' => 1, 'estudiantes' => $estudiantes]],
+            'ver estudiantes de una clase' => ['verAsistenciasEstudiantes', Request::class, ['id_horario_clase' => 1, 'fecha' => '2026-12-07']],
+            'ver estudiantes de una sesión' => ['verAsistenciasEstudiantes', Request::class, ['id_clase' => 1]],
+            'ver un estudiante sin decir la clase' => ['verAsistenciasEstudiantes', Request::class, ['id_estudiante' => 5]],
             'eliminar estudiantes' => ['eliminarAsistenciaEstudiante', Request::class, ['ids' => [1]]],
         ];
     }
 
-    #[DataProvider('rutasQueEscriben')]
+    #[DataProvider('rutasDeAsistencia')]
     public function test_cada_ruta_rechaza_la_clase_de_otro_docente(string $metodo, string $clase, array $datos): void
     {
         DB::table('academico_asistencia_estudiante')->insert(['id' => 1, 'id_asistencia_clase' => 1, 'id_alumno' => 5, 'estado' => 'TARDE']);
         $antes = [DB::table('academico_asistencia_clase')->get(), DB::table('academico_asistencia_estudiante')->get()];
 
-        $peticion = $clase::create('/', 'POST', $datos);
-        $peticion->setUserResolver(fn () => (new Usuario)->forceFill(['id_user' => 8]));
-        $peticion->attributes->set((new ReflectionClassConstant(PermisosPerfil::class, 'ATRIBUTO'))->getValue(), []); // sin la 99
+        $peticion = $this->peticion($clase, $datos, 8);
         if ($peticion instanceof FormRequest) {
             $peticion->setValidator(Validator::make($datos, array_fill_keys(array_keys($datos), 'required')));
         }
 
         $this->assertSame(403, app(GestionAcademicaController::class)->{$metodo}($peticion)->getStatusCode());
         $this->assertEquals($antes, [DB::table('academico_asistencia_clase')->get(), DB::table('academico_asistencia_estudiante')->get()]);
+    }
+
+    private function peticion(string $clase, array $datos, int $idUsuario, array $opciones = []): Request
+    {
+        $peticion = $clase::create('/', 'POST', $datos);
+        $peticion->setUserResolver(fn () => (new Usuario)->forceFill(['id_user' => $idUsuario]));
+        $peticion->attributes->set((new ReflectionClassConstant(PermisosPerfil::class, 'ATRIBUTO'))->getValue(), array_fill_keys($opciones, true));
+
+        return $peticion;
+    }
+
+    public function test_el_docente_ve_solo_sus_sesiones_aunque_pida_todo_su_horario(): void
+    {
+        // Como el historial: sus clases, una reunión general (3) y un receso sintético (id negativo).
+        DB::table('academico_horario_clase')->insert(['id' => 3, 'id_carga_academica' => null, 'id_franja_horaria' => 2, 'tipo' => 'REUNION']);
+        $datos = ['id_horario_clase' => [1, 2, 3, -4], 'fecha_inicio' => '2026-12-01', 'fecha_fin' => '2026-12-31'];
+        $sesiones = fn (int $usuario, array $opciones = []) => array_column(
+            app(GestionAcademicaController::class)->verAsistenciasClase($this->peticion(Request::class, $datos, $usuario, $opciones))->getData(true)['data'] ?? [],
+            'id_horario_clase',
+        );
+
+        $this->assertEquals([1], $sesiones(self::DOCENTE));
+        $this->assertEquals([], $sesiones(8));
+        $this->assertEquals([1], $sesiones(8, [Permiso::GESTION_ACADEMICA]));
+    }
+
+    public function test_el_docente_ve_los_estudiantes_de_su_clase(): void
+    {
+        DB::table('academico_asistencia_estudiante')->insert(['id' => 1, 'id_asistencia_clase' => 1, 'id_alumno' => 5, 'estado' => 'TARDE']);
+
+        $r = app(GestionAcademicaController::class)->verAsistenciasEstudiantes($this->peticion(Request::class, ['id_horario_clase' => 1, 'fecha' => '2026-12-07'], self::DOCENTE));
+
+        $this->assertSame(200, $r->getStatusCode());
+        $this->assertCount(1, $r->getData(true)['data']);
     }
 
     public function test_el_historial_incluye_las_clases_de_una_carga_desactivada(): void

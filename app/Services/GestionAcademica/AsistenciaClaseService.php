@@ -27,23 +27,26 @@ class AsistenciaClaseService extends Service
         return $diarios->isEmpty() ? null : 'El curso '.$diarios->first().' toma la asistencia diaria con su director de grupo; no se registra por clase';
     }
 
+    /** De esos bloques, los del docente; también los que ya no están en su horario: conservan su asistencia. */
+    public function bloquesPropios(int $idDocente, array $idsHorarioClase): array
+    {
+        return HorarioClase::withTrashed()
+            ->whereIn('id', $idsHorarioClase)
+            ->whereIn('id_carga_academica', CargaAcademica::deDocente($idDocente)->pluck('id'))
+            ->pluck('id')->all();
+    }
+
     /**
-     * Rechazo si alguna clase no es del docente, o null si todas lo son (también las que ya no están
-     * en su horario: puede corregir su asistencia). Las clases van por bloque o por sesión tomada.
+     * Rechazo si alguna clase no es del docente, o null si todas lo son (ver bloquesPropios). Las clases van por bloque o por sesión tomada.
      */
     public function rechazoSiEsAjena(int $idDocente, array $idsHorarioClase = [], array $idsSesion = []): ?array
     {
         $ids = AsistenciaClase::whereIn('id', $idsSesion)->pluck('id_horario_clase')
             ->concat($idsHorarioClase)->map(fn ($id) => (int) $id)->unique();
 
-        $propias = HorarioClase::withTrashed()
-            ->whereIn('id', $ids)
-            ->whereIn('id_carga_academica', CargaAcademica::deDocente($idDocente)->pluck('id'))
-            ->count();
-
-        return $ids->isNotEmpty() && $propias === $ids->count()
+        return $ids->isNotEmpty() && count($this->bloquesPropios($idDocente, $ids->all())) === $ids->count()
             ? null
-            : ['error' => true, 'message' => 'Solo puedes registrar la asistencia de tus propias clases.', 'data' => [], 'status' => 403];
+            : ['error' => true, 'message' => 'Solo puedes ver y registrar la asistencia de tus propias clases.', 'data' => [], 'status' => 403];
     }
 
     public function agregarAsistenciaClase(array $data): array
