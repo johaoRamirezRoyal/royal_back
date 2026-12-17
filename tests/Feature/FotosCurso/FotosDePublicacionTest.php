@@ -4,6 +4,7 @@ namespace Tests\Feature\FotosCurso;
 
 use App\Models\FotosCurso\FotoCurso;
 use App\Models\FotosCurso\PublicacionFotosCurso;
+use App\Services\AnioEscolar\AnioEscolarServices;
 use App\Services\FotosCurso\FotosCursoService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
@@ -92,5 +93,41 @@ class FotosDePublicacionTest extends TestCase
         // La última no se borra (se borra la publicación); una foto de otra publicación no existe aquí.
         $this->assertSame(422, $servicio->eliminarFoto($publicacion->id, $segunda->id, 999001, false)['status']);
         $this->assertSame(404, $servicio->eliminarFoto($publicacion->id + 1, $segunda->id, 999001, false)['status']);
+    }
+
+    public function test_la_busqueda_filtra_la_lista_los_totales_y_las_paginas_del_curso(): void
+    {
+        $anio = app(AnioEscolarServices::class)->obtenerUltimoAnioEscolar()['data'] ?? null;
+        if (! $anio) {
+            $this->markTestSkipped('La base no tiene un año escolar activo');
+        }
+        $crear = function (string $descripcion, int $idCurso, string $fecha) use ($anio): void {
+            $publicacion = PublicacionFotosCurso::create([
+                'id_anio_escolar' => $anio->id, 'id_docente' => 999001, 'id_asignatura' => null,
+                'fecha' => $fecha, 'descripcion' => $descripcion, 'confirma_autorizacion' => true,
+            ]);
+            $publicacion->cursos()->attach($idCurso);
+            FotoCurso::create(['id_publicacion' => $publicacion->id, 'ruta' => 'fotos-curso/prueba.jpg', 'orden' => 0]);
+        };
+        foreach (range(1, FotosCursoService::POR_PAGINA + 1) as $n) {
+            $crear("Huerta 100% zzq $n", 999901, '2026-03-10');
+        }
+        $crear('Salida al museo', 999901, '2026-10-05');
+        $crear('Huerta 100% zzq de otro curso', 999902, '2026-03-10');
+
+        $listar = fn (string $texto, int $pagina = 1) => app(FotosCursoService::class)->listar(999901, 999001, false, $pagina, $texto)['data'];
+        $total = FotosCursoService::POR_PAGINA + 1;
+
+        $this->assertSame($total + 1, $listar('')['total_publicaciones']);
+
+        // El % se busca literal y no entra la del otro curso.
+        $primera = $listar('100% zzq');
+        $this->assertSame([$total, $total, true], [$primera['total_publicaciones'], $primera['total_fotos'], $primera['hay_mas']]);
+        $segunda = $listar('100% zzq', 2);
+        $this->assertCount(1, $segunda['publicaciones']);
+        $this->assertFalse($segunda['hay_mas']);
+
+        $this->assertSame(['Salida al museo'], $listar('Octubre')['publicaciones']->pluck('descripcion')->all());
+        $this->assertSame(0, $listar('no existe zzq')['total_publicaciones']);
     }
 }

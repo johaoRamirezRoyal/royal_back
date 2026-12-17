@@ -66,7 +66,7 @@ al docente sin la 174 a sus cursos.
 |---|---|---|
 | GET | `/api/fotos-curso/cursos` | cursos del docente (con la 174, todos los activos), cada uno con `puede_publicar` |
 | GET | `/api/fotos-curso/opciones` | para publicar: cada asignatura que dicta con sus cursos, y la de `id_asignatura` null con todos sus cursos |
-| GET | `/api/fotos-curso?id_curso=&pagina=` | publicaciones del año activo del curso, de a 10 (`POR_PAGINA`), con `puede_borrar`; `{ publicaciones, hay_mas, total_publicaciones, total_fotos }` |
+| GET | `/api/fotos-curso?id_curso=&pagina=&q=` | publicaciones del año activo del curso, de a 10 (`POR_PAGINA`); `q` busca en el servidor igual que el portal (`coincide`) y los totales cuentan solo lo que coincide; con `puede_borrar`; `{ publicaciones, hay_mas, total_publicaciones, total_fotos }` |
 | POST | `/api/fotos-curso` | multipart: `id_asignatura?`, `id_cursos[]`, `fecha`, `descripcion?`, `fotos[]`, `confirma_autorizacion` |
 | DELETE | `/api/fotos-curso/{id}` | el autor o la 174 |
 
