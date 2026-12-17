@@ -59,6 +59,7 @@ class SoloPersonalTest extends TestCase
             'select de proveedores' => ['api/proveedores/select', [Permiso::PROVEEDORES, Permiso::COMPRAS_GESTION, Permiso::COMPRAS_VENTAS]],
             'lista de usuarios' => ['api/usuarios/paginados', Permiso::LISTAR_USUARIOS],
             'elegir responsable' => ['api/usuarios/select', Permiso::ELEGIR_RESPONSABLE],
+            'inscripciones' => ['api/usuarios/inscripcionesUsuarios', Permiso::ADMISIONES_PERSONAL],
             'todos, paginados' => ['api/usuarios/all/general', [Permiso::USUARIOS, Permiso::BIBLIOTECA]],
             'todo el personal' => ['api/usuarios/all', [Permiso::USUARIOS]],
             'personal activo' => ['api/usuarios', [Permiso::USUARIOS]],

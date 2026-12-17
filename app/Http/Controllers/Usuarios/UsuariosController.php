@@ -413,6 +413,10 @@ class UsuariosController extends Controller
 
     public function mostrarUsuariosConInscripciones(Request $request)
     {
+        if ($rechazo = $this->sinAcceso($request, ...Permiso::ADMISIONES_PERSONAL)) {
+            return $rechazo;
+        }
+
         $per_page = $request->input('per-page', 10);
         $response = $this->service_usuarios->mostrarUsuariosConInscripciones($per_page);
 

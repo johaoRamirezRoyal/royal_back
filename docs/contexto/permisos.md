@@ -197,4 +197,5 @@ tienen esa sesión. Una ruta que entregue datos de otros usuarios y no exija una
 `/usuarios/paginados` solo trae los acudientes de cada estudiante (teléfono y correo) a quien tiene la 57 (Enfermería).
 Y esa lista pide una de `Permiso::LISTAR_USUARIOS`: un módulo nuevo que busque personas ahí se agrega a esa constante.
 `/usuarios/{id}` es la ficha propia, o cualquiera con la 2. `/usuarios/select` (elegir
-responsable) pide una de `Permiso::ELEGIR_RESPONSABLE`.
+responsable) pide una de `Permiso::ELEGIR_RESPONSABLE` y `/usuarios/inscripcionesUsuarios`, una de
+`Permiso::ADMISIONES_PERSONAL`.
