@@ -11,6 +11,7 @@ use App\Models\GestionAcademica\AsistenciaManual;
 use App\Models\GestionAcademica\Boletin;
 use App\Models\GestionAcademica\CierrePeriodo;
 use App\Models\GestionAcademica\EscalaValoracion;
+use App\Models\GestionAcademica\NotaCuantitativa;
 use App\Models\GestionAcademica\ObservacionGeneral;
 use App\Models\GestionAcademica\ObservacionReferente;
 use App\Models\Areas\Grado;
@@ -57,7 +58,7 @@ class NotasService extends Service
     {
         try {
             $escalas = EscalaValoracion::with('niveles:id')->orderBy('orden')->orderBy('id')->get()
-                ->map(fn (EscalaValoracion $e) => $e->only(['id', 'nombre', 'abreviatura', 'descripcion', 'color', 'orden', 'activo'])
+                ->map(fn (EscalaValoracion $e) => $e->only(['id', 'nombre', 'abreviatura', 'equivalencia_nacional', 'descripcion', 'color', 'orden', 'activo'])
                     + ['niveles' => $e->niveles->pluck('id')->map(fn ($id) => (int) $id)->values()]);
 
             return ['error' => false, 'message' => 'Escalas de valoración', 'data' => $escalas];
@@ -73,10 +74,21 @@ class NotasService extends Service
             if (! $escala) {
                 return ['error' => true, 'message' => 'No se encontró el desempeño'];
             }
-            DB::transaction(function () use ($escala, $data) {
+            // Niveles a los que aplicaba antes y aplicará después; si alguno de los dos es la escala
+            // general (sin niveles), el cambio puede tocar a cualquier nivel.
+            $antes = $escala->exists ? $escala->niveles()->pluck('nivel_academico.id')->map(fn ($id) => (int) $id)->all() : [];
+            $despues = array_map('intval', $data['niveles'] ?? []);
+            $afectados = ($escala->exists && ! $antes) || ! $despues ? null : array_values(array_unique([...$antes, ...$despues]));
+
+            DB::transaction(function () use ($escala, $data, $afectados) {
                 $escala->fill($data)->save();
                 // Sin niveles = escala general.
                 $escala->niveles()->sync($data['niveles'] ?? []);
+                // Un nivel con sistema de evaluación numérica tiene que seguir teniendo un rango para cada
+                // desempeño de su escala: si no, se deshace (las notas quedarían sin desempeño).
+                if ($error = NotasCuantitativasService::errorDeCoberturaDeNiveles($afectados)) {
+                    throw new \RuntimeException("No se guardó el desempeño. {$error}");
+                }
             });
 
             return ['error' => false, 'message' => $id ? 'Desempeño actualizado' : 'Desempeño creado', 'data' => $escala];
@@ -185,7 +197,7 @@ class NotasService extends Service
     public function listarMetodosNivel(): array
     {
         try {
-            return ['error' => false, 'message' => 'Métodos de calificación', 'data' => NivelAcademico::orderBy('id')->get(['id', 'nombre', 'metodo_calificacion'])];
+            return ['error' => false, 'message' => 'Métodos de calificación', 'data' => NivelAcademico::orderBy('id')->get(['id', 'nombre', 'metodo_calificacion', 'id_sistema_evaluacion'])];
         } catch (Throwable $e) {
             return ['error' => true, 'message' => $e->getMessage()];
         }
@@ -255,15 +267,18 @@ class NotasService extends Service
     }
 
     /** Carga académica activa (c) con su docente y asignatura (da) activos. Cada uso agrega su filtro. */
-    private static function consultaCarga(): Builder
+    public static function consultaCarga(): Builder
     {
         return DB::table('academico_carga_academica as c')
             ->join('academico_docente_asignatura as da', 'da.id', '=', 'c.id_docente_asignatura')
             ->where('c.activo', 1)->where('da.activo', 1);
     }
 
-    /** Ids de las asignaturas en las que el docente tiene carga activa en ese curso (o esos cursos). */
-    private function asignaturasConCarga(int $idUser, int|array $idsCurso): Collection
+    /**
+     * Ids de las asignaturas en las que el docente tiene carga activa en ese curso (o esos cursos).
+     * Pública y estática: NotasCuantitativasService la usa para la planilla numérica.
+     */
+    public static function asignaturasConCarga(int $idUser, int|array $idsCurso): Collection
     {
         return self::consultaCarga()->whereIn('c.id_curso', (array) $idsCurso)->where('da.id_docente', $idUser)
             ->distinct()->pluck('da.id_asignatura')->map(fn ($id) => (int) $id);
@@ -310,6 +325,30 @@ class NotasService extends Service
             : null;
     }
 
+    /**
+     * Para cerrar y la vista previa del boletín: el curso tiene que tener grado y calificar de alguna
+     * forma (referentes, descriptiva o nota numérica). Error listo para devolver, o null.
+     */
+    private function sinNotas(int $idCurso): ?array
+    {
+        $curso = Cursos::whereKey($idCurso)->with('nivel:id,metodo_calificacion')->first(['id', 'id_nivel', 'id_grado']);
+        $metodo = $curso?->nivel?->metodo_calificacion;
+
+        if (! $curso || (! NivelAcademico::califCualitativa($metodo) && ! NivelAcademico::califNumerica($metodo))) {
+            return ['error' => true, 'message' => 'Este curso no tiene un método de calificación.'];
+        }
+
+        return $curso->id_grado === null ? ['error' => true, 'message' => 'Este curso no tiene grado: asígnaselo en Cursos.'] : null;
+    }
+
+    /** Curso con grado que entra a notas (cualitativo o numérico): lo que cierra el cierre por nivel. */
+    private static function esCursoConNotas(Cursos $curso): bool
+    {
+        $metodo = $curso->nivel?->metodo_calificacion;
+
+        return $curso->activo && $curso->id_grado !== null && (NivelAcademico::califCualitativa($metodo) || NivelAcademico::califNumerica($metodo));
+    }
+
     /** Curso activo con grado cuyo nivel califica cualitativamente (para filtrar listas). */
     private static function esCursoCualitativo(Cursos $curso): bool
     {
@@ -319,14 +358,22 @@ class NotasService extends Service
     /** Cursos cualitativos activos (con grado y nivel cargados), en orden académico. */
     private static function cursosCualitativos(?callable $filtro = null): Collection
     {
+        return self::cursosConGrado($filtro)->filter(fn (Cursos $c) => self::esCursoCualitativo($c))->values();
+    }
+
+    /**
+     * Cursos activos con grado (y grado, nivel y director cargados), en orden académico, de cualquier
+     * método de calificación. Ningún curso sin grado entra a notas, tampoco a la parte numérica.
+     */
+    private static function cursosConGrado(?callable $filtro = null): Collection
+    {
         $q = Cursos::with(['grado:id,nombre,tipo_evaluacion', 'nivel:id,nombre,metodo_calificacion', 'director:id_user,nombre,apellido'])
             ->where('activo', 1)->whereNotNull('id_grado');
         if ($filtro) {
             $filtro($q);
         }
 
-        return Cursos::ordenarPorGrado($q->get(['id', 'nombre', 'id_nivel', 'id_grado', 'id_director', 'activo'])
-            ->filter(fn (Cursos $c) => self::esCursoCualitativo($c))->values());
+        return Cursos::ordenarPorGrado($q->get(['id', 'nombre', 'id_nivel', 'id_grado', 'id_director', 'activo']));
     }
 
     /**
@@ -437,7 +484,7 @@ class NotasService extends Service
     /** Curso (con su grado, nivel y director) y periodo; null si alguno no existe. */
     private static function cursoYPeriodo(int $idCurso, int $idPeriodo): ?array
     {
-        $curso = Cursos::with(['grado:id,nombre,tipo_evaluacion', 'director:id_user,nombre,apellido'])->find($idCurso, ['id', 'nombre', 'id_nivel', 'id_grado', 'id_director']);
+        $curso = Cursos::with(['grado:id,nombre,tipo_evaluacion', 'director:id_user,nombre,apellido', 'nivel:id,metodo_calificacion'])->find($idCurso, ['id', 'nombre', 'id_nivel', 'id_grado', 'id_director']);
         $periodo = PeriodoAcademico::find($idPeriodo);
         
         return $curso && $periodo ? [$curso, $periodo] : null;
@@ -950,8 +997,11 @@ class NotasService extends Service
     // generales. Se califica en plazo y con el plan APROBADO; el coordinador ajusta hasta cerrar.
     // Cerrado el curso en el periodo, nada de eso cambia.
 
-    /** Escala activa del nivel del curso; si el nivel no tiene desempeños propios, la general (sin niveles). */
-    private function escalaDelNivel(?int $idNivel): Collection
+    /**
+     * Escala activa del nivel del curso; si el nivel no tiene desempeños propios, la general (sin
+     * niveles). Pública y estática: NotasCuantitativasService la usa para validar los rangos.
+     */
+    public static function escalaDelNivel(?int $idNivel): Collection
     {
         $propia = $idNivel
             ? EscalaValoracion::where('activo', 1)->whereHas('niveles', fn ($q) => $q->where('nivel_academico.id', $idNivel))->orderBy('orden')->get()
@@ -969,7 +1019,7 @@ class NotasService extends Service
     }
 
     /** ¿Aprueba referentes (154) en el nivel del curso? Ajusta finales y cierra el periodo. */
-    private static function apruebaEnNivel(array $actor, Cursos $curso): bool
+    public static function apruebaEnNivel(array $actor, Cursos $curso): bool
     {
         return $actor['aprueba'] && ($actor['niveles'] === null || in_array($curso->id_nivel, $actor['niveles'], true));
     }
@@ -996,13 +1046,19 @@ class NotasService extends Service
     /**
      * Estudiantes activos que hoy están en el curso, más los activos que ya tienen nota u
      * observación en él en ese periodo aunque se hayan movido (en_curso = false), por apellido.
-     * Un estudiante inactivo nunca aparece, aunque ya tenga notas cargadas en el periodo.
+     * Un estudiante inactivo nunca aparece, aunque ya tenga notas cargadas en el periodo. Pública y
+     * estática: la planilla numérica (NotasCuantitativasService) usa la misma lista.
      */
-    private function estudiantesDe(int $idCurso, int $idPeriodo): Collection
+    public static function estudiantesDe(int $idCurso, int $idPeriodo): Collection
     {
         $conAlgo = ValoracionReferente::where('id_curso', $idCurso)->where('id_periodo_academico', $idPeriodo)->pluck('id_estudiante')
             ->merge(ObservacionGeneral::where('id_curso', $idCurso)->where('id_periodo_academico', $idPeriodo)->pluck('id_estudiante'))
             ->merge(ValoracionDescriptiva::where('id_curso', $idCurso)->where('id_periodo_academico', $idPeriodo)->pluck('id_estudiante'))
+            // Notas numéricas: el periodo está en su planilla.
+            ->merge(NotaCuantitativa::join('academico_actividad as ac', 'ac.id', '=', 'academico_nota_cuantitativa.id_actividad')
+                ->join('academico_planilla_cuantitativa as pc', 'pc.id', '=', 'ac.id_planilla')
+                ->where('academico_nota_cuantitativa.id_curso', $idCurso)->where('pc.id_periodo_academico', $idPeriodo)
+                ->pluck('academico_nota_cuantitativa.id_estudiante'))
             ->unique();
 
         return Usuario::whereIn('perfil', Perfil::idsDeTipo(TipoPerfil::ESTUDIANTE))
@@ -1065,9 +1121,10 @@ class NotasService extends Service
     }
 
     /**
-     * Cursos cualitativos del docente y los periodos del año: los que dirige (`es_director`) y
-     * aquellos en que tiene carga activa, con las asignaturas que califica en cada uno. Un curso
-     * de grado descriptivo solo sale a su director (es el único que lo califica).
+     * Cursos del docente (con grado, de cualquier método) y los periodos del año: los que dirige
+     * (`es_director`) y aquellos en que tiene carga activa, con las asignaturas que califica en cada
+     * uno y el `metodo` del nivel. Un curso de grado descriptivo solo sale a su director (es el único
+     * que lo califica), salvo que el nivel también califique con nota: esa parte es de cada docente.
      */
     public function misCursos(int $idDocente): array
     {
@@ -1078,13 +1135,16 @@ class NotasService extends Service
                 ->distinct()->orderBy('a.nombre')->get(['c.id_curso', 'a.id', 'a.nombre'])
                 ->groupBy('id_curso');
 
-            $cursos = self::cursosCualitativos(fn ($q) => $q->where(fn ($q) => $q->where('id_director', $idDocente)->orWhereIn('id', $carga->keys())))
-                ->filter(fn (Cursos $c) => (int) $c->id_director === $idDocente || ! self::esDescriptivo($c))
+            $cursos = self::cursosConGrado(fn ($q) => $q->where(fn ($q) => $q->where('id_director', $idDocente)->orWhereIn('id', $carga->keys())))
+                ->filter(fn (Cursos $c) => (int) $c->id_director === $idDocente || ! self::esDescriptivo($c)
+                    || NivelAcademico::califNumerica($c->nivel?->metodo_calificacion))
                 ->map(fn (Cursos $c) => [
                     'id_curso' => $c->id,
                     'curso' => $c->nombre,
                     'grado' => $c->grado?->nombre,
                     'es_director' => (int) $c->id_director === $idDocente,
+                    // CUALITATIVA: referentes (o descriptiva); CUANTITATIVA: planilla numérica; AMBAS: las dos.
+                    'metodo' => $c->nivel?->metodo_calificacion ?? NivelAcademico::CUALITATIVA,
                     // REFERENTES: planilla por asignatura; DESCRIPTIVA: planilla descriptiva del curso.
                     'tipo_evaluacion' => $c->grado?->tipo_evaluacion ?? Grado::REFERENTES,
                     'asignaturas' => ($carga[$c->id] ?? collect())->map(fn ($a) => ['id' => (int) $a->id, 'nombre' => $a->nombre])->values(),
@@ -1096,15 +1156,19 @@ class NotasService extends Service
         }
     }
 
-    /** Cursos cualitativos (todos, o los de los niveles dados) y periodos del año, para elegir un curso. */
+    /**
+     * Cursos con grado (todos, o los de los niveles dados) de cualquier método, con su `metodo`, y los
+     * periodos del año, para elegir un curso en Notas del curso (la parte numérica tiene su propia vista).
+     */
     public function filtrosCursos(?array $niveles): array
     {
         try {
-            $cursos = self::cursosCualitativos(fn ($q) => $q->when($niveles !== null, fn ($q) => $q->whereIn('id_nivel', $niveles ?: [0])))
+            $cursos = self::cursosConGrado(fn ($q) => $q->when($niveles !== null, fn ($q) => $q->whereIn('id_nivel', $niveles ?: [0])))
                 ->map(fn (Cursos $c) => [
                     'id' => $c->id,
                     'nombre' => $c->nombre,
                     'grado' => $c->grado?->nombre,
+                    'metodo' => $c->nivel?->metodo_calificacion ?? NivelAcademico::CUALITATIVA,
                     'nivel' => $c->nivel ? ['id' => $c->nivel->id, 'nombre' => $c->nivel->nombre] : null,
                 ])->values();
 
@@ -1167,7 +1231,7 @@ class NotasService extends Service
     }
 
     /** Error si el curso ya se cerró en el periodo, o null. */
-    private static function errorSiCerrado(int $idCurso, int $idPeriodo): ?array
+    public static function errorSiCerrado(int $idCurso, int $idPeriodo): ?array
     {
         return self::cierreDe($idCurso, $idPeriodo)
             ? ['error' => true, 'message' => 'El coordinador ya cerró este periodo en este curso: las notas no se pueden cambiar.']
@@ -1430,7 +1494,7 @@ class NotasService extends Service
      */
     public function guardarObservaciones(int $idDocente, int $idCurso, int $idPeriodo, array $observaciones): array
     {
-        if ($error = $this->sinCualitativa($idCurso) ?? $this->validarVentana($idPeriodo) ?? self::errorSiCerrado($idCurso, $idPeriodo)) {
+        if ($error = $this->sinNotas($idCurso) ?? $this->validarVentana($idPeriodo) ?? self::errorSiCerrado($idCurso, $idPeriodo)) {
             return $error;
         }
         if (! $this->dirige($idDocente, $idCurso)) {
@@ -1470,7 +1534,7 @@ class NotasService extends Service
      */
     public function guardarAsistenciaManual(array $actor, int $idCurso, int $idPeriodo, array $estudiantes): array
     {
-        if ($error = $this->sinCualitativa($idCurso) ?? self::errorSiCerrado($idCurso, $idPeriodo)) {
+        if ($error = $this->sinNotas($idCurso) ?? self::errorSiCerrado($idCurso, $idPeriodo)) {
             return $error;
         }
 
@@ -1549,13 +1613,29 @@ class NotasService extends Service
     }
 
     /**
+     * Foto del boletín de un nivel solo numérico (tipo CUANTITATIVA): la ficha del estudiante, la
+     * asistencia y la observación general; las notas van en el bloque `cuantitativa` que agrega
+     * fotosDelCurso (el mismo que se suma a la foto de un nivel AMBAS).
+     */
+    public static function fotoCuantitativa(array $base, array $estudiante): array
+    {
+        return $base + [
+            'estudiante' => collect($estudiante)->only(['id_user', 'nombre', 'apellido', 'documento', 'usuario'])->all(),
+            'numero_lista' => $estudiante['numero_lista'] ?? null,
+            'inasistencias' => $estudiante['inasistencias'] ?? null,
+            'llegadas_tarde' => $estudiante['llegadas_tarde'] ?? null,
+            'observacion_general' => $estudiante['observacion'] ?? null,
+        ];
+    }
+
+    /**
      * Cierra el curso en el periodo (154 del nivel, con el plan aprobado): guarda la foto del
      * boletín de cada estudiante. Desde ahí no se califica, ajusta ni observa. Avisa cuántos
      * referentes quedaron sin desempeño, pero no lo impide.
      */
     public function cerrar(array $actor, int $idCurso, int $idPeriodo): array
     {
-        if ($error = $this->sinCualitativa($idCurso) ?? self::errorSiCerrado($idCurso, $idPeriodo)) {
+        if ($error = $this->sinNotas($idCurso) ?? self::errorSiCerrado($idCurso, $idPeriodo)) {
             return $error;
         }
 
@@ -1567,26 +1647,49 @@ class NotasService extends Service
             if (! self::apruebaEnNivel($actor, $curso)) {
                 return ['error' => true, 'message' => 'Solo quien aprueba los referentes del nivel cierra el periodo.'];
             }
-            // Un grado descriptivo no tiene referentes ni plan que aprobar.
-            if (! self::esDescriptivo($curso) && $this->buscarPlan($curso->id_grado, $idPeriodo)->estado !== ReferentePlan::APROBADO) {
+            // Solo la parte de referentes tiene plan que aprobar (no un grado descriptivo ni un nivel solo numérico).
+            if (self::conReferentes($curso) && $this->buscarPlan($curso->id_grado, $idPeriodo)->estado !== ReferentePlan::APROBADO) {
                 return ['error' => true, 'message' => 'Los referentes de este periodo aún no están aprobados: no hay nada que cerrar.'];
             }
 
             $r = $this->guardarCierre($actor, $curso, $periodo);
-            $mensaje = "Periodo cerrado: {$r['boletines']} boletines guardados";
-            $falta = self::esDescriptivo($curso) ? 'campos sin texto' : 'referentes sin desempeño';
 
-            return ['error' => false, 'message' => $r['sin_nota'] ? "{$mensaje}. Quedaron {$r['sin_nota']} {$falta}." : $mensaje];
+            return ['error' => false, 'message' => "Periodo cerrado: {$r['boletines']} boletines guardados" . self::faltantes($curso, $r)];
         } catch (Throwable $e) {
             return ['error' => true, 'message' => $e->getMessage()];
         }
+    }
+
+    /** El nivel califica con referentes y el grado no es descriptivo: hay plan que aprobar. */
+    private static function conReferentes(Cursos $curso): bool
+    {
+        return NivelAcademico::califCualitativa($curso->nivel?->metodo_calificacion) && ! self::esDescriptivo($curso);
+    }
+
+    /** El nivel califica solo con nota numérica (sin referentes ni descriptiva). */
+    private static function soloNumerico(Cursos $curso): bool
+    {
+        return $curso->nivel?->metodo_calificacion === NivelAcademico::CUANTITATIVA;
+    }
+
+    /** ". Quedaron 3 referentes sin desempeño y 2 asignaturas sin definitiva", o "" si no falta nada. */
+    private static function faltantes(Cursos $curso, array $r): string
+    {
+        $partes = array_filter([
+            $r['sin_nota'] ? "{$r['sin_nota']} " . (self::esDescriptivo($curso) ? 'campos sin texto' : 'referentes sin desempeño') : null,
+            // Se cuenta por estudiante y asignatura: 28 estudiantes sin definitiva en una asignatura son 28.
+            $r['sin_definitiva'] ? "{$r['sin_definitiva']} " . ($r['sin_definitiva'] === 1 ? 'definitiva pendiente' : 'definitivas pendientes') . ' (por estudiante y asignatura)' : null,
+        ]);
+
+        return $partes ? '. Quedaron ' . implode(' y ', $partes) . '.' : '';
     }
 
     /**
      * Crea el cierre del curso en el periodo y la foto del boletín de cada estudiante. No valida
      * nada (lo hacen cerrar() y cerrarNivel()).
      *
-     * @return array{boletines: int, sin_nota: int} sin_nota: referentes sin desempeño final
+     * @return array{boletines: int, sin_nota: int, sin_definitiva: int} sin_nota: referentes sin desempeño final
+     *                                                                   (o campos sin texto); sin_definitiva: asignaturas numéricas sin definitiva
      */
     private function guardarCierre(array $actor, Cursos $curso, PeriodoAcademico $periodo): array
     {
@@ -1606,7 +1709,7 @@ class NotasService extends Service
             }
         });
 
-        return ['boletines' => $fotos->count(), 'sin_nota' => (int) $fotos->sum('sin_nota')];
+        return ['boletines' => $fotos->count(), 'sin_nota' => (int) $fotos->sum('sin_nota'), 'sin_definitiva' => (int) $fotos->sum('sin_definitiva')];
     }
 
     /**
@@ -1630,17 +1733,23 @@ class NotasService extends Service
             'inasistencias' => (int) ($asistencia[$e['id_user']]['inasistencias'] ?? 0),
             'llegadas_tarde' => (int) ($asistencia[$e['id_user']]['llegadas_tarde'] ?? 0),
         ]);
-        $descriptivo = self::esDescriptivo($curso);
+        $soloNumerico = self::soloNumerico($curso);
+        $descriptivo = ! $soloNumerico && self::esDescriptivo($curso);
+        // Parte numérica (CUANTITATIVA o AMBAS): el bloque `cuantitativa` de cada foto.
+        $numerica = NivelAcademico::califNumerica($curso->nivel?->metodo_calificacion)
+            ? NotasCuantitativasService::paraBoletin($curso, $periodo, $datos['estudiantes']->pluck('id_user')->all())
+            : [];
         // Lo que falta: campos sin texto (descriptivo) o referentes sin desempeño final.
         $campos = collect($datos['propositos'])->flatMap(fn ($p) => collect($p['campos'] ?? [])->pluck('id'));
         $principales = collect($datos['referentes'] ?? [])->pluck('id');
-        $sinNota = fn ($e) => $descriptivo
+        $sinNota = fn ($e) => $soloNumerico ? 0 : ($descriptivo
             ? $campos->filter(fn ($id) => trim((string) ($e['textos'][$id] ?? '')) === '')->count()
-            : $principales->filter(fn ($id) => ($e['notas']->get($id)['final'] ?? null) === null)->count();
+            : $principales->filter(fn ($id) => ($e['notas']->get($id)['final'] ?? null) === null)->count());
 
         $base = [
-            // REFERENTES o DESCRIPTIVA: qué documento pinta la foto.
-            'tipo' => $descriptivo ? Grado::DESCRIPTIVA : Grado::REFERENTES,
+            // REFERENTES, DESCRIPTIVA o CUANTITATIVA: qué documento pinta la foto. En AMBAS sigue siendo
+            // REFERENTES (o DESCRIPTIVA) con el bloque `cuantitativa` agregado.
+            'tipo' => $soloNumerico ? NivelAcademico::CUANTITATIVA : ($descriptivo ? Grado::DESCRIPTIVA : Grado::REFERENTES),
             'curso' => $curso->nombre,
             'grado' => $curso->grado?->nombre,
             'periodo' => ['id' => $periodo->id, 'nombre' => $periodo->nombre],
@@ -1654,10 +1763,18 @@ class NotasService extends Service
             'cerrado_at' => $fecha->format(DATE_ATOM),
         ];
 
-        return $datos['estudiantes']->mapWithKeys(fn ($e) => [$e['id_user'] => [
-            'datos' => $descriptivo ? self::fotoDescriptiva($base, $datos, $e) : self::fotoBoletin($base, $datos, $e, $escala),
-            'sin_nota' => $sinNota($e),
-        ]]);
+        return $datos['estudiantes']->mapWithKeys(function ($e) use ($soloNumerico, $descriptivo, $base, $datos, $escala, $numerica, $sinNota) {
+            $num = $numerica[$e['id_user']] ?? null;
+            $foto = $soloNumerico
+                ? self::fotoCuantitativa($base, $e)
+                : ($descriptivo ? self::fotoDescriptiva($base, $datos, $e) : self::fotoBoletin($base, $datos, $e, $escala));
+
+            return [$e['id_user'] => [
+                'datos' => $num ? $foto + ['cuantitativa' => $num['bloque']] : $foto,
+                'sin_nota' => $sinNota($e),
+                'sin_definitiva' => $num['sin_definitiva'] ?? 0,
+            ]];
+        });
     }
 
     /**
@@ -1670,7 +1787,7 @@ class NotasService extends Service
      *
      * @return Collection<int, array{inasistencias: ?int, inasistencias_registradas: ?int, inasistencias_manual: ?int, llegadas_tarde: ?int, llegadas_registradas: ?int, llegadas_manual: ?int}>
      */
-    private function asistenciaDe(Collection $idsEstudiante, PeriodoAcademico $periodo): Collection
+    public function asistenciaDe(Collection $idsEstudiante, PeriodoAcademico $periodo): Collection
     {
         // Asistencia por clase (solo clases DICTADAs, como las métricas) + asistencia diaria (cursos
         // DIARIA): un mismo día cuenta una sola vez.
@@ -1725,12 +1842,15 @@ class NotasService extends Service
                 return ['error' => true, 'message' => 'Solo quien aprueba los referentes de este nivel cierra el periodo.'];
             }
 
-            $cursos = self::cursosCualitativos(fn ($q) => $q->where('id_nivel', $idNivel));
+            $cursos = self::cursosConGrado(fn ($q) => $q->where('id_nivel', $idNivel))->filter(fn (Cursos $c) => self::esCursoConNotas($c))->values();
             if ($cursos->isEmpty()) {
-                return ['error' => true, 'message' => 'El nivel no tiene cursos activos con grado y calificación cualitativa.'];
+                return ['error' => true, 'message' => 'El nivel no tiene cursos activos con grado y método de calificación.'];
             }
             $cerradosAntes = CierrePeriodo::where('id_periodo_academico', $idPeriodo)->whereIn('id_curso', $cursos->pluck('id'))->pluck('id_curso')->flip();
             $aprobados = ReferentePlan::where('id_periodo_academico', $idPeriodo)->where('estado', ReferentePlan::APROBADO)->pluck('id_grado')->flip();
+            // Un curso solo numérico sin ninguna planilla no se cierra: nadie calificó (boletines vacíos).
+            $conPlanilla = DB::table('academico_planilla_cuantitativa')->where('id_periodo_academico', $idPeriodo)
+                ->whereIn('id_curso', $cursos->pluck('id'))->distinct()->pluck('id_curso')->flip();
 
             $cerrados = $saltados = [];
             foreach ($cursos as $curso) {
@@ -1738,8 +1858,12 @@ class NotasService extends Service
                     $saltados[] = ['curso' => $curso->nombre, 'motivo' => 'Ya estaba cerrado'];
                     continue;
                 }
-                if (! self::esDescriptivo($curso) && ! $aprobados->has($curso->id_grado)) {
+                if (self::conReferentes($curso) && ! $aprobados->has($curso->id_grado)) {
                     $saltados[] = ['curso' => $curso->nombre, 'motivo' => "Los referentes de {$curso->grado?->nombre} no están aprobados"];
+                    continue;
+                }
+                if (self::soloNumerico($curso) && ! $conPlanilla->has($curso->id)) {
+                    $saltados[] = ['curso' => $curso->nombre, 'motivo' => 'Sin notas numéricas en el periodo'];
                     continue;
                 }
                 try {
@@ -2003,13 +2127,56 @@ class NotasService extends Service
 
     /** Boletines guardados de un curso en un periodo (vacío si no está cerrado), por apellido, y las firmas. */
     /**
-     * Registro de boletines de un periodo: cada curso cualitativo (de los niveles de quien pide; null
+     * Lo que le falta a cada curso sin cerrar, para el Registro de boletines. bloquea: el cierre lo
+     * rechaza (referentes sin aprobar); lo demás es aviso (un curso solo numérico sin planilla se
+     * puede cerrar solo, decisión 5, pero el cierre del nivel lo salta). Consultas fijas, no por curso.
+     *
+     * @return Collection<int, array<int, array{texto: string, bloquea: bool}>> por id_curso
+     */
+    private function pendientesDeCierre(Collection $cursos, int $idPeriodo): Collection
+    {
+        if ($cursos->isEmpty()) {
+            return collect();
+        }
+        $ids = $cursos->pluck('id');
+        // Cada consulta solo si algún curso la necesita.
+        $aprobados = $cursos->contains(fn (Cursos $c) => self::conReferentes($c))
+            ? ReferentePlan::where('id_periodo_academico', $idPeriodo)->where('estado', ReferentePlan::APROBADO)->pluck('id_grado')->flip()
+            : collect();
+        $conPlanilla = ! $cursos->contains(fn (Cursos $c) => self::soloNumerico($c)) ? collect() : DB::table('academico_planilla_cuantitativa')->where('id_periodo_academico', $idPeriodo)->whereIn('id_curso', $ids)->distinct()->pluck('id_curso')->flip();
+        // shortcut: cuenta los estudiantes que hoy están en el curso (no los que se cambiaron a mitad
+        // de periodo, que sí salen en el boletín); para un aviso basta. Exacto: estudiantesDe por curso.
+        $estudiantes = Usuario::whereIn('perfil', Perfil::idsDeTipo(TipoPerfil::ESTUDIANTE))->where('estado', 'activo')
+            ->whereIn('id_curso', $ids)->selectRaw('id_curso, count(*) as n')->groupBy('id_curso')->pluck('n', 'id_curso');
+        $observaciones = ObservacionGeneral::where('id_periodo_academico', $idPeriodo)->whereIn('id_curso', $ids)
+            ->selectRaw('id_curso, count(*) as n')->groupBy('id_curso')->pluck('n', 'id_curso');
+
+        return $cursos->mapWithKeys(function (Cursos $c) use ($aprobados, $conPlanilla, $estudiantes, $observaciones) {
+            $p = [];
+            if (self::conReferentes($c) && ! $aprobados->has($c->id_grado)) {
+                $p[] = ['texto' => "Referentes de {$c->grado?->nombre} sin aprobar", 'bloquea' => true];
+            }
+            if (self::soloNumerico($c) && ! $conPlanilla->has($c->id)) {
+                $p[] = ['texto' => 'Ninguna nota numérica en el periodo: el cierre del nivel lo salta', 'bloquea' => false];
+            }
+            $faltan = max(0, (int) ($estudiantes[$c->id] ?? 0) - (int) ($observaciones[$c->id] ?? 0));
+            if ($faltan > 0) {
+                $p[] = ['texto' => $faltan === 1 ? '1 estudiante sin observación general' : "{$faltan} estudiantes sin observación general", 'bloquea' => false];
+            }
+
+            return [$c->id => $p];
+        });
+    }
+
+    /**
+     * Registro de boletines de un periodo: cada curso con notas (de los niveles de quien pide; null
      * = todos) con su cierre (fecha, quién, cuántos boletines guardó) o sin cerrar. Un curso que se
-     * cerró y luego se desactivó también sale (sus boletines existen).
+     * cerró y luego se desactivó también sale (sus boletines existen). `puede`: cerrar o reabrir
+     * (154 del nivel); `pendientes`: lo que le falta a un curso sin cerrar (pendientesDeCierre).
      * `$idAnio`: el año escolar (sin él, el del periodo pedido o el vigente). En un año que no es el
      * vigente solo salen los cursos cerrados: los demás ya no se pueden cerrar ni previsualizar.
      */
-    public function registroBoletines(?array $niveles, ?int $idPeriodo, ?int $idAnio = null): array
+    public function registroBoletines(array $actor, ?array $niveles, ?int $idPeriodo, ?int $idAnio = null): array
     {
         try {
             ['anios' => $anios, 'id_anio' => $idAnio, 'vigente' => $vigente, 'periodos' => $periodos, 'id_periodo' => $idPeriodo] = $this->anioYPeriodo($idPeriodo, $idAnio);
@@ -2021,8 +2188,8 @@ class NotasService extends Service
             $boletines = $idPeriodo
                 ? Boletin::where('id_periodo_academico', $idPeriodo)->selectRaw('id_curso, count(*) as n')->groupBy('id_curso')->pluck('n', 'id_curso')
                 : collect();
-            // Los cursos cualitativos activos y, aparte, los cerrados que ya no lo están.
-            $cursos = self::cursosCualitativos($enNivel);
+            // Los cursos activos con notas (cualitativos o numéricos) y, aparte, los cerrados que ya no lo están.
+            $cursos = self::cursosConGrado($enNivel)->filter(fn (Cursos $c) => self::esCursoConNotas($c))->values();
             $faltan = $cierres->keys()->diff($cursos->pluck('id'));
             if ($faltan->isNotEmpty()) {
                 $cursos = $cursos->concat($enNivel(Cursos::with(['grado:id,nombre', 'nivel:id,nombre'])->whereIn('id', $faltan))->get());
@@ -2030,6 +2197,7 @@ class NotasService extends Service
             if ($idAnio !== $vigente) {
                 $cursos = $cursos->filter(fn (Cursos $c) => $cierres->has($c->id));
             }
+            $pendientes = $idPeriodo ? $this->pendientesDeCierre($cursos->reject(fn (Cursos $c) => $cierres->has($c->id)), $idPeriodo) : collect();
 
             return ['error' => false, 'message' => 'Registro de boletines', 'data' => [
                 'anios' => $anios,
@@ -2046,6 +2214,10 @@ class NotasService extends Service
                         'usuario' => self::nombreDe($ci->usuario),
                         'boletines' => (int) ($boletines[$c->id] ?? 0),
                     ] : null,
+                    // Cerrar o reabrir este curso (y el nivel): 154 de su nivel, como en Notas del curso.
+                    'puede' => self::apruebaEnNivel($actor, $c),
+                    // Sin cerrar: lo que falta (bloquea = el cierre lo rechaza o el cierre del nivel lo salta).
+                    'pendientes' => $pendientes->get($c->id, []),
                 ])->values(),
             ]];
         } catch (Throwable $e) {
@@ -2059,7 +2231,7 @@ class NotasService extends Service
      */
     public function boletinesDelCurso(int $idCurso, int $idPeriodo, bool $vistaPrevia = false): array
     {
-        if ($vistaPrevia && $error = $this->sinCualitativa($idCurso)) {
+        if ($vistaPrevia && $error = $this->sinNotas($idCurso)) {
             return $error;
         }
         try {
