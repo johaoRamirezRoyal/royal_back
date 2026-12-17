@@ -187,3 +187,11 @@ con `--aplicar`.
 - CRUD de módulos y opciones (`/permisos/modulos`, `/permisos/opciones`): solo perfil 1
   literal (`soloSuperAdmin()`). Crear una opción ahí no protege nada hasta que el código
   use su id. `eliminarOpcion` borra en cascada sus `cron_permisos`.
+
+## Datos de otras personas: middleware `personal`
+
+`system:general` **no** significa «personal del colegio»: los acudientes (portal para padres) y los estudiantes también
+tienen esa sesión. Una ruta que entregue datos de otros usuarios y no exija una opción lleva al menos el middleware
+`personal` (`SoloPersonal`, desde 2026-12-17): responde 403 a acudientes y estudiantes, salvo en su propia ficha
+(`/usuarios/{id}`). `SoloPersonalTest` falla si una ruta GET nueva de `/usuarios` no lo lleva. Pendiente: pedir además
+una opción por módulo en `/usuarios/paginados`, `/all/activos` y las demás (hoy las ve cualquier trabajador).
