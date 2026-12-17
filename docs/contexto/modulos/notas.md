@@ -488,6 +488,13 @@ solo de referentes. En producción el 149 y el 150 ya son de otros módulos: por
 14. `2026_12_03_130000_columnas_del_docente_en_planilla_cuantitativa`: descripción y fecha en las notas,
     `minimo_notas` en vez de `cantidad_notas`. SQL escrito a mano (no se deshizo la migración: ya había
     planillas con notas en `sami_royal`); se comparó con el esquema resultante.
+15. `2026_12_04_100000_add_notas_fijas_to_academico_sistema_evaluacion_componente`: componentes con notas
+    fijas.
+16. `2026_12_10_100000_renombrar_opciones_notas`: nombres más generales de las opciones 152, 153, 154, 172
+    y 173 (solo el nombre).
+
+La 11 a la 16 no están desplegadas: orden y comprobaciones en
+[`NOTAS_CUANTITATIVAS_2026_12_17.md`](../../NOTAS_CUANTITATIVAS_2026_12_17.md#despliegue).
 
 Todas las tablas de notas son `engine = InnoDB` (en producción el motor por defecto es MyISAM y
 las FK fallaban con errno 150). **Desde que las 1–6 están en producción, un cambio va en una
@@ -507,7 +514,10 @@ base de colegio.
 redondeo, límites de desempeño, validación de la configuración, promedios, pendientes, definitiva),
 `AccionesPlanReferentesTest` (acciones por estado, rol y plazo),
 `CambiosDeReferentesTest` (aplanar y varios docentes en el mismo plan), `FotoDescriptivaTest` (boletín descriptivo), `FotoBoletinTest` (qué guarda
-el boletín), `PeriodoEditableNotasTest` y `FechasPeriodoAcademicoTest`. Lo que toca la base no tiene
+el boletín), `PeriodoEditableNotasTest` y `FechasPeriodoAcademicoTest`.
+`tests/Feature/GestionAcademica/PlanillaCuantitativaTest` cubre la parte numérica con tablas mínimas en SQLite
+en memoria (guardar, columnas, ajuste, cierre, registro, cierre simultáneo y configuración vigente): si una
+consulta de notas usa una tabla nueva, agrégala a su `esquema()`. Lo demás que toca la base no tiene
 tests automáticos: `phpunit.xml` usa SQLite en memoria y el esquema legacy es de MySQL. Se probó en
 `sami_royal` dentro de transacciones deshechas (2026-11-13, Sexto A, Español y Literatura + otra
 asignatura con otro docente): referentes por docente y rechazo en asignatura ajena, enviar (entonces solo
