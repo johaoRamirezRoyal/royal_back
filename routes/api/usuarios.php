@@ -59,7 +59,7 @@ Route::post('/', [UsuariosController::class, 'agregarUsuario'])->middleware(Perm
     "curso": 5
 }
  */
-Route::get('inscripcionesUsuarios', [UsuariosController::class, 'mostrarUsuariosConInscripciones'])->middleware('personal');
+Route::get('inscripcionesUsuarios', [UsuariosController::class, 'mostrarUsuariosConInscripciones'])->middleware(Permiso::ruta(Permiso::ADMISIONES_PERSONAL));
 
 // Creación masiva: multipart `archivo` (.xlsx/.xls/.csv) + `perfil` — ver UsuariosServices::importarExcel.
 Route::post('/importar', [UsuariosController::class, 'importarUsuarios'])->middleware(Permiso::ruta([Permiso::USUARIOS]));
