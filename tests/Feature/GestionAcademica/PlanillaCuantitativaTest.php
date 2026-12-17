@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\GestionAcademica;
 
+use App\Models\AnioEscolar\PeriodoAcademico;
+use App\Models\Areas\Cursos;
 use App\Services\GestionAcademica\NotasCuantitativasService;
+use App\Services\GestionAcademica\NotasService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -230,8 +233,8 @@ class PlanillaCuantitativaTest extends TestCase
         DB::table('academico_escala_valoracion')->insert([['id' => 1, 'equivalencia_nacional' => 'BAJO'], ['id' => 2, 'equivalencia_nacional' => 'ALTO']]);
         $this->guardar([[self::E1, $this->a1, '4'], [self::E1, $this->a2, '3'], [self::E1, $this->b1, '5'], [self::E2, $this->a1, '2']]);
 
-        $curso = \App\Models\Areas\Cursos::find(self::CURSO);
-        $periodo = \App\Models\AnioEscolar\PeriodoAcademico::find(self::PERIODO);
+        $curso = Cursos::find(self::CURSO);
+        $periodo = PeriodoAcademico::find(self::PERIODO);
         $r = NotasCuantitativasService::paraBoletin($curso, $periodo, [self::E1, self::E2]);
 
         $b = $r[self::E1]['bloque'];
@@ -264,7 +267,7 @@ class PlanillaCuantitativaTest extends TestCase
     public function test_cierre_de_un_nivel_solo_numerico(): void
     {
         $this->guardar([[self::E1, $this->a1, '4'], [self::E1, $this->a2, '4'], [self::E1, $this->b1, '4']]);
-        $notas = app(\App\Services\GestionAcademica\NotasService::class);
+        $notas = app(NotasService::class);
         $coord = ['id' => self::DOCENTE, 'gestiona' => false, 'aprueba' => true, 'niveles' => null];
 
         // Sin parte cualitativa, el director escribe la observación y la asistencia del boletín en la vista numérica.
@@ -313,7 +316,7 @@ class PlanillaCuantitativaTest extends TestCase
 
     public function test_registro_de_boletines_dice_quien_cierra_y_que_falta(): void
     {
-        $notas = app(\App\Services\GestionAcademica\NotasService::class);
+        $notas = app(NotasService::class);
         $coord = ['id' => self::DOCENTE, 'gestiona' => false, 'aprueba' => true, 'niveles' => null];
         $curso = function (array $actor) use ($notas) {
             $r = $notas->registroBoletines($actor, null, self::PERIODO);
@@ -349,7 +352,7 @@ class PlanillaCuantitativaTest extends TestCase
         Schema::create('academico_referente_plan', fn (Blueprint $t) => [$t->id(), $t->integer('id_grado'), $t->integer('id_periodo_academico'), $t->string('estado')]);
         DB::table('nivel_academico')->update(['id_sistema_evaluacion' => null]); // la leyenda viva no se prueba aquí
         $coord = ['id' => self::DOCENTE, 'gestiona' => false, 'aprueba' => true, 'niveles' => null];
-        $cerrar = fn () => app(\App\Services\GestionAcademica\NotasService::class)->cerrarNivel($coord, 1, self::PERIODO);
+        $cerrar = fn () => app(NotasService::class)->cerrarNivel($coord, 1, self::PERIODO);
 
         $cerrar();
         $this->assertSame(0, DB::table('academico_boletin')->count());

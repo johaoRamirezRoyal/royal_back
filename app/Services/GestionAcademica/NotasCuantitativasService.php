@@ -19,6 +19,7 @@ use App\Models\Usuarios\NivelAcademico;
 use App\Models\Usuarios\Usuario;
 use App\Services\Service;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -579,7 +580,7 @@ class NotasCuantitativasService extends Service
      * de coordinación si lo hay.
      *
      * @param  array<int, int>  $idsEstudiante
-     * @return array{actividades: \Illuminate\Support\Collection, estudiantes: array<int, array{notas: array<int, int>, resultado: array}>}
+     * @return array{actividades: Collection, estudiantes: array<int, array{notas: array<int, int>, resultado: array}>}
      */
     private static function calcular(PlanillaCuantitativa $planilla, array $idsEstudiante): array
     {
@@ -601,7 +602,7 @@ class NotasCuantitativasService extends Service
     }
 
     /** El resultado del motor para la API: números, desempeño con nombre y color, el ajuste y lo que vale (`final`). */
-    private static function formatoResultado(array $config, array $r, ?DefinitivaAjuste $ajuste, \Illuminate\Support\Collection $quienes): array
+    private static function formatoResultado(array $config, array $r, ?DefinitivaAjuste $ajuste, Collection $quienes): array
     {
         $n = fn (?int $c) => CalculoCuantitativo::aNumero($c);
         $rangos = collect($config['rangos'])->keyBy('id_escala');
@@ -727,7 +728,7 @@ class NotasCuantitativasService extends Service
      * Las asignaturas numéricas de un curso en un periodo: las que tienen carga activa en el curso y
      * las que ya tienen planilla, por nombre, con sus docentes (id_asignatura → "Nombre, Nombre").
      *
-     * @return array{planillas: \Illuminate\Support\Collection, docentes: \Illuminate\Support\Collection, asignaturas: \Illuminate\Support\Collection}
+     * @return array{planillas: Collection, docentes: Collection, asignaturas: Collection}
      */
     private static function asignaturasDelCurso(int $idCurso, int $idPeriodo): array
     {
@@ -746,10 +747,10 @@ class NotasCuantitativasService extends Service
      * Cursos con algo calificado en el periodo: una nota en una columna activa o un ajuste de
      * coordinación. Que exista la planilla no basta: se crea cuando el docente la abre.
      *
-     * @param  \Illuminate\Support\Collection<int, int>  $idsCurso
-     * @return \Illuminate\Support\Collection<int, int> con los id_curso como llaves
+     * @param  Collection<int, int>  $idsCurso
+     * @return Collection<int, int> con los id_curso como llaves
      */
-    public static function cursosConNotas(\Illuminate\Support\Collection $idsCurso, int $idPeriodo): \Illuminate\Support\Collection
+    public static function cursosConNotas(Collection $idsCurso, int $idPeriodo): Collection
     {
         return DB::table('academico_planilla_cuantitativa as p')
             ->where('p.id_periodo_academico', $idPeriodo)->whereIn('p.id_curso', $idsCurso)
@@ -992,7 +993,7 @@ class NotasCuantitativasService extends Service
     public function guardarSistema(array $data, ?int $id = null): array
     {
         try {
-            $sistema = $id ? SistemaEvaluacion::find($id) : new SistemaEvaluacion();
+            $sistema = $id ? SistemaEvaluacion::find($id) : new SistemaEvaluacion;
             if (! $sistema) {
                 return ['error' => true, 'message' => 'No se encontró el sistema de evaluación'];
             }

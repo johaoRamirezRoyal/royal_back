@@ -3,10 +3,11 @@
 namespace App\Services\GestionAcademica;
 
 use App\Enums\TipoPerfil;
-use App\Models\AnioEscolar\ConfiguracionAcademica;
 use App\Models\AnioEscolar\Anio;
+use App\Models\AnioEscolar\ConfiguracionAcademica;
 use App\Models\AnioEscolar\PeriodoAcademico;
 use App\Models\Areas\Cursos;
+use App\Models\Areas\Grado;
 use App\Models\GestionAcademica\AsistenciaManual;
 use App\Models\GestionAcademica\Boletin;
 use App\Models\GestionAcademica\CierrePeriodo;
@@ -14,14 +15,13 @@ use App\Models\GestionAcademica\EscalaValoracion;
 use App\Models\GestionAcademica\NotaCuantitativa;
 use App\Models\GestionAcademica\ObservacionGeneral;
 use App\Models\GestionAcademica\ObservacionReferente;
-use App\Models\Areas\Grado;
 use App\Models\GestionAcademica\Proposito;
 use App\Models\GestionAcademica\PropositoCampo;
-use App\Models\GestionAcademica\ValoracionDescriptiva;
 use App\Models\GestionAcademica\Referente;
 use App\Models\GestionAcademica\ReferenteEnvio;
 use App\Models\GestionAcademica\ReferentePlan;
 use App\Models\GestionAcademica\ReferentePlanHistorial;
+use App\Models\GestionAcademica\ValoracionDescriptiva;
 use App\Models\GestionAcademica\ValoracionReferente;
 use App\Models\Usuarios\Firma;
 use App\Models\Usuarios\NivelAcademico;
@@ -30,6 +30,7 @@ use App\Models\Usuarios\Usuario;
 use App\Services\AnioEscolar\AnioEscolarServices;
 use App\Services\Service;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -48,7 +49,7 @@ class NotasService extends Service
     /** Qué texto del propósito sale como título en el boletín (configuracion_academica.titulo_proposito_boletin). */
     public const TITULOS_PROPOSITO = ['NOMBRE', 'DESCRIPCION'];
 
-    private const SOLO_DIRECTOR_DESCRIPTIVA ='En los grados descriptivos solo califica el director de grupo del curso.';
+    private const SOLO_DIRECTOR_DESCRIPTIVA = 'En los grados descriptivos solo califica el director de grupo del curso.';
 
     public function __construct(private AnioEscolarServices $anios) {}
 
@@ -70,7 +71,7 @@ class NotasService extends Service
     public function guardarEscala(array $data, ?int $id = null): array
     {
         try {
-            $escala = $id ? EscalaValoracion::find($id) : new EscalaValoracion();
+            $escala = $id ? EscalaValoracion::find($id) : new EscalaValoracion;
             if (! $escala) {
                 return ['error' => true, 'message' => 'No se encontró el desempeño'];
             }
@@ -101,7 +102,7 @@ class NotasService extends Service
      * Reordena lo arrastrado en Configuración académica (desempeños de una escala, o los
      * propósitos): cada id recibe su posición (1, 2, 3...). Los que no vienen conservan su orden.
      *
-     * @param  class-string<\Illuminate\Database\Eloquent\Model>  $modelo  EscalaValoracion o Proposito
+     * @param  class-string<Model>  $modelo  EscalaValoracion o Proposito
      * @param  array<int, int>  $ids
      */
     public function ordenar(string $modelo, array $ids): array
@@ -486,7 +487,7 @@ class NotasService extends Service
     {
         $curso = Cursos::with(['grado:id,nombre,tipo_evaluacion', 'director:id_user,nombre,apellido', 'nivel:id,metodo_calificacion'])->find($idCurso, ['id', 'nombre', 'id_nivel', 'id_grado', 'id_director']);
         $periodo = PeriodoAcademico::find($idPeriodo);
-        
+
         return $curso && $periodo ? [$curso, $periodo] : null;
     }
 
@@ -657,8 +658,8 @@ class NotasService extends Service
      * @param  array<int, array{id: ?int, id_proposito: int, id_asignatura: int, id_padre: ?int, descripcion: string}>  $enviados  de aplanar()
      * @param  array<int, int>  $editables  ids de asignatura
      * @return array{rechazada: ?int, ignorar: array<int, int>, eliminar: array<int, int>}
-     *   rechazada: la primera asignatura no editable que se intentó tocar; ignorar: índices de
-     *   `$enviados` que no se tocan (también ids ajenos al grado y periodo); eliminar: ids.
+     *                                                                                     rechazada: la primera asignatura no editable que se intentó tocar; ignorar: índices de
+     *                                                                                     `$enviados` que no se tocan (también ids ajenos al grado y periodo); eliminar: ids.
      */
     public static function cambiosDeReferentes(array $existentes, array $enviados, array $editables): array
     {
@@ -671,6 +672,7 @@ class NotasService extends Service
             if ($id !== null) {
                 if (! isset($existentes[$id])) {
                     $ignorar[] = $i;
+
                     continue;
                 }
                 $vienen[] = (int) $id;
@@ -682,6 +684,7 @@ class NotasService extends Service
                         && trim((string) $r['descripcion']) === trim((string) $actual['descripcion']);
                     if ($igual) {
                         $ignorar[] = $i;
+
                         continue;
                     }
 
@@ -775,7 +778,7 @@ class NotasService extends Service
                 $n = (int) $conNotas->first();
 
                 return ['error' => true, 'message' => "No se puede quitar «{$existentes->get($idReferente)?->descripcion}»: ya tiene {$n} "
-                    . ($n === 1 ? 'nota registrada' : 'notas registradas') . ' y se perderían. Edita su texto en lugar de quitarlo, o quita primero esas notas en la planilla.'];
+                    .($n === 1 ? 'nota registrada' : 'notas registradas').' y se perderían. Edita su texto en lugar de quitarlo, o quita primero esas notas en la planilla.'];
             }
 
             // En un periodo pasado, cada cambio queda marcado así en el seguimiento, y al final se
@@ -790,15 +793,16 @@ class NotasService extends Service
                 foreach ($planos as $i => $r) {
                     if (in_array($i, $cambios['ignorar'], true)) {
                         $idDe[$i] = $r['id'];
+
                         continue;
                     }
                     $idPadre = $r['padre'] === null ? null : $idDe[$r['padre']];
-                    $donde = ' (' . $propositos[$r['id_proposito']] . ' · ' . $nombresAsignatura[$r['id_asignatura']] . $pasado . ')';
-                    $texto = ($idPadre ? '↳ ' : '') . $r['descripcion'];
+                    $donde = ' ('.$propositos[$r['id_proposito']].' · '.$nombresAsignatura[$r['id_asignatura']].$pasado.')';
+                    $texto = ($idPadre ? '↳ ' : '').$r['descripcion'];
                     $referente = $r['id'] !== null ? $existentes->get($r['id']) : null;
                     if (! $referente) {
                         $referente = new Referente(['id_grado' => $idGrado, 'id_periodo_academico' => $idPeriodo, 'id_docente' => $actor['id']]);
-                        $this->registrar($plan, $actor['id'], 'REFERENTE_CREADO', $texto . $donde);
+                        $this->registrar($plan, $actor['id'], 'REFERENTE_CREADO', $texto.$donde);
                         $creados++;
                     } elseif ($referente->descripcion !== $r['descripcion'] || $referente->id_proposito !== $r['id_proposito']
                         || $referente->id_asignatura !== $r['id_asignatura'] || $referente->id_padre !== $idPadre) {
@@ -813,14 +817,14 @@ class NotasService extends Service
                 }
 
                 foreach ($cambios['eliminar'] as $id) {
-                    $this->registrar($plan, $actor['id'], 'REFERENTE_ELIMINADO', $existentes->get($id)?->descripcion . ($pasado ? ' (periodo pasado)' : ''));
+                    $this->registrar($plan, $actor['id'], 'REFERENTE_ELIMINADO', $existentes->get($id)?->descripcion.($pasado ? ' (periodo pasado)' : ''));
                 }
                 Referente::whereIn('id', $cambios['eliminar'])->delete();
 
                 $quitados = count($cambios['eliminar']);
                 if ($pasado && $creados + $editados + $quitados > 0) {
                     $resumen = collect(['creado' => $creados, 'editado' => $editados, 'quitado' => $quitados])
-                        ->filter()->map(fn ($n, $v) => $n . ' ' . ($n === 1 ? $v : $v . 's'))->implode(', ');
+                        ->filter()->map(fn ($n, $v) => $n.' '.($n === 1 ? $v : $v.'s'))->implode(', ');
                     $this->registrar($plan, $actor['id'], 'FUERA_DE_PLAZO', "El periodo cerró el {$cierre}. Referentes y subreferentes: {$resumen}.");
                 }
             });
@@ -881,7 +885,7 @@ class NotasService extends Service
             // Aprobación directa (sin pasar por revisión): queda en el seguimiento qué asignaturas no habían enviado.
             if ($accion === 'aprobar' && $plan->estado !== ReferentePlan::EN_REVISION) {
                 $sinEnviar = $delGrado->except($enviadas);
-                $comentario = 'Aprobados sin pasar por revisión' . ($sinEnviar->isNotEmpty() ? ' (sin enviar: ' . $sinEnviar->implode(', ') . ')' : '') . '.';
+                $comentario = 'Aprobados sin pasar por revisión'.($sinEnviar->isNotEmpty() ? ' (sin enviar: '.$sinEnviar->implode(', ').')' : '').'.';
             }
             $pendientes = $accion === 'enviar' ? $delGrado->except(array_merge($enviadas, [$idAsignatura])) : collect();
             // Con la última asignatura enviada (y algo que revisar), el plan pasa a revisión.
@@ -890,7 +894,7 @@ class NotasService extends Service
             [$estado, $registro, $mensaje] = match ($accion) {
                 'enviar' => [$aRevision ? ReferentePlan::EN_REVISION : $plan->estado, 'ENVIADO', $aRevision
                     ? "Referentes de {$nombre} enviados. Todas las asignaturas enviaron los suyos: pasaron a revisión de coordinación."
-                    : "Referentes de {$nombre} enviados. Faltan: " . $pendientes->implode(', ') . '.'],
+                    : "Referentes de {$nombre} enviados. Faltan: ".$pendientes->implode(', ').'.'],
                 'retirar' => [$plan->estado, 'RETIRADO', "Retiraste el envío de {$nombre}: ya puedes editar sus referentes."],
                 'aprobar' => [ReferentePlan::APROBADO, 'APROBADO', 'Referentes aprobados: ya se puede calificar'],
                 'devolver' => [ReferentePlan::DEVUELTO, 'DEVUELTO', 'Referentes devueltos: cada docente los corrige y los envía de nuevo'],
@@ -1315,6 +1319,7 @@ class NotasService extends Service
                         }
                         if ($idEscala === null && $v->id_escala_ajuste === null) {
                             $v->delete();
+
                             continue;
                         }
                         $v->fill([
@@ -1654,7 +1659,7 @@ class NotasService extends Service
 
             $r = $this->guardarCierre($actor, $curso, $periodo);
 
-            return ['error' => false, 'message' => "Periodo cerrado: {$r['boletines']} boletines guardados" . self::faltantes($curso, $r)];
+            return ['error' => false, 'message' => "Periodo cerrado: {$r['boletines']} boletines guardados".self::faltantes($curso, $r)];
         } catch (Throwable $e) {
             return ['error' => true, 'message' => $e->getMessage()];
         }
@@ -1676,12 +1681,12 @@ class NotasService extends Service
     private static function faltantes(Cursos $curso, array $r): string
     {
         $partes = array_filter([
-            $r['sin_nota'] ? "{$r['sin_nota']} " . (self::esDescriptivo($curso) ? 'campos sin texto' : 'referentes sin desempeño') : null,
+            $r['sin_nota'] ? "{$r['sin_nota']} ".(self::esDescriptivo($curso) ? 'campos sin texto' : 'referentes sin desempeño') : null,
             // Se cuenta por estudiante y asignatura: 28 estudiantes sin definitiva en una asignatura son 28.
-            $r['sin_definitiva'] ? "{$r['sin_definitiva']} " . ($r['sin_definitiva'] === 1 ? 'definitiva pendiente' : 'definitivas pendientes') . ' (por estudiante y asignatura)' : null,
+            $r['sin_definitiva'] ? "{$r['sin_definitiva']} ".($r['sin_definitiva'] === 1 ? 'definitiva pendiente' : 'definitivas pendientes').' (por estudiante y asignatura)' : null,
         ]);
 
-        return $partes ? '. Quedaron ' . implode(' y ', $partes) . '.' : '';
+        return $partes ? '. Quedaron '.implode(' y ', $partes).'.' : '';
     }
 
     /**
@@ -1859,14 +1864,17 @@ class NotasService extends Service
             foreach ($cursos as $curso) {
                 if ($cerradosAntes->has($curso->id)) {
                     $saltados[] = ['curso' => $curso->nombre, 'motivo' => 'Ya estaba cerrado'];
+
                     continue;
                 }
                 if (self::conReferentes($curso) && ! $aprobados->has($curso->id_grado)) {
                     $saltados[] = ['curso' => $curso->nombre, 'motivo' => "Los referentes de {$curso->grado?->nombre} no están aprobados"];
+
                     continue;
                 }
                 if (self::soloNumerico($curso) && ! $conNotas->has($curso->id)) {
                     $saltados[] = ['curso' => $curso->nombre, 'motivo' => 'Sin notas numéricas en el periodo'];
+
                     continue;
                 }
                 try {
@@ -1879,9 +1887,9 @@ class NotasService extends Service
             $boletines = array_sum(array_column($cerrados, 'boletines'));
             $mensaje = count($cerrados) === 0
                 ? 'No se cerró ningún curso.'
-                : 'Periodo cerrado en ' . count($cerrados) . (count($cerrados) === 1 ? ' curso' : ' cursos') . ": {$boletines} boletines guardados.";
+                : 'Periodo cerrado en '.count($cerrados).(count($cerrados) === 1 ? ' curso' : ' cursos').": {$boletines} boletines guardados.";
             if ($saltados) {
-                $mensaje .= ' ' . count($saltados) . (count($saltados) === 1 ? ' curso quedó' : ' cursos quedaron') . ' sin cerrar.';
+                $mensaje .= ' '.count($saltados).(count($saltados) === 1 ? ' curso quedó' : ' cursos quedaron').' sin cerrar.';
             }
 
             return ['error' => false, 'message' => $mensaje, 'data' => ['cerrados' => $cerrados, 'saltados' => $saltados]];
@@ -2104,7 +2112,7 @@ class NotasService extends Service
     /** Orden de lista de una foto: apellido y nombre. */
     private static function claveLista(array $datos): string
     {
-        return mb_strtolower(trim(($datos['estudiante']['apellido'] ?? '') . ' ' . ($datos['estudiante']['nombre'] ?? '')));
+        return mb_strtolower(trim(($datos['estudiante']['apellido'] ?? '').' '.($datos['estudiante']['nombre'] ?? '')));
     }
 
     /**
@@ -2121,7 +2129,7 @@ class NotasService extends Service
             $bytes = Firma::contenidoActiva((int) $id);
             $mime = $bytes ? (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes) : null;
             if ($bytes && in_array($mime, ['image/png', 'image/jpeg'], true)) {
-                $firmas[(int) $id] = "data:{$mime};base64," . base64_encode($bytes);
+                $firmas[(int) $id] = "data:{$mime};base64,".base64_encode($bytes);
             }
         }
 
