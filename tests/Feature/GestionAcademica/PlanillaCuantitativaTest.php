@@ -101,7 +101,7 @@ class PlanillaCuantitativaTest extends TestCase
         $tabla('academico_escala_valoracion_nivel', fn (Blueprint $t) => [$t->integer('id_escala'), $t->integer('id_nivel_academico')]);
         $tabla('academico_boletin', fn (Blueprint $t) => [$t->integer('id_cierre'), $t->integer('id_estudiante'), $t->integer('id_periodo_academico'), $t->integer('id_curso'), $t->text('datos'), $t->timestamps()]);
         $tabla('academico_cierre_periodo', fn (Blueprint $t) => [$t->integer('id_curso'), $t->integer('id_periodo_academico'), $t->integer('id_usuario'), $t->dateTime('fecha')->nullable()]);
-        $tabla('academico_sistema_evaluacion_componente', fn (Blueprint $t) => $t->integer('minimo_notas')->nullable());
+        $tabla('academico_sistema_evaluacion_componente', fn (Blueprint $t) => [$t->string('nombre')->nullable(), $t->integer('minimo_notas')->nullable()]);
         $tabla('academico_planilla_cuantitativa', fn (Blueprint $t) => [
             $t->integer('id_curso'), $t->integer('id_asignatura'), $t->integer('id_periodo_academico'), $t->integer('id_sistema'), $t->text('configuracion'), $t->timestamps(),
         ]);
@@ -133,7 +133,8 @@ class PlanillaCuantitativaTest extends TestCase
             ['id_user' => self::E1, 'nombre' => 'Ana', 'apellido' => 'Arias', 'id_curso' => self::CURSO, 'estado' => 'activo', 'perfil' => 2],
             ['id_user' => self::E2, 'nombre' => 'Beto', 'apellido' => 'Bravo', 'id_curso' => self::CURSO, 'estado' => 'activo', 'perfil' => 2],
         ]);
-        DB::table('nivel_academico')->insert(['id' => 1, 'nombre' => 'Media', 'metodo_calificacion' => 'CUANTITATIVA', 'id_sistema_evaluacion' => 1]);
+        // Sin sistema vivo (su tabla la crea la prueba que lo usa): la planilla trae su configuración.
+        DB::table('nivel_academico')->insert(['id' => 1, 'nombre' => 'Media', 'metodo_calificacion' => 'CUANTITATIVA', 'id_sistema_evaluacion' => null]);
         DB::table('academico_grado')->insert(['id' => 1, 'nombre' => 'Décimo']);
         DB::table('curso')->insert(['id' => self::CURSO, 'nombre' => 'Décimo A', 'id_nivel' => 1, 'id_grado' => 1, 'activo' => true]);
         DB::table('periodo_academico')->insert(['id' => self::PERIODO, 'nombre' => 'Periodo', 'fecha_inicio' => now()->subMonth()->toDateString(), 'fecha_fin' => now()->addMonth()->toDateString()]);
@@ -272,7 +273,6 @@ class PlanillaCuantitativaTest extends TestCase
 
         // Sin parte cualitativa, el director escribe la observación y la asistencia del boletín en la vista numérica.
         DB::table('curso')->where('id', self::CURSO)->update(['id_director' => self::DOCENTE]);
-        DB::table('nivel_academico')->update(['id_sistema_evaluacion' => null]); // la leyenda viva no se prueba aquí (el esquema no tiene sistemas)
         $r = $notas->guardarObservaciones(self::DOCENTE, self::CURSO, self::PERIODO, [['id_estudiante' => self::E1, 'observacion' => 'Muy bien.']]);
         $this->assertFalse($r['error'], $r['message']);
         $r = $notas->guardarAsistenciaManual($coord, self::CURSO, self::PERIODO, [['id_estudiante' => self::E1, 'inasistencias' => 2, 'llegadas_tarde' => null]]);
@@ -350,7 +350,6 @@ class PlanillaCuantitativaTest extends TestCase
     public function test_cerrar_el_nivel_salta_el_curso_sin_notas_aunque_su_planilla_este_abierta(): void
     {
         Schema::create('academico_referente_plan', fn (Blueprint $t) => [$t->id(), $t->integer('id_grado'), $t->integer('id_periodo_academico'), $t->string('estado')]);
-        DB::table('nivel_academico')->update(['id_sistema_evaluacion' => null]); // la leyenda viva no se prueba aquí
         $coord = ['id' => self::DOCENTE, 'gestiona' => false, 'aprueba' => true, 'niveles' => null];
         $cerrar = fn () => app(NotasService::class)->cerrarNivel($coord, 1, self::PERIODO);
 
@@ -411,6 +410,7 @@ class PlanillaCuantitativaTest extends TestCase
             $t->id(), $t->integer('id_sistema'), $t->string('nombre'), $t->string('abreviatura')->nullable(), $t->decimal('porcentaje', 5, 2),
             $t->integer('minimo_notas')->nullable(), $t->text('notas_fijas')->nullable(), $t->integer('orden'), $t->boolean('activo'),
         ]);
+        DB::table('nivel_academico')->update(['id_sistema_evaluacion' => 1]);
         DB::table('academico_sistema_evaluacion')->insert(['id' => 1, 'nombre' => 'SIEE', 'nota_minima' => 1, 'nota_maxima' => 5, 'decimales' => 1, 'redondeo' => 'MITAD_ARRIBA', 'activo' => true]);
         DB::table('academico_escala_valoracion')->insert([['id' => 1, 'nombre' => 'Bajo'], ['id' => 2, 'nombre' => 'Alto']]);
         DB::table('academico_sistema_evaluacion_rango')->insert([['id_sistema' => 1, 'id_escala' => 1, 'desde' => 1], ['id_sistema' => 1, 'id_escala' => 2, 'desde' => 3]]);
@@ -425,6 +425,19 @@ class PlanillaCuantitativaTest extends TestCase
             return collect($r['data']['componentes'])->keyBy('id');
         };
 
+        // El docente la tenía abierta de antes: su primera nota ya se guarda con la configuración vigente.
+        $porcentaje = fn () => json_decode(DB::table('academico_planilla_cuantitativa')->value('configuracion'), true)['componentes'][0]['porcentaje'];
+        DB::beginTransaction();
+        $this->assertFalse($this->guardar([[self::E1, $this->a1, '4']])['error']);
+        $this->assertSame(7000, $porcentaje());
+        DB::rollBack();
+        // Igual con un ajuste de coordinación.
+        DB::beginTransaction();
+        $coord = ['id' => self::DOCENTE, 'gestiona' => false, 'aprueba' => true, 'niveles' => null];
+        $this->assertFalse($this->s->ajustar($coord, self::CURSO, self::PERIODO, self::ASIGNATURA, self::E1, '4', 'motivo')['error']);
+        $this->assertSame(7000, $porcentaje());
+        DB::rollBack();
+
         // Sin calificar: porcentajes y notas fijas nuevos; las columnas del docente siguen.
         $c = $abrir();
         $this->assertEquals([70, 30], [$c[1]['porcentaje'], $c[2]['porcentaje']]);
@@ -438,6 +451,26 @@ class PlanillaCuantitativaTest extends TestCase
         DB::table('academico_sistema_evaluacion_componente')->where('id', 1)->update(['porcentaje' => 60]);
         DB::table('academico_sistema_evaluacion_componente')->where('id', 2)->update(['porcentaje' => 40]);
         $this->assertEquals(70, $abrir()[1]['porcentaje']);
+
+        // Sin calificar de nuevo, el componente del docente pasa a fijo: se le avisa qué columnas se ocultaron.
+        DB::table('academico_nota_cuantitativa')->delete();
+        DB::table('academico_nota_cuantitativa_historial')->delete();
+        $ocultas = fn () => $this->s->planilla(self::DOCENTE, self::CURSO, self::PERIODO, self::ASIGNATURA)['data']['notas_ocultas'];
+        $this->assertSame([], $ocultas());
+        DB::table('academico_sistema_evaluacion_componente')->where('id', 1)->update(['notas_fijas' => '["Única"]']);
+        $this->assertSame([
+            ['descripcion' => 'Nota 1', 'componente' => 'Procesos'], ['descripcion' => 'Nota 2', 'componente' => 'Procesos'],
+        ], $ocultas());
+        // Si el componente vuelve a ser del docente, sus columnas reaparecen.
+        $fijas = fn (?string $notas) => DB::table('academico_sistema_evaluacion_componente')->where('id', 1)->update(['notas_fijas' => $notas]);
+        $fijas(null);
+        $this->assertSame([$this->a1, $this->a2], $abrir()[1]['actividades']->pluck('id')->all());
+        $this->assertSame([], $ocultas());
+        $fijas('["Única"]');
+        // El aviso se va al empezar a calificar.
+        $r = $this->guardar([[self::E1, $abrir()[1]['actividades'][0]['id'], '4']]);
+        $this->assertFalse($r['error'], $r['message']);
+        $this->assertSame([], $r['data']['notas_ocultas']);
     }
 
     /** El mensaje indica el único camino posible: escala y rangos se validan uno contra el otro. */
@@ -445,6 +478,7 @@ class PlanillaCuantitativaTest extends TestCase
     {
         Schema::create('academico_sistema_evaluacion', fn (Blueprint $t) => [$t->id(), $t->string('nombre')]);
         Schema::create('academico_sistema_evaluacion_rango', fn (Blueprint $t) => [$t->id(), $t->integer('id_sistema'), $t->integer('id_escala'), $t->decimal('desde', 6, 2)]);
+        DB::table('nivel_academico')->update(['id_sistema_evaluacion' => 1]);
         DB::table('academico_sistema_evaluacion')->insert(['id' => 1, 'nombre' => 'SIEE']);
         DB::table('academico_escala_valoracion')->insert(['nombre' => 'Superior', 'activo' => true]);
 

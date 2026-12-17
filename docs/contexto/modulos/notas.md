@@ -343,7 +343,8 @@ coordinación. **Aún no hay cierre ni boletín numéricos** (un curso solo cuan
   más nombres, siglas, colores y el mínimo de notas; `fotoConfiguracion`) y **sin columnas**. Cambiar
   después el sistema no la toca (salvo el **mínimo de notas**, que solo avisa y se lee del sistema vigente: fijarlo a mitad de periodo llega también a las planillas abiertas; auditoría 2026-12-04),
   **mientras tenga alguna calificación**: una que nunca se ha calificado (sin historial) toma la
-  configuración vigente al abrirla, en plazo y sin cierre (`actualizarSinCalificar`, 2026-12-17). Sin
+  configuración vigente al abrirla o al guardar su primera nota o ajuste, en plazo y sin cierre (`actualizarSinCalificar`, 2026-12-17). Si eso oculta
+  columnas que el docente creó, `notas_ocultas` las lista (desactivadas sin ninguna nota) hasta que califique. Sin
   sistema, o con uno que ya no cubre la escala del nivel, no se crea (fail-closed). Curso sin grado: no
   entra, como en lo cualitativo.
 - **Cierre y guardado a la vez** (2026-12-17): `guardarCierre` bloquea las planillas del curso antes de

@@ -268,5 +268,7 @@ No es la 73 ("Estudiantes" legacy, otorgada al Acudiente). Trabaja sobre
   (tipo de la pendiente).
 - Director de grupo, carnets (opción 146): `PUT /cursos/mi-curso/carnets/entregar` entrega con
   `CarnetService::entregar` solo los carnets de los estudiantes de su curso. Ver `carnets.md`.
+  **Sin uso desde el 2026-12-17**, igual que `GET /carnets/solicitudes/mi-curso` y los datos de carnet de
+  `mi-curso`: el frontend quitó los carnets de Mi curso.
 - Aviso de actas: al registrar actas, `ActasEstudianteService::avisarDirectores` manda un correo
   al director del curso actual de cada estudiante (después de responder; si falla, solo log).
