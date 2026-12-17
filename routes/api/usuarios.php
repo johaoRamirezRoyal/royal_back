@@ -18,7 +18,7 @@ Route::get('/perfiles', [UsuariosController::class, 'mostrarTodosPerfiles']);
 Route::get('/niveles', [UsuariosController::class, 'mostrarTodosNiveles']);
 Route::get('/niveles-academicos', [UsuariosController::class, 'mostrarTodosNivelesAcademicos']);
 
-Route::get('/select', [UsuariosController::class, 'usuariosSelectInventario'])->middleware('personal');
+Route::get('/select', [UsuariosController::class, 'usuariosSelectInventario'])->middleware(Permiso::ruta(Permiso::ELEGIR_RESPONSABLE));
 
 Route::get('/all/activos', [UsuariosController::class, 'mostrarTodosUsuariosActivos'])->middleware(Permiso::ruta([Permiso::COMPRAS_GESTION, Permiso::COMPRAS_VENTAS]));
 Route::get('/all/general', [UsuariosController::class, 'mostrarTodosUsuariosPaginado'])->middleware(Permiso::ruta([Permiso::USUARIOS, Permiso::BIBLIOTECA]));

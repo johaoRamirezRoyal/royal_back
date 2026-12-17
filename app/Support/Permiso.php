@@ -140,6 +140,11 @@ final class Permiso
         self::GESTION_ACADEMICA, self::LLEGADAS_TARDE,
     ];
 
+    /** Módulos que eligen un responsable en GET /usuarios/select (Inventario, Salones y Áreas comunes). */
+    public const ELEGIR_RESPONSABLE = [
+        self::INVENTARIO, self::SALONES, self::AREAS_COMUNES_ADMIN, self::AREAS_COMUNES_USO,
+    ];
+
     /**
      * Opciones que QUITAN capacidades en vez de darlas. Super Admin tiene todas las demás
      * (PermisosPerfil) pero no estas: con la 135, Observaciones lo dejaría en solo lectura;
