@@ -28,12 +28,16 @@ use Illuminate\Support\Facades\Storage;
 class FotosCursoService extends Service
 {
     public const CARPETA = 'fotos-curso';
+
     /** Tope de fotos de una publicación. */
     public const MAX_FOTOS = 20;
+
     /** Cuántas se suben al publicar; las demás, hasta MAX_FOTOS, se agregan después de a una (agregarFoto). */
     public const MAX_AL_PUBLICAR = 10;
+
     /** Publicaciones por página en la vista del docente. */
     public const POR_PAGINA = 10;
+
     public const LIMITE_BUSQUEDA = 30;
 
     /** Lo que trae cada publicación al listarla. */
@@ -48,8 +52,7 @@ class FotosCursoService extends Service
         private FileStorageService $archivos,
         private CargaAcademicaService $carga,
         private AnioEscolarServices $anios,
-    ) {
-    }
+    ) {}
 
     /**
      * Cursos donde puede publicar: los de su carga y el que dirige. Con la opción 174, todos los
@@ -136,9 +139,9 @@ class FotosCursoService extends Service
 
     /**
      * Publicaciones del año activo de un curso, la más reciente primero (vista del docente), de a
-     * POR_PAGINA: con muchas fotos al año, la página no las carga todas («Cargar más»).
+     * POR_PAGINA: con muchas fotos al año, la página no las carga todas («Cargar más»). `$texto` filtra como `coincide`.
      */
-    public function listar(int $idCurso, int $idUsuario, bool $moderador, int $pagina = 1): array
+    public function listar(int $idCurso, int $idUsuario, bool $moderador, int $pagina = 1, string $texto = ''): array
     {
         try {
             $anio = $this->anioActivo();
@@ -148,6 +151,7 @@ class FotosCursoService extends Service
 
             // Una de más para saber si hay otra página sin contar todas.
             $filas = $this->consulta($idCurso, $anio->id)
+                ->where($this->coincide($texto))
                 ->skip((max($pagina, 1) - 1) * self::POR_PAGINA)
                 ->take(self::POR_PAGINA + 1)
                 ->get();
@@ -160,11 +164,17 @@ class FotosCursoService extends Service
                 'puede_agregar' => $p->id_docente === $idUsuario,
             ])->values();
 
+            // Totales de lo que se está viendo: con búsqueda, solo las que coinciden.
+            $ids = PublicacionFotosCurso::where('id_anio_escolar', $anio->id)
+                ->whereIn('id', $this->delCurso($idCurso))
+                ->where($this->coincide($texto))
+                ->pluck('id');
+
             return ['error' => false, 'message' => 'Publicaciones obtenidas correctamente', 'data' => [
                 'publicaciones' => $data,
                 'hay_mas' => $filas->count() > self::POR_PAGINA,
-                'total_publicaciones' => PublicacionFotosCurso::where('id_anio_escolar', $anio->id)->whereIn('id', $this->delCurso($idCurso))->count(),
-                'total_fotos' => $this->totalFotos($idCurso, $anio->id),
+                'total_publicaciones' => $ids->count(),
+                'total_fotos' => FotoCurso::whereIn('id_publicacion', $ids)->count(),
             ]];
         } catch (Exception $e) {
             return $this->sendError($e, 'Error al obtener las publicaciones');
@@ -202,18 +212,8 @@ class FotosCursoService extends Service
             return collect();
         }
 
-        $like = '%' . addcslashes($texto, '%_\\') . '%';
-        $mes = self::MESES[mb_strtolower($texto)] ?? null;
-
         return $this->consulta($idCurso, $anio->id)
-            ->where(function ($q) use ($like, $mes) {
-                $q->where('descripcion', 'like', $like)
-                    ->orWhereHas('asignatura', fn ($a) => $a->where('nombre', 'like', $like))
-                    ->orWhereHas('docente', fn ($d) => $d->whereRaw("CONCAT(nombre, ' ', apellido) LIKE ?", [$like]));
-                if ($mes) {
-                    $q->orWhereMonth('fecha', $mes);
-                }
-            })
+            ->where($this->coincide($texto))
             ->take(self::LIMITE_BUSQUEDA)
             ->get()
             ->map(fn ($p) => $this->paraVista($p));
@@ -327,7 +327,7 @@ class FotosCursoService extends Service
         if ($publicacion->id_docente !== $idUsuario) {
             return ['error' => true, 'message' => 'Solo quien la publicó puede agregarle fotos', 'data' => null, 'status' => 403];
         }
-        $lleno = ['error' => true, 'message' => 'La publicación ya tiene ' . self::MAX_FOTOS . ' fotos, el máximo', 'data' => null, 'status' => 422];
+        $lleno = ['error' => true, 'message' => 'La publicación ya tiene '.self::MAX_FOTOS.' fotos, el máximo', 'data' => null, 'status' => 422];
         if ($publicacion->fotos_count >= self::MAX_FOTOS) {
             return $lleno; // sin subir el archivo
         }
@@ -433,6 +433,26 @@ class FotosCursoService extends Service
         }
     }
 
+    /** Condición de búsqueda: descripción, asignatura, docente o nombre del mes ("octubre"). Sin texto no filtra. */
+    private function coincide(string $texto): \Closure
+    {
+        $texto = trim($texto);
+        $like = '%'.addcslashes($texto, '%_\\').'%';
+        $mes = self::MESES[mb_strtolower($texto)] ?? null;
+
+        return function ($q) use ($texto, $like, $mes) {
+            if ($texto === '') {
+                return;
+            }
+            $q->where('descripcion', 'like', $like)
+                ->orWhereHas('asignatura', fn ($a) => $a->where('nombre', 'like', $like))
+                ->orWhereHas('docente', fn ($d) => $d->whereRaw("CONCAT(nombre, ' ', apellido) LIKE ?", [$like]));
+            if ($mes) {
+                $q->orWhereMonth('fecha', $mes);
+            }
+        };
+    }
+
     private function anioActivo(): ?object
     {
         return $this->anios->obtenerUltimoAnioEscolar()['data'] ?? null;
@@ -452,11 +472,6 @@ class FotosCursoService extends Service
     private function delCurso(int $idCurso): \Closure
     {
         return fn ($q) => $q->select('id_publicacion')->from('fotos_curso_publicacion_curso')->where('id_curso', $idCurso);
-    }
-
-    private function totalFotos(int $idCurso, int $idAnio): int
-    {
-        return FotoCurso::whereHas('publicacion', fn ($q) => $q->whereIn('id', $this->delCurso($idCurso))->where('id_anio_escolar', $idAnio))->count();
     }
 
     private function paraVista(PublicacionFotosCurso $p): array
