@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 /**
  * Planilla de notas numéricas de un curso, una asignatura y un periodo. `configuracion` es la foto
  * del sistema de evaluación al crearla (ver NotasCuantitativasService::fotoConfiguracion): cambiar
- * después el sistema no la toca.
+ * después el sistema no la toca si ya tiene calificaciones (ver actualizarSinCalificar).
  */
 class PlanillaCuantitativa extends Model
 {

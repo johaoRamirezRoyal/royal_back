@@ -366,6 +366,77 @@ class PlanillaCuantitativaTest extends TestCase
         $this->assertSame(2, DB::table('academico_boletin')->count());
     }
 
+    /** Un cierre que entra entre la validación y la escritura: ya con la planilla bloqueada, no se escribe nada. */
+    public function test_un_cierre_simultaneo_impide_guardar_notas_y_ajustes(): void
+    {
+        $coord = ['id' => self::DOCENTE, 'gestiona' => false, 'aprueba' => true, 'niveles' => null];
+        $acciones = [
+            fn () => $this->guardar([[self::E1, $this->a1, '4']]),
+            fn () => $this->s->crearActividades(self::DOCENTE, self::CURSO, self::PERIODO, self::ASIGNATURA, 1, [['descripcion' => 'Taller']]),
+            fn () => $this->s->quitarActividades(self::DOCENTE, self::CURSO, self::PERIODO, self::ASIGNATURA, [$this->a1]),
+            fn () => $this->s->ajustar($coord, self::CURSO, self::PERIODO, self::ASIGNATURA, self::E1, '4', 'motivo'),
+        ];
+        $armado = false;
+        DB::listen(function ($q) use (&$armado) {
+            // La consulta que bloquea la planilla es la primera dentro de la transacción.
+            if ($armado && DB::transactionLevel() > 0 && str_contains($q->sql, 'academico_planilla_cuantitativa')) {
+                $armado = false;
+                DB::table('academico_cierre_periodo')->insert(['id_curso' => self::CURSO, 'id_periodo_academico' => self::PERIODO, 'id_usuario' => self::DOCENTE]);
+            }
+        });
+
+        foreach ($acciones as $i => $accion) {
+            DB::table('academico_cierre_periodo')->delete();
+            $armado = true;
+            $r = $accion();
+            $this->assertFalse($armado, "acción {$i}: no bloqueó la planilla");
+            $this->assertTrue($r['error'], "acción {$i}");
+            $this->assertStringContainsString('ya cerró este periodo', $r['message']);
+        }
+        $this->assertSame(0, $this->historial());
+        $this->assertSame(3, DB::table('academico_actividad')->where('activo', true)->count());
+    }
+
+    public function test_al_abrir_una_planilla_sin_calificar_toma_la_configuracion_vigente(): void
+    {
+        Schema::create('academico_sistema_evaluacion', fn (Blueprint $t) => [
+            $t->id(), $t->string('nombre'), $t->decimal('nota_minima', 6, 2), $t->decimal('nota_maxima', 6, 2), $t->integer('decimales'), $t->string('redondeo'), $t->boolean('activo'),
+        ]);
+        Schema::create('academico_sistema_evaluacion_rango', fn (Blueprint $t) => [$t->id(), $t->integer('id_sistema'), $t->integer('id_escala'), $t->decimal('desde', 6, 2)]);
+        Schema::drop('academico_sistema_evaluacion_componente');
+        Schema::create('academico_sistema_evaluacion_componente', fn (Blueprint $t) => [
+            $t->id(), $t->integer('id_sistema'), $t->string('nombre'), $t->string('abreviatura')->nullable(), $t->decimal('porcentaje', 5, 2),
+            $t->integer('minimo_notas')->nullable(), $t->text('notas_fijas')->nullable(), $t->integer('orden'), $t->boolean('activo'),
+        ]);
+        DB::table('academico_sistema_evaluacion')->insert(['id' => 1, 'nombre' => 'SIEE', 'nota_minima' => 1, 'nota_maxima' => 5, 'decimales' => 1, 'redondeo' => 'MITAD_ARRIBA', 'activo' => true]);
+        DB::table('academico_escala_valoracion')->insert([['id' => 1, 'nombre' => 'Bajo'], ['id' => 2, 'nombre' => 'Alto']]);
+        DB::table('academico_sistema_evaluacion_rango')->insert([['id_sistema' => 1, 'id_escala' => 1, 'desde' => 1], ['id_sistema' => 1, 'id_escala' => 2, 'desde' => 3]]);
+        DB::table('academico_sistema_evaluacion_componente')->insert([
+            ['id' => 1, 'id_sistema' => 1, 'nombre' => 'Procesos', 'porcentaje' => 70, 'notas_fijas' => null, 'orden' => 1, 'activo' => true],
+            ['id' => 2, 'id_sistema' => 1, 'nombre' => 'Fija', 'porcentaje' => 30, 'notas_fijas' => '["Examen","Proyecto"]', 'orden' => 2, 'activo' => true],
+        ]);
+        $abrir = function () {
+            $r = $this->s->planilla(self::DOCENTE, self::CURSO, self::PERIODO, self::ASIGNATURA);
+            $this->assertFalse($r['error'], $r['message']);
+
+            return collect($r['data']['componentes'])->keyBy('id');
+        };
+
+        // Sin calificar: porcentajes y notas fijas nuevos; las columnas del docente siguen.
+        $c = $abrir();
+        $this->assertEquals([70, 30], [$c[1]['porcentaje'], $c[2]['porcentaje']]);
+        $this->assertSame([$this->a1, $this->a2], $c[1]['actividades']->pluck('id')->all());
+        $this->assertSame(['Examen', 'Proyecto'], $c[2]['actividades']->pluck('descripcion')->all());
+        // Abrir de nuevo sin cambios no la toca.
+        $this->assertEquals($c[2]['actividades'], $abrir()[2]['actividades']);
+
+        // Con una nota, la configuración queda fija.
+        $this->assertFalse($this->guardar([[self::E1, $this->a1, '4']])['error']);
+        DB::table('academico_sistema_evaluacion_componente')->where('id', 1)->update(['porcentaje' => 60]);
+        DB::table('academico_sistema_evaluacion_componente')->where('id', 2)->update(['porcentaje' => 40]);
+        $this->assertEquals(70, $abrir()[1]['porcentaje']);
+    }
+
     /** El mensaje indica el único camino posible: escala y rangos se validan uno contra el otro. */
     public function test_cambiar_la_escala_de_un_nivel_con_sistema_explica_como_hacerlo(): void
     {

@@ -1696,10 +1696,12 @@ class NotasService extends Service
         $fecha = now();
         // ponytail: un estudiante que se cambió de curso a mitad de periodo puede salir en los
         // dos cursos; su boletín es el del primero que se cierre (unique estudiante + periodo).
-        $yaTienen = Boletin::where('id_periodo_academico', $periodo->id)->pluck('id_estudiante')->flip();
-        $fotos = $this->fotosDelCurso($curso, $periodo, $fecha)->reject(fn ($f, $id) => $yaTienen->has($id));
-
-        DB::transaction(function () use ($actor, $curso, $periodo, $fecha, $fotos) {
+        $fotos = DB::transaction(function () use ($actor, $curso, $periodo, $fecha) {
+            // Primero el bloqueo: un guardado de notas numéricas en curso termina antes de la foto, y el
+            // que llegue después espera y ve el cierre.
+            NotasCuantitativasService::bloquearPlanillas($curso->id, $periodo->id);
+            $yaTienen = Boletin::where('id_periodo_academico', $periodo->id)->pluck('id_estudiante')->flip();
+            $fotos = $this->fotosDelCurso($curso, $periodo, $fecha)->reject(fn ($f, $id) => $yaTienen->has($id));
             $cierre = CierrePeriodo::create(['id_curso' => $curso->id, 'id_periodo_academico' => $periodo->id, 'id_usuario' => $actor['id'], 'fecha' => $fecha]);
             foreach ($fotos as $idEstudiante => $f) {
                 Boletin::create([
@@ -1707,6 +1709,8 @@ class NotasService extends Service
                     'id_curso' => $curso->id, 'datos' => $f['datos'],
                 ]);
             }
+
+            return $fotos;
         });
 
         return ['boletines' => $fotos->count(), 'sin_nota' => (int) $fotos->sum('sin_nota'), 'sin_definitiva' => (int) $fotos->sum('sin_definitiva')];

@@ -341,9 +341,15 @@ coordinación. **Aún no hay cierre ni boletín numéricos** (un curso solo cuan
   configuración de un periodo futuro; una planilla ya creada se sigue viendo en solo lectura),
   con la **foto de la configuración** del sistema del nivel en `configuracion` (enteros de `configDe`
   más nombres, siglas, colores y el mínimo de notas; `fotoConfiguracion`) y **sin columnas**. Cambiar
-  después el sistema no la toca (salvo el **mínimo de notas**, que solo avisa y se lee del sistema vigente: fijarlo a mitad de periodo llega también a las planillas abiertas; auditoría 2026-12-04). Sin
+  después el sistema no la toca (salvo el **mínimo de notas**, que solo avisa y se lee del sistema vigente: fijarlo a mitad de periodo llega también a las planillas abiertas; auditoría 2026-12-04),
+  **mientras tenga alguna calificación**: una que nunca se ha calificado (sin historial) toma la
+  configuración vigente al abrirla, en plazo y sin cierre (`actualizarSinCalificar`, 2026-12-17). Sin
   sistema, o con uno que ya no cubre la escala del nivel, no se crea (fail-closed). Curso sin grado: no
   entra, como en lo cualitativo.
+- **Cierre y guardado a la vez** (2026-12-17): `guardarCierre` bloquea las planillas del curso antes de
+  la foto (`bloquearPlanillas`), y guardar notas, crear o quitar columnas y ajustar bloquean la suya y
+  vuelven a mirar el cierre (`bloquearYErrorSiCerrado`). El bloqueo va primero en la transacción: si se
+  lee antes, MySQL puede responder con datos viejos. Solo cubre la parte numérica.
 - **Notas (columnas) del docente** (decisión 4 del colegio, 2026-12-03; `academico_actividad`):
   `crearActividades` / `editarActividad` / `quitarActividades` (`POST /planilla-cuantitativa/actividades`,
   `PUT …/actividades/{id}`, `POST …/actividades/quitar`; quitar una sola es un lote de una). Cada una es "Nota N" de un componente (N cuenta también

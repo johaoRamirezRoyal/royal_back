@@ -58,7 +58,7 @@ class NotasCuantitativasService extends Service
                     ? "«{$nombre}» aún no empieza: su planilla se abre cuando empiece el plazo para notas."
                     : "«{$nombre}» ya pasó su plazo para notas y esta asignatura no tiene notas numéricas en él."];
             }
-            $planilla ??= self::crearPlanilla($ctx['curso'], $idAsignatura, $idPeriodo);
+            $planilla = $planilla ? self::actualizarSinCalificar($planilla, $ctx) : self::crearPlanilla($ctx['curso'], $idAsignatura, $idPeriodo);
             if (is_array($planilla)) {
                 return $planilla;
             }
@@ -124,7 +124,9 @@ class NotasCuantitativasService extends Service
             $guardadas = DB::transaction(function () use ($cambios, $planilla, $idCurso, $idDocente) {
                 // Bloquea la planilla (como crear y quitar notas) y vuelve a mirar las columnas: si otro
                 // docente quitó una entre la validación y aquí, sus notas caerían en una columna que no cuenta.
-                PlanillaCuantitativa::whereKey($planilla->id)->lockForUpdate()->first(['id']);
+                if ($error = self::bloquearYErrorSiCerrado($planilla)) {
+                    return $error;
+                }
                 $idsActividad = array_values(array_unique(array_column($cambios, 1)));
                 if (Actividad::whereIn('id', $idsActividad)->where('activo', true)->count() !== count($idsActividad)) {
                     return null;
@@ -166,6 +168,9 @@ class NotasCuantitativasService extends Service
 
                 return count($historial);
             });
+            if (is_array($guardadas)) {
+                return $guardadas;
+            }
             if ($guardadas === null) {
                 return self::COLUMNA_CAMBIO;
             }
@@ -225,7 +230,9 @@ class NotasCuantitativasService extends Service
             $error = DB::transaction(function () use ($planilla, $idComponente, $notas) {
                 // Bloquea la planilla: dos creaciones a la vez se hacen una tras otra (el bloqueo de las
                 // filas del componente no cubre el caso de que aún no tenga ninguna).
-                PlanillaCuantitativa::whereKey($planilla->id)->lockForUpdate()->first(['id']);
+                if ($error = self::bloquearYErrorSiCerrado($planilla)) {
+                    return $error['message'];
+                }
                 $delComponente = Actividad::where('id_planilla', $planilla->id)->where('id_componente', $idComponente)->lockForUpdate()->get(['id', 'nombre', 'activo']);
                 $activas = $delComponente->where('activo', true)->count();
                 if ($activas + count($notas) > self::MAX_NOTAS) {
@@ -299,7 +306,9 @@ class NotasCuantitativasService extends Service
             // Con la planilla bloqueada (como guardar y crear): un guardado en curso termina antes, así
             // que "¿tiene notas?" no cambia entre la consulta y el borrado.
             $conNotas = DB::transaction(function () use ($ids, $planilla) {
-                PlanillaCuantitativa::whereKey($planilla->id)->lockForUpdate()->first(['id']);
+                if ($error = self::bloquearYErrorSiCerrado($planilla)) {
+                    return $error['message'];
+                }
                 $actividades = Actividad::where('id_planilla', $planilla->id)->where('activo', true)->whereIn('id', $ids)->get();
                 if (! $ids || $actividades->count() !== count($ids)) {
                     return count($ids) === 1 ? 'Esa nota no es de esta planilla o ya se quitó.' : 'No se quitó ninguna: una de las notas no es de esta planilla o ya se quitó.';
@@ -389,13 +398,9 @@ class NotasCuantitativasService extends Service
      */
     private static function crearPlanilla(Cursos $curso, int $idAsignatura, int $idPeriodo): PlanillaCuantitativa|array
     {
-        $nivel = $curso->nivel;
-        $sistema = $nivel?->id_sistema_evaluacion ? SistemaEvaluacion::with(['componentes', 'rangos'])->find($nivel->id_sistema_evaluacion) : null;
-        if (! $sistema || ! $sistema->activo) {
-            return ['error' => true, 'message' => "El nivel «{$nivel?->nombre}» no tiene un sistema de evaluación numérica. Coordinación lo asigna en Configuración académica → Método de calificación."];
-        }
-        if ($error = self::errorDeCobertura($sistema->rangos->pluck('id_escala')->all(), $nivel)) {
-            return ['error' => true, 'message' => "El sistema de evaluación del nivel no está completo: {$error}"];
+        $sistema = self::sistemaDelNivel($curso->nivel);
+        if (is_array($sistema)) {
+            return $sistema;
         }
 
         try {
@@ -405,16 +410,7 @@ class NotasCuantitativasService extends Service
                     'id_curso' => $curso->id, 'id_asignatura' => $idAsignatura, 'id_periodo_academico' => $idPeriodo,
                     'id_sistema' => $sistema->id, 'configuracion' => $foto,
                 ]);
-                // Los componentes con columnas fijas traen sus notas ya creadas (las define la institución).
-                $orden = 0;
-                foreach ($foto['componentes'] as $c) {
-                    foreach ($c['notas_fijas'] ?? [] as $i => $descripcion) {
-                        Actividad::create([
-                            'id_planilla' => $planilla->id, 'id_componente' => $c['id'],
-                            'nombre' => 'Nota '.($i + 1), 'descripcion' => $descripcion, 'orden' => ++$orden,
-                        ]);
-                    }
-                }
+                self::crearNotasFijas($planilla);
 
                 return $planilla;
             });
@@ -422,6 +418,84 @@ class NotasCuantitativasService extends Service
             // Otra petición la creó entre la búsqueda y el insert (unique curso + asignatura + periodo).
             return self::planillaDe($curso->id, $idAsignatura, $idPeriodo) ?? throw $e;
         }
+    }
+
+    /** El sistema con que califica el nivel, o el error si no tiene uno activo que cubra su escala. */
+    private static function sistemaDelNivel(?NivelAcademico $nivel): SistemaEvaluacion|array
+    {
+        $sistema = $nivel?->id_sistema_evaluacion ? SistemaEvaluacion::with(['componentes', 'rangos'])->find($nivel->id_sistema_evaluacion) : null;
+        if (! $sistema || ! $sistema->activo) {
+            return ['error' => true, 'message' => "El nivel «{$nivel?->nombre}» no tiene un sistema de evaluación numérica. Coordinación lo asigna en Configuración académica → Método de calificación."];
+        }
+        if ($error = self::errorDeCobertura($sistema->rangos->pluck('id_escala')->all(), $nivel)) {
+            return ['error' => true, 'message' => "El sistema de evaluación del nivel no está completo: {$error}"];
+        }
+
+        return $sistema;
+    }
+
+    /** Los componentes con columnas fijas traen sus notas ya creadas (las define la institución). */
+    private static function crearNotasFijas(PlanillaCuantitativa $planilla): void
+    {
+        $orden = 0;
+        foreach ($planilla->configuracion['componentes'] as $c) {
+            foreach ($c['notas_fijas'] ?? [] as $i => $descripcion) {
+                Actividad::create([
+                    'id_planilla' => $planilla->id, 'id_componente' => $c['id'],
+                    'nombre' => 'Nota '.($i + 1), 'descripcion' => $descripcion, 'orden' => ++$orden,
+                ]);
+            }
+        }
+    }
+
+    /**
+     * Al abrir una planilla que nunca se ha calificado (sin historial), en plazo y sin cierre, toma la
+     * configuración vigente del nivel: así una corrección del sistema llega a las que solo se abrieron.
+     * Con la primera nota o ajuste queda fija. Las notas fijas se crean de nuevo; las del docente se
+     * conservan, salvo las de un componente que ya no está o que pasó a ser fijo: se desactivan.
+     */
+    private static function actualizarSinCalificar(PlanillaCuantitativa $planilla, array $ctx): PlanillaCuantitativa
+    {
+        $sistema = NotasService::periodoEditable($ctx['periodo']) ? self::sistemaDelNivel($ctx['curso']->nivel) : null;
+        if (! $sistema instanceof SistemaEvaluacion) {
+            return $planilla;
+        }
+        $foto = self::fotoConfiguracion($sistema);
+        if ($planilla->configuracion == $foto) {
+            return $planilla;
+        }
+
+        return DB::transaction(function () use ($planilla, $sistema, $foto) {
+            if (self::bloquearYErrorSiCerrado($planilla) || NotaCuantitativaHistorial::where('id_planilla', $planilla->id)->exists()) {
+                return $planilla;
+            }
+            $planilla->refresh();
+            $fijas = fn (array $config) => collect($config['componentes'])->filter(fn ($c) => ! empty($c['notas_fijas']))->pluck('id');
+            $delDocente = collect($foto['componentes'])->pluck('id')->diff($fijas($foto));
+            Actividad::where('id_planilla', $planilla->id)->whereIn('id_componente', $fijas($planilla->configuracion))->delete();
+            Actividad::where('id_planilla', $planilla->id)->whereNotIn('id_componente', $delDocente)->update(['activo' => false]);
+            $planilla->update(['id_sistema' => $sistema->id, 'configuracion' => $foto]);
+            self::crearNotasFijas($planilla);
+
+            return $planilla;
+        });
+    }
+
+    /** Bloquea las planillas de un curso en un periodo hasta el fin de la transacción (la usa el cierre). */
+    public static function bloquearPlanillas(int $idCurso, int $idPeriodo): void
+    {
+        PlanillaCuantitativa::where('id_curso', $idCurso)->where('id_periodo_academico', $idPeriodo)->lockForUpdate()->get(['id']);
+    }
+
+    /**
+     * Dentro de una transacción y antes de leer nada: bloquea la planilla y vuelve a mirar el cierre,
+     * que pudo ocurrir desde la primera validación.
+     */
+    private static function bloquearYErrorSiCerrado(PlanillaCuantitativa $planilla): ?array
+    {
+        PlanillaCuantitativa::whereKey($planilla->id)->lockForUpdate()->first(['id']);
+
+        return NotasService::errorSiCerrado($planilla->id_curso, $planilla->id_periodo_academico);
     }
 
     /**
@@ -791,6 +865,9 @@ class NotasCuantitativasService extends Service
 
             $nuevo = $valor === null ? null : CalculoCuantitativo::aCentesimas($valor);
             $mensaje = DB::transaction(function () use ($planilla, $idEstudiante, $nuevo, $motivo, $actor, $periodo) {
+                if ($error = self::bloquearYErrorSiCerrado($planilla)) {
+                    return $error;
+                }
                 $ajuste = DefinitivaAjuste::where('id_planilla', $planilla->id)->where('id_estudiante', $idEstudiante)->lockForUpdate()->first();
                 $antes = $ajuste ? CalculoCuantitativo::aCentesimas($ajuste->valor) : null;
                 if ($nuevo === null && ! $ajuste) {
@@ -812,6 +889,10 @@ class NotasCuantitativasService extends Service
 
                 return $nuevo === null ? 'Ajuste quitado: vuelve a valer la definitiva calculada' : 'Definitiva ajustada a '.CalculoCuantitativo::texto($nuevo);
             });
+
+            if (is_array($mensaje)) {
+                return $mensaje;
+            }
 
             return $mensaje === null
                 ? ['error' => true, 'message' => 'Ese estudiante no tiene un ajuste que quitar.']
