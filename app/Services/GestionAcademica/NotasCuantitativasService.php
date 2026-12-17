@@ -669,6 +669,25 @@ class NotasCuantitativasService extends Service
     }
 
     /**
+     * Cursos con algo calificado en el periodo: una nota en una columna activa o un ajuste de
+     * coordinación. Que exista la planilla no basta: se crea cuando el docente la abre.
+     *
+     * @param  \Illuminate\Support\Collection<int, int>  $idsCurso
+     * @return \Illuminate\Support\Collection<int, int> con los id_curso como llaves
+     */
+    public static function cursosConNotas(\Illuminate\Support\Collection $idsCurso, int $idPeriodo): \Illuminate\Support\Collection
+    {
+        return DB::table('academico_planilla_cuantitativa as p')
+            ->where('p.id_periodo_academico', $idPeriodo)->whereIn('p.id_curso', $idsCurso)
+            ->where(fn ($q) => $q
+                ->whereExists(fn ($q) => $q->from('academico_actividad as a')
+                    ->join('academico_nota_cuantitativa as n', 'n.id_actividad', '=', 'a.id')
+                    ->whereColumn('a.id_planilla', 'p.id')->where('a.activo', true))
+                ->orWhereExists(fn ($q) => $q->from('academico_definitiva_ajuste as d')->whereColumn('d.id_planilla', 'p.id')))
+            ->distinct()->pluck('p.id_curso')->flip();
+    }
+
+    /**
      * Lo numérico del boletín (el bloque `cuantitativa` de la foto del cierre), por estudiante: la leyenda
      * del sistema y, por asignatura, cada componente con su promedio, la definitiva que vale (el ajuste si
      * lo hay), la calculada y el desempeño. Todo sale de la configuración guardada en cada planilla, no
@@ -1041,7 +1060,7 @@ class NotasCuantitativasService extends Service
             $sistema = $sistemas->get($nivel->id_sistema_evaluacion);
             $error = self::errorDeCobertura($sistema?->rangos->pluck('id_escala')->all() ?? [], $nivel);
             if ($error) {
-                return "{$error} Ese nivel usa el sistema «".($sistema?->nombre ?? '—').'»: ajusta sus rangos en Evaluación cuantitativa antes de cambiar la escala.';
+                return "{$error} Ese nivel usa el sistema «".($sistema?->nombre ?? '—').'». Para cambiar la escala: 1) en Método de calificación, deja «Sin sistema» los niveles que lo usan; 2) cambia la escala y luego los rangos del sistema; 3) vuelve a asignarlo.';
             }
         }
 

@@ -329,19 +329,57 @@ class PlanillaCuantitativaTest extends TestCase
         $c = $curso($coord);
         $this->assertTrue($c['puede']);
         $this->assertNull($c['cierre']);
-        $this->assertSame([['texto' => '2 estudiantes sin observación general', 'bloquea' => false]], $c['pendientes']);
+        // La planilla abierta sin ninguna nota no cuenta como calificada: aviso, no bloqueo.
+        $sinNotas = ['texto' => 'Ninguna nota numérica en el periodo: el cierre del nivel lo salta', 'bloquea' => false];
+        $sinObservacion = ['texto' => '2 estudiantes sin observación general', 'bloquea' => false];
+        $this->assertSame([$sinNotas, $sinObservacion], $c['pendientes']);
+        $this->guardar([[self::E1, $this->a1, '4']]);
+        $this->assertSame([$sinObservacion], $curso($coord)['pendientes']);
         $this->assertFalse($curso(['aprueba' => false] + $coord)['puede']);
         $this->assertFalse($curso(['niveles' => [99]] + $coord)['puede'], '154 de otro nivel');
-
-        // Sin ninguna planilla: aviso (el cierre del nivel lo salta), no bloqueo.
-        DB::table('academico_planilla_cuantitativa')->update(['id_periodo_academico' => 999]);
-        $this->assertSame('Ninguna nota numérica en el periodo: el cierre del nivel lo salta', $curso($coord)['pendientes'][0]['texto']);
-        DB::table('academico_planilla_cuantitativa')->update(['id_periodo_academico' => self::PERIODO]);
 
         $this->assertFalse($notas->cerrar($coord, self::CURSO, self::PERIODO)['error']);
         $c = $curso($coord);
         $this->assertSame(2, $c['cierre']['boletines']);
         $this->assertSame([], $c['pendientes']);
+    }
+
+    public function test_cerrar_el_nivel_salta_el_curso_sin_notas_aunque_su_planilla_este_abierta(): void
+    {
+        Schema::create('academico_referente_plan', fn (Blueprint $t) => [$t->id(), $t->integer('id_grado'), $t->integer('id_periodo_academico'), $t->string('estado')]);
+        DB::table('nivel_academico')->update(['id_sistema_evaluacion' => null]); // la leyenda viva no se prueba aquí
+        $coord = ['id' => self::DOCENTE, 'gestiona' => false, 'aprueba' => true, 'niveles' => null];
+        $cerrar = fn () => app(\App\Services\GestionAcademica\NotasService::class)->cerrarNivel($coord, 1, self::PERIODO);
+
+        $cerrar();
+        $this->assertSame(0, DB::table('academico_boletin')->count());
+
+        // Las notas de una columna quitada no cuentan.
+        $this->guardar([[self::E1, $this->a1, '4']]);
+        DB::table('academico_actividad')->where('id', $this->a1)->update(['activo' => false]);
+        $cerrar();
+        $this->assertSame(0, DB::table('academico_boletin')->count());
+
+        // Un ajuste de coordinación sí cuenta.
+        DB::table('academico_definitiva_ajuste')->insert(['id_planilla' => $this->planilla, 'id_estudiante' => self::E1, 'valor' => '4', 'motivo' => 'x', 'id_usuario' => self::DOCENTE]);
+        $this->assertFalse($cerrar()['error']);
+        $this->assertSame(2, DB::table('academico_boletin')->count());
+    }
+
+    /** El mensaje indica el único camino posible: escala y rangos se validan uno contra el otro. */
+    public function test_cambiar_la_escala_de_un_nivel_con_sistema_explica_como_hacerlo(): void
+    {
+        Schema::create('academico_sistema_evaluacion', fn (Blueprint $t) => [$t->id(), $t->string('nombre')]);
+        Schema::create('academico_sistema_evaluacion_rango', fn (Blueprint $t) => [$t->id(), $t->integer('id_sistema'), $t->integer('id_escala'), $t->decimal('desde', 6, 2)]);
+        DB::table('academico_sistema_evaluacion')->insert(['id' => 1, 'nombre' => 'SIEE']);
+        DB::table('academico_escala_valoracion')->insert(['nombre' => 'Superior', 'activo' => true]);
+
+        $error = NotasCuantitativasService::errorDeCoberturaDeNiveles(null);
+        $this->assertStringContainsString('«Superior»', $error);
+        $this->assertStringContainsString('deja «Sin sistema» los niveles que lo usan', $error);
+
+        DB::table('nivel_academico')->update(['id_sistema_evaluacion' => null]);
+        $this->assertNull(NotasCuantitativasService::errorDeCoberturaDeNiveles(null));
     }
 
     public function test_quitar_en_lote_desactiva_las_que_tienen_notas_y_borra_las_demas(): void

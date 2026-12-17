@@ -1848,9 +1848,8 @@ class NotasService extends Service
             }
             $cerradosAntes = CierrePeriodo::where('id_periodo_academico', $idPeriodo)->whereIn('id_curso', $cursos->pluck('id'))->pluck('id_curso')->flip();
             $aprobados = ReferentePlan::where('id_periodo_academico', $idPeriodo)->where('estado', ReferentePlan::APROBADO)->pluck('id_grado')->flip();
-            // Un curso solo numérico sin ninguna planilla no se cierra: nadie calificó (boletines vacíos).
-            $conPlanilla = DB::table('academico_planilla_cuantitativa')->where('id_periodo_academico', $idPeriodo)
-                ->whereIn('id_curso', $cursos->pluck('id'))->distinct()->pluck('id_curso')->flip();
+            // Un curso solo numérico sin ninguna nota no se cierra: nadie calificó (boletines vacíos).
+            $conNotas = NotasCuantitativasService::cursosConNotas($cursos->pluck('id'), $idPeriodo);
 
             $cerrados = $saltados = [];
             foreach ($cursos as $curso) {
@@ -1862,7 +1861,7 @@ class NotasService extends Service
                     $saltados[] = ['curso' => $curso->nombre, 'motivo' => "Los referentes de {$curso->grado?->nombre} no están aprobados"];
                     continue;
                 }
-                if (self::soloNumerico($curso) && ! $conPlanilla->has($curso->id)) {
+                if (self::soloNumerico($curso) && ! $conNotas->has($curso->id)) {
                     $saltados[] = ['curso' => $curso->nombre, 'motivo' => 'Sin notas numéricas en el periodo'];
                     continue;
                 }
@@ -2128,7 +2127,7 @@ class NotasService extends Service
     /** Boletines guardados de un curso en un periodo (vacío si no está cerrado), por apellido, y las firmas. */
     /**
      * Lo que le falta a cada curso sin cerrar, para el Registro de boletines. bloquea: el cierre lo
-     * rechaza (referentes sin aprobar); lo demás es aviso (un curso solo numérico sin planilla se
+     * rechaza (referentes sin aprobar); lo demás es aviso (un curso solo numérico sin notas se
      * puede cerrar solo, decisión 5, pero el cierre del nivel lo salta). Consultas fijas, no por curso.
      *
      * @return Collection<int, array<int, array{texto: string, bloquea: bool}>> por id_curso
@@ -2143,7 +2142,7 @@ class NotasService extends Service
         $aprobados = $cursos->contains(fn (Cursos $c) => self::conReferentes($c))
             ? ReferentePlan::where('id_periodo_academico', $idPeriodo)->where('estado', ReferentePlan::APROBADO)->pluck('id_grado')->flip()
             : collect();
-        $conPlanilla = ! $cursos->contains(fn (Cursos $c) => self::soloNumerico($c)) ? collect() : DB::table('academico_planilla_cuantitativa')->where('id_periodo_academico', $idPeriodo)->whereIn('id_curso', $ids)->distinct()->pluck('id_curso')->flip();
+        $conNotas = $cursos->contains(fn (Cursos $c) => self::soloNumerico($c)) ? NotasCuantitativasService::cursosConNotas($ids, $idPeriodo) : collect();
         // shortcut: cuenta los estudiantes que hoy están en el curso (no los que se cambiaron a mitad
         // de periodo, que sí salen en el boletín); para un aviso basta. Exacto: estudiantesDe por curso.
         $estudiantes = Usuario::whereIn('perfil', Perfil::idsDeTipo(TipoPerfil::ESTUDIANTE))->where('estado', 'activo')
@@ -2151,12 +2150,12 @@ class NotasService extends Service
         $observaciones = ObservacionGeneral::where('id_periodo_academico', $idPeriodo)->whereIn('id_curso', $ids)
             ->selectRaw('id_curso, count(*) as n')->groupBy('id_curso')->pluck('n', 'id_curso');
 
-        return $cursos->mapWithKeys(function (Cursos $c) use ($aprobados, $conPlanilla, $estudiantes, $observaciones) {
+        return $cursos->mapWithKeys(function (Cursos $c) use ($aprobados, $conNotas, $estudiantes, $observaciones) {
             $p = [];
             if (self::conReferentes($c) && ! $aprobados->has($c->id_grado)) {
                 $p[] = ['texto' => "Referentes de {$c->grado?->nombre} sin aprobar", 'bloquea' => true];
             }
-            if (self::soloNumerico($c) && ! $conPlanilla->has($c->id)) {
+            if (self::soloNumerico($c) && ! $conNotas->has($c->id)) {
                 $p[] = ['texto' => 'Ninguna nota numérica en el periodo: el cierre del nivel lo salta', 'bloquea' => false];
             }
             $faltan = max(0, (int) ($estudiantes[$c->id] ?? 0) - (int) ($observaciones[$c->id] ?? 0));

@@ -202,8 +202,8 @@ desempeños: academico_escala_valoracion ──< academico_escala_valoracion_niv
   `tipo: "CUANTITATIVA"` (`fotoCuantitativa`: ficha, asistencia y observación general, sin
   propósitos). Nivel **Ambas**: la foto de referentes (o descriptiva) más el bloque. **Decisión 5:** una
   asignatura sin definitiva no impide cerrar (el boletín pone "—"); el mensaje dice cuántas quedaron.
-  `cerrarNivel` incluye los cursos numéricos (`esCursoConNotas`) y salta los solo numéricos sin ninguna
-  planilla ("Sin notas numéricas en el periodo"); `registroBoletines` también los lista. La vista
+  `cerrarNivel` incluye los cursos numéricos (`esCursoConNotas`) y salta los solo numéricos sin ninguna nota: la
+  planilla se crea al abrirla y no cuenta ("Sin notas numéricas en el periodo"); `registroBoletines` también los lista. La vista
   numérica del curso (`GET /curso-cuantitativo`) trae `cierre` y `puede.cerrar` / `reabrir_cierre`
   (solo nivel Cuantitativa: en Ambas se cierra desde la vista de referentes). Prueba:
   `test_bloque_del_boletin` en `tests/Feature/GestionAcademica/PlanillaCuantitativaTest.php`.
@@ -317,6 +317,9 @@ coordinación. **Aún no hay cierre ni boletín numéricos** (un curso solo cuan
   movido de nivel), deshace y responde "No se guardó el desempeño. …". Se probó en una transacción
   deshecha: rechaza crear uno para el nivel, desactivarlo y quitarle el nivel; deja editar la
   descripción, crear uno general cuando el nivel tiene escala propia y cambiar niveles sin sistema.
+  Como escala y rangos se validan uno contra el otro, para cambiar la escala de un nivel con sistema
+  hay que dejar «Sin sistema» los niveles que lo usan, cambiar escala y rangos, y reasignarlo: lo dice
+  el mensaje.
 - **Equivalencia nacional** (`academico_escala_valoracion.equivalencia_nacional`: `SUPERIOR` | `ALTO` |
   `BASICO` | `BAJO`, nullable; Decreto 1290): del desempeño, no de una nota. Se edita en la escala.
 - **Motor** (`CalculoCuantitativo`, puro, test `CalculoCuantitativoTest`): todo en enteros (notas en
@@ -415,7 +418,7 @@ coordinación. **Aún no hay cierre ni boletín numéricos** (un curso solo cuan
 | `POST /cierre/nivel` `{ id_nivel, id_periodo }` | 154; el service exige ese nivel (con 99, cualquiera) |
 | `GET /boletines?id_curso&id_periodo` | como `GET /curso`: `{ boletines: [{ id_estudiante, datos }], firmas }` (las fotos del cierre, por apellido; vacío si no está cerrado). Con `vista_previa=1`: las que quedarían si se cerrara ahora (`fotosDelCurso`, lo mismo que guarda el cierre; no guarda nada); la vista previa tiene el mismo acceso (también 172/173 desde el Registro, decisión del colegio 2026-11-20) |
 | `GET /boletines/estudiante?id_estudiante` | ruta como `GET /curso`; `{ historial: [{ id_periodo, id_curso, periodo, curso, cerrado_at, datos }], firmas }` (lo más reciente primero) solo de los cursos que quien pide puede ver |
-| `GET /boletines/registro?id_anio&id_periodo` | 99, 152, 153, 154, 172, 173 (99/152/173 todos los cursos; 153/154/172 los de su nivel; `GET /boletines` acepta también 172 en su nivel y 173): `{ anios: [{ id, nombre, vigente }], id_anio, periodos, id_periodo, cursos: [{ id, nombre, grado, nivel, cierre: { fecha, usuario, boletines } \| null, puede, pendientes: [{ texto, bloquea }] }] }` — `registroBoletines` (2026-12-10: `puede` = 154 del nivel del curso, para cerrar o reabrir desde el registro con las rutas de cierre de siempre; `pendientes`, solo sin cerrar, de `pendientesDeCierre` con consultas fijas: referentes sin aprobar (`bloquea`), solo numérico sin planilla ("Ninguna nota numérica en el periodo: el cierre del nivel lo salta", aviso), estudiantes del curso sin observación general (aviso, cuenta los que hoy están en el curso)); incluye cursos cerrados que luego se desactivaron. Año (2026-11-23, `anioYPeriodo`, compartido con `/referentes/grados`): `id_anio`, o el del `id_periodo`, o el vigente; `anios` = los que tienen periodos; un periodo de otro año se cambia por el editable o el último del año; en un año que no es el vigente solo salen los cursos cerrados |
+| `GET /boletines/registro?id_anio&id_periodo` | 99, 152, 153, 154, 172, 173 (99/152/173 todos los cursos; 153/154/172 los de su nivel; `GET /boletines` acepta también 172 en su nivel y 173): `{ anios: [{ id, nombre, vigente }], id_anio, periodos, id_periodo, cursos: [{ id, nombre, grado, nivel, cierre: { fecha, usuario, boletines } \| null, puede, pendientes: [{ texto, bloquea }] }] }` — `registroBoletines` (2026-12-10: `puede` = 154 del nivel del curso, para cerrar o reabrir desde el registro con las rutas de cierre de siempre; `pendientes`, solo sin cerrar, de `pendientesDeCierre` con consultas fijas: referentes sin aprobar (`bloquea`), solo numérico sin notas ("Ninguna nota numérica en el periodo: el cierre del nivel lo salta", aviso), estudiantes del curso sin observación general (aviso, cuenta los que hoy están en el curso)); incluye cursos cerrados que luego se desactivaron. Año (2026-11-23, `anioYPeriodo`, compartido con `/referentes/grados`): `id_anio`, o el del `id_periodo`, o el vigente; `anios` = los que tienen periodos; un periodo de otro año se cambia por el editable o el último del año; en un año que no es el vigente solo salen los cursos cerrados |
 
 `firmas`: id_director → data URL PNG/JPEG de su firma activa («Mi firma», `Firma::contenidoActiva`,
 la misma que usa Inventario). No se guarda en la foto: es la que tenga al imprimir. Sin firma o si
