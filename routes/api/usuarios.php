@@ -20,7 +20,7 @@ Route::get('/niveles-academicos', [UsuariosController::class, 'mostrarTodosNivel
 
 Route::get('/select', [UsuariosController::class, 'usuariosSelectInventario'])->middleware('personal');
 
-Route::get('/all/activos', [UsuariosController::class, 'mostrarTodosUsuariosActivos'])->middleware('personal');
+Route::get('/all/activos', [UsuariosController::class, 'mostrarTodosUsuariosActivos'])->middleware(Permiso::ruta([Permiso::COMPRAS_GESTION, Permiso::COMPRAS_VENTAS]));
 Route::get('/all/general', [UsuariosController::class, 'mostrarTodosUsuariosPaginado'])->middleware('personal');
 Route::get('/', [UsuariosController::class, 'mostrarTodosUsuariosActivoPaginado'])->middleware('personal');
 Route::get('/all', [UsuariosController::class, 'mostrarTodosUsuarios'])->middleware('personal');

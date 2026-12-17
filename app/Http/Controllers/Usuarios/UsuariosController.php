@@ -64,9 +64,13 @@ class UsuariosController extends Controller
         return (int) $request->user()->perfil === Permiso::PERFIL_SUPER_ADMIN;
     }
 
-    // GET /usuarios
-    public function mostrarTodosUsuariosActivos()
+    // GET /usuarios/all/activos — select de responsable al agregar una compra al inventario
+    public function mostrarTodosUsuariosActivos(Request $request)
     {
+        if ($rechazo = $this->sinAcceso($request, Permiso::COMPRAS_GESTION, Permiso::COMPRAS_VENTAS)) {
+            return $rechazo;
+        }
+
         return response()->json(
             $this->service_usuarios->mostrarTodosUsuariosActivos(),
             200
@@ -129,7 +133,9 @@ class UsuariosController extends Controller
             $sort,
             $dir,
             $curso_filtro,
-            auth()->id()
+            auth()->id(),
+            // Teléfonos y correos de los acudientes: solo para la ficha de Enfermería.
+            conAcudientes: PermisosPerfil::tiene($request, Permiso::ENFERMERIA_ATENCIONES),
         );
 
         if ($response['error']) {

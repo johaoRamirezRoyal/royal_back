@@ -5,6 +5,7 @@ namespace Tests\Unit\Usuarios;
 use App\Http\Middleware\SoloPersonal;
 use App\Models\Usuarios\Perfil;
 use App\Models\Usuarios\Usuario;
+use App\Support\Permiso;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -44,10 +45,27 @@ class SoloPersonalTest extends TestCase
     {
         $sinRegla = collect(Route::getRoutes()->getRoutes())
             ->filter(fn ($r) => in_array('GET', $r->methods(), true) && preg_match('#^api/usuarios(/|$)#', $r->uri()))
-            ->reject(fn ($r) => in_array('personal', $r->gatherMiddleware(), true))
+            ->reject(fn ($r) => collect($r->gatherMiddleware())->contains(fn ($m) => $m === 'personal' || str_starts_with($m, 'permiso:')))
             ->map(fn ($r) => substr($r->uri(), 4))->sort()->values()->all();
 
-        // Lo propio y los catálogos. Una ruta nueva que entregue datos de usuarios lleva `personal`.
+        // Lo propio y los catálogos. Una ruta nueva que entregue datos de usuarios lleva `personal` o `permiso`.
         $this->assertSame(['usuarios/firma', 'usuarios/mis-permisos', 'usuarios/niveles', 'usuarios/niveles-academicos', 'usuarios/perfiles'], $sinRegla);
+    }
+
+    public static function opciones(): array
+    {
+        return [
+            'proveedores' => ['api/proveedores', [Permiso::PROVEEDORES]],
+            'select de proveedores' => ['api/proveedores/select', [Permiso::PROVEEDORES, Permiso::COMPRAS_GESTION, Permiso::COMPRAS_VENTAS]],
+            'usuarios activos' => ['api/usuarios/all/activos', [Permiso::COMPRAS_GESTION, Permiso::COMPRAS_VENTAS]],
+        ];
+    }
+
+    #[DataProvider('opciones')]
+    public function test_los_datos_de_compras_piden_su_opcion(string $uri, array $opciones): void
+    {
+        $ruta = collect(Route::getRoutes()->getRoutes())->first(fn ($r) => $r->uri() === $uri && in_array('GET', $r->methods(), true));
+
+        $this->assertContains(Permiso::ruta($opciones), $ruta->gatherMiddleware());
     }
 }

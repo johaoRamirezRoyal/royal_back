@@ -49,10 +49,7 @@ class UsuariosServices
 
     public function mostrarTodosUsuariosActivos()
     {
-        return DB::select("SELECT id_user, documento, CONCAT(nombre, ' ', apellido) AS nom_user, 
-                            correo, telefono, asignatura, user, perfil, estado, id_nivel, 
-                            id_curso, id_grupo, fechareg
-                            FROM usuarios WHERE estado = 'activo';");
+        return DB::select("SELECT id_user, CONCAT(nombre, ' ', apellido) AS nom_user FROM usuarios WHERE estado = 'activo';");
     }
 
     /**
@@ -255,7 +252,7 @@ class UsuariosServices
         }
     }
 
-    public function mostrarUsuariosPaginados(int $perPage, ?array $perfil_filtro, ?array $nivel_filtro, ?string $busqueda, ?string $estado = null, string $sort = 'nombre', string $dir = 'asc', ?array $curso_filtro = null, ?int $primeroId = null)
+    public function mostrarUsuariosPaginados(int $perPage, ?array $perfil_filtro, ?array $nivel_filtro, ?string $busqueda, ?string $estado = null, string $sort = 'nombre', string $dir = 'asc', ?array $curso_filtro = null, ?int $primeroId = null, bool $conAcudientes = false)
     {
         $sortable = ['nombre', 'apellido', 'documento', 'correo', 'perfil', 'estado'];
         $sort = in_array($sort, $sortable, true) ? $sort : 'nombre';
@@ -314,7 +311,10 @@ class UsuariosServices
                 ->whereNotIn('perfil', Perfil::idsDeTipo(TipoPerfil::PROVEEDOR, TipoPerfil::ACUDIENTE))
                 ->paginate((int) $perPage);
 
-            $this->adjuntarFotoYAcudientes($usuarios->getCollection());
+            $usuarios->each(fn ($usuario) => $usuario->foto = $usuario->foto_carnet);
+            if ($conAcudientes) {
+                $this->adjuntarAcudientes($usuarios->getCollection());
+            }
 
             return [
                 'error' => false,
@@ -464,10 +464,10 @@ class UsuariosServices
     }
 
     /**
-     * Agrega foto y acudientes a cada usuario con perfil estudiante (16) de la colección.
+     * Agrega los acudientes a cada usuario con perfil estudiante (16) de la colección.
      * No hay columna de parentesco en estudiantes_padres, por lo que ese dato siempre viaja null.
      */
-    private function adjuntarFotoYAcudientes($usuarios): void
+    private function adjuntarAcudientes($usuarios): void
     {
         $perfilesEstudiante = Perfil::idsDeTipo(TipoPerfil::ESTUDIANTE);
         $idsEstudiantes = $usuarios->whereIn('perfil', $perfilesEstudiante)->pluck('id_user');
@@ -480,8 +480,6 @@ class UsuariosServices
             ->groupBy('id_estudiante');
 
         foreach ($usuarios as $usuario) {
-            $usuario->foto = $usuario->foto_carnet;
-
             if (! in_array((int) $usuario->perfil, $perfilesEstudiante, true)) {
                 $usuario->acudientes = null;
 

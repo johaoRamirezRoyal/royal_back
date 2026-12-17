@@ -193,5 +193,6 @@ con `--aplicar`.
 `system:general` **no** significa «personal del colegio»: los acudientes (portal para padres) y los estudiantes también
 tienen esa sesión. Una ruta que entregue datos de otros usuarios y no exija una opción lleva al menos el middleware
 `personal` (`SoloPersonal`, desde 2026-12-17): responde 403 a acudientes y estudiantes, salvo en su propia ficha
-(`/usuarios/{id}`). `SoloPersonalTest` falla si una ruta GET nueva de `/usuarios` no lo lleva. Pendiente: pedir además
-una opción por módulo en `/usuarios/paginados`, `/all/activos` y las demás (hoy las ve cualquier trabajador).
+(`/usuarios/{id}`). `SoloPersonalTest` falla si una ruta GET nueva de `/usuarios` no lo lleva. 
+`/usuarios/paginados` solo trae los acudientes de cada estudiante (teléfono y correo) a quien tiene la 57 (Enfermería).
+Pendiente: pedir además una opción por módulo en `/usuarios/paginados` y las demás (hoy las ve cualquier trabajador).
