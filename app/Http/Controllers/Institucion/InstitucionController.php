@@ -420,6 +420,10 @@ class InstitucionController extends Controller
             ->orderByDesc('created_at')
             ->get(['id', 'idioma', 'datos', 'documento_url', 'created_at']);
 
+        // Esta sesión no es auth:api (FirmarArchivosPrivados no la toca) y el portal solo usa
+        // documento_url para saber si hay PDF: nunca la firma de una carta guardada antes.
+        $cartas->each(fn ($c) => $c->documento_url = $c->documento_url ? ArchivosPrivados::sinFirma($c->documento_url) : null);
+
         return $this->success('Cartas obtenidas', $cartas);
     }
 

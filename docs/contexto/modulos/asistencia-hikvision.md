@@ -91,7 +91,11 @@ solo deja pasar las IPs de las terminales y cambia `database.default` al colegio
   llegaron a las 14:04 y, con la hora del servidor, todos quedaron tarde (con correo), las
   entradas se volvieron salidas y el debounce descartó marcaciones reales.
   - Se cae a la hora del servidor (warning en el log) solo si `dateTime` falta o no se
-    lee, va más de 5 min adelantada o tiene más de 7 días.
+    lee, va más de 5 min adelantada o tiene más de 365 días (`DIAS_RELOJ_REINICIADO`: reloj
+    de la terminal reiniciado, el evento es en vivo).
+  - **Un evento de entre 7 y 365 días se descarta** (warning "Evento descartado"): es una
+    terminal que estuvo apagada o sin red. Hasta el 2026-12-09 se registraba con la hora del
+    servidor, como una entrada falsa de hoy que podía disparar un aviso de tardanza.
   - `fechareg` sigue siendo la hora de llegada: la diferencia con `hora_asistencia` es el
     atraso (no se loguea aparte).
   - **Reenvíos**: un evento con el mismo `serialNo` de la misma terminal (`macAddress`)
@@ -102,45 +106,97 @@ solo deja pasar las IPs de las terminales y cambia `database.default` al colegio
   - Es idempotente por alumno y día. Se asume que el estudiante marca una sola vez.
   - Corre en `app()->terminating()`, después de responder a la terminal: el correo y el
     WhatsApp al acudiente la hacían esperar, y la terminal reenviaba el evento.
-- **Trabajadores** (perfiles fuera de `PERFILES_EXCLUIDOS_ASISTENCIA = [16, 17, 28, 6]`,
+- **Trabajadores** (perfiles cuyo tipo no está en `TIPOS_EXCLUIDOS_ASISTENCIA`: estudiante,
+  proveedor, egresado, acudiente;
   `AsistenciaGestionService::registrarMarcacion`), con un debounce de 15 s por usuario
   medido con la hora del evento (ventanas fijas), para el doble reconocimiento:
   - **La entrada es la marcación MÁS TEMPRANA del día**, no la primera en llegar: una que
     llegue después pero sea anterior la reemplaza, y la entrada vieja sigue como marcación
-    (puede ser la salida). La primera en crear la fila dispara el aviso de tardanza.
+    (puede ser la salida). La primera en crear la fila deja el aviso de tardanza
+    `pendiente`; si ya se había enviado y la nueva entrada es a tiempo, se manda la
+    corrección (ver "Aviso de llegada tarde de trabajadores").
     Test: `tests/Feature/Hikvision/MarcacionAtrasadaTest.php`.
   - Toda marcación posterior se guarda en `asistencia_gestion_marcaciones` (no hay
     endpoint que la muestre, a propósito).
-  - **La salida es la ÚLTIMA marcación** desde `hora_minima_salida`. El `UPDATE` solo
-    reemplaza una salida anterior, así que un evento desordenado no la retrocede.
-  - Si una marcación real reemplaza la salida automática de `asistencia:cerrar-vencidas`,
-    se borra su observación (`OBSERVACION_SALIDA_AUTOMATICA`).
-- Las trazas quedan en `laravel.log` con el prefijo `[hikvision-notification]`.
+  - **La salida es la ÚLTIMA marcación** desde `hora_minima_salida`, la del horario del
+    **día de la marcación** (no el de hoy: importa con eventos que llegan días después). El
+    `UPDATE` solo reemplaza una salida anterior, así que un evento desordenado no la
+    retrocede.
+  - La salida automática de `asistencia:cerrar-vencidas` la reemplaza **cualquier**
+    marcación real, aunque sea anterior (salió a las 15:00, el evento llegó tarde y el cierre
+    ya había puesto las 16:00). En el mismo `UPDATE` se borra su observación
+    (`OBSERVACION_SALIDA_AUTOMATICA`).
+  - El cierre automático no toca una fila cuya entrada es a la hora de salida esperada o
+    después (turno de tarde, un evento): la salida quedaría antes de la entrada. Se queda
+    abierta.
+- Las trazas del webhook (prefijo `[hikvision-notification]`) **no van a `laravel.log`**: van
+  a `storage/logs/terminales/<colegio>/terminales-AAAA-MM-DD.log` (`App\Support\LogTerminales`).
+  `<colegio>` es la carpeta de la base que eligió el middleware (`mysql` → `royal`; las
+  demás, su connection). Lo de antes de saber el colegio (petición rechazada por IP, IP de
+  varios colegios) va a `terminales/sin-colegio/`. Retención: canal `terminales` de
+  `config/logging.php` (`LOG_TERMINALES_DAYS`, 30 días); `logs-laravel:limpiar` los archiva
+  en `historial/terminales/<colegio>/` y los borra al vencer. Los errores de los services
+  (p. ej. `sendError` de `registrarMarcacion`) siguen en `laravel.log`.
 
 ## `GET /asistencia-gestion`
 
 - Filtros: `fecha`, `fecha_desde`/`fecha_hasta`, `id_nivel` (por `usuarios.id_nivel`),
   `id_usuario`, `hora_desde`/`hora_hasta` y `per_page`.
+- Buscador y orden de la tabla del reporte (`filterApiBase` en el frontend): `s` busca por
+  palabras, y cada una debe estar en el nombre, el apellido o el documento ("perez ana"
+  encuentra a Ana Pérez; tildes y mayúsculas las resuelve la intercalación de `usuarios`,
+  `latin1_swedish_ci`). `sort` acepta solo `ORDENES_LISTADO` (`id_user` = por nombre,
+  `fecha_asistencia`, `puntualidad` = por hora de entrada) y `dir` asc/desc; otro valor da 422.
+  Hasta el 2026-12-09 el request descartaba `s`, `sort` y `dir`: la tabla filtraba solo la
+  página visible y, como el nombre viene dentro de `usuario`, buscar un nombre la vaciaba.
 - **Solo con `fecha` exacta** devuelve `faltantes` (con `ultima_llegada`) y `resumen`.
 - Cada fila trae `estado`, `puntualidad`, `es_tardanza` y `usuario.grupo`
   (`hikvisionattendanceService::grupoDePerfil()`: tipo de perfil y opción 171; ver
   `docs/contexto/permisos.md`).
 - Otros endpoints: `POST /manual`, `DELETE /`, `GET /grafica*`, `GET /qr/token` y
-  `POST /qr/marcar`. `POST /`, `/resumen`, `/ultimos-registros` y
+  `POST /qr/marcar`. `DELETE /` y `PUT /{id}` (observación) piden la opción 63 en la ruta;
+  sin ella, `GET /grafica*` solo devuelve los datos propios (como el listado).
+  `GET /grafica/top-tardanzas` cuenta con `esTardanza()` (las franjas del horario), no con
+  la hora límite de los estudiantes. `POST /`, `/resumen`, `/ultimos-registros` y
   `/grafica/promedio-por-usuario` se eliminaron el 2026-10-22 por no tener consumidor;
   están en git.
 
 ## Aviso de llegada tarde de trabajadores
 
-`notificarLlegadaTarde()` corre en `app()->terminating()`. Su configuración está en la
-fila única `configuracion_asistencia`:
+Su configuración está en la fila única `configuracion_asistencia`:
 - `notificar_llegada_tarde` es el interruptor maestro (apagado por defecto).
 - `notificar_llegada_tarde_trabajador` avisa también al propio trabajador.
-- `notificar_recursos_humanos` avisa al perfil 8 (todo el colegio).
-- `notificar_coordinador_nivel` avisa al perfil 26 del mismo `id_nivel`.
+- `notificar_recursos_humanos` avisa a los perfiles con la opción de aviso de llegadas
+  tarde (`Permiso::AVISO_LLEGADAS_TARDE_TRABAJADORES`, todo el colegio).
+- `notificar_coordinador_nivel` avisa a los perfiles con `Permiso::COORDINACION_NIVEL` del
+  mismo `id_nivel` y, si el trabajador es de los niveles 1 o 6, a Dirección administrativa.
 
 Los dos últimos reemplazaron un selector libre de perfiles. Hay un tope de
 `MAX_DESTINATARIOS_LLEGADA_TARDE = 30`.
+
+- **El aviso espera unos minutos** (desde 2026-12-09): al crear una entrada tarde, la fila
+  queda con `correo_llegada_tarde = 'pendiente'`. `asistencia:avisar-llegadas-tarde` (cada
+  minuto, todos los colegios) envía las que llevan `MINUTOS_ESPERA_AVISO_LLEGADA_TARDE = 5`
+  min (por `fechareg`), relee la entrada y, si ya no es tardanza o se apagó el aviso, deja
+  el estado en `null` sin enviar nada. Motivo: con dos terminales (o terminal y QR), una sin
+  red manda después una marcación anterior que deja la entrada a tiempo. **Sin el scheduler
+  corriendo, ningún aviso sale**: se quedan en `pendiente`, y pasados
+  `MINUTOS_MAXIMOS_ATRASO_AVISO` (2 h) se marcan `atrasado` sin enviarse. El bloqueo de
+  `withoutOverlapping` vence a los 10 min (por defecto son 24 h).
+- **Corrección** (desde 2026-12-09): si la marcación anterior llega después de enviado el
+  aviso (`enviado`) y la entrada deja de ser tardanza, `registrarMarcacion` manda, después de
+  responder, "Corrección: tu llegada no fue tarde" al trabajador y "Corrección de llegada
+  tarde" a los mismos destinatarios de la configuración actual, y deja `corregido`. Si un
+  correo falla, el estado vuelve a `enviado`. Una entrada que sigue siendo tarde aunque se
+  adelante (07:40 → 07:30) no se corrige. Si la marcación llega justo mientras el comando
+  envía el aviso, el comando mismo manda la corrección al terminar.
+- **Nada sale dos veces**: el comando reclama cada aviso antes de enviarlo (pone
+  `correo_llegada_tarde_at` con un `UPDATE` que solo funciona si sigue `pendiente` y sin
+  fecha), porque con el correo lento una corrida puede durar más que el bloqueo de 10 min y
+  arrancar otra sobre los mismos pendientes. La corrección se reclama igual (`enviado` →
+  `corregido`). Un aviso reclamado cuyo proceso murió pasa a `atrasado` a las 2 h.
+- `AsistenciaGestion::horarioAplicable` guarda los horarios en caché por conexión: los
+  comandos con `EnCadaColegio` recorren todas las bases en un mismo proceso.
 
 - **Marcación atrasada** (desde 2026-11-09): si una marcación de la terminal (`QR = 0`) llegó
   más de `MINUTOS_MAXIMOS_ATRASO_AVISO = 120` min después de hecha (`fechareg` frente a

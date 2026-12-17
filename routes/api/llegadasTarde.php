@@ -16,14 +16,14 @@ use App\Support\Permiso;
  *   }
  * Opción 99 o 101.
  */
-Route::post('/', [LlegadasTardeController::class, 'agregarLlegadaTarde'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, 101]));
+Route::post('/', [LlegadasTardeController::class, 'agregarLlegadaTarde'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::LLEGADAS_TARDE]));
 
 /**
  * POST /api/llegadas-tarde/escanear   Body: { "documento": "1234567890" }
  * Estación de portería: el carnet trae el documento en código de barras. Opción 99 o 101.
  * data.estado: "registrada" | "ya_registrada" | "a_tiempo" (este último no guarda nada).
  */
-Route::post('/escanear', [LlegadasTardeController::class, 'escanearCarnet'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, 101]));
+Route::post('/escanear', [LlegadasTardeController::class, 'escanearCarnet'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::LLEGADAS_TARDE]));
 
 /**
  * GET /api/llegadas-tarde

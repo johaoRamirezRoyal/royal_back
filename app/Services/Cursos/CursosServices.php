@@ -3,20 +3,18 @@
 namespace App\Services\Cursos;
 
 use App\Enums\TipoPerfil;
-use App\Models\Usuarios\Perfil;
 use App\Models\Areas\Cursos;
 use App\Models\Areas\Grado;
 use App\Models\Usuarios\NivelAcademico;
+use App\Models\Usuarios\Perfil;
 use App\Models\Usuarios\Usuario;
 use App\Services\AnioEscolar\AnioEscolarServices;
-use App\Support\Permiso;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class CursosServices
 {
-
     public function __construct(
         private AnioEscolarServices $anios,
     ) {}
@@ -94,7 +92,7 @@ class CursosServices
     public function guardarNivelAcademico(string $nombre, ?int $id = null, ?array $niveles = null): array
     {
         try {
-            $nivel = $id ? NivelAcademico::find($id) : new NivelAcademico();
+            $nivel = $id ? NivelAcademico::find($id) : new NivelAcademico;
             if (! $nivel) {
                 return ['error' => true, 'message' => 'No se encontró el nivel académico', 'status' => 404];
             }
@@ -115,7 +113,7 @@ class CursosServices
     public function guardarGrado(array $data, ?int $id = null): array
     {
         try {
-            $grado = $id ? Grado::find($id) : new Grado();
+            $grado = $id ? Grado::find($id) : new Grado;
             if (! $grado) {
                 return ['error' => true, 'message' => 'No se encontró el grado', 'status' => 404];
             }
@@ -129,9 +127,9 @@ class CursosServices
                     ? Cursos::where('id_grado', $grado->id)->update(['id_nivel' => $grado->id_nivel_academico])
                     : 0;
             });
-            $aviso = $movidos ? " y {$movidos} " . ($movidos === 1 ? 'curso pasó' : 'cursos pasaron') . ' a su nuevo nivel' : '';
+            $aviso = $movidos ? " y {$movidos} ".($movidos === 1 ? 'curso pasó' : 'cursos pasaron').' a su nuevo nivel' : '';
 
-            return ['error' => false, 'message' => ($id ? 'Grado actualizado' : 'Grado creado') . $aviso, 'data' => $grado];
+            return ['error' => false, 'message' => ($id ? 'Grado actualizado' : 'Grado creado').$aviso, 'data' => $grado];
         } catch (Throwable $e) {
             return ['error' => true, 'message' => $e->getMessage()];
         }
@@ -184,11 +182,40 @@ class CursosServices
                 ->where('estado', 'activo')]);
     }
 
-    public function listar(?string $s, ?string $estado, int $perPage): array
+    /** Filtra por ids; el 0 significa "sin asignar" (columna NULL). */
+    private function enIdsOSinAsignar($query, string $columna, array $ids)
+    {
+        return $query->where(fn ($q) => $q->whereIn($columna, array_filter($ids))
+            ->when(in_array(0, $ids, true), fn ($w) => $w->orWhereNull($columna)));
+    }
+
+    /** Usuarios que dirigen al menos un curso (sin duplicados), tomados de curso.id_director. */
+    public function directores(): array
+    {
+        try {
+            $directores = Usuario::whereIn('id_user', Cursos::whereNotNull('id_director')->select('id_director'))
+                ->orderByRaw('TRIM(nombre)') // legacy: hay nombres con espacios al inicio
+                ->get(['id_user', 'nombre', 'apellido']);
+
+            return ['error' => false, 'message' => 'Directores obtenidos correctamente', 'data' => $directores];
+        } catch (Throwable $e) {
+            return ['error' => true, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * @param  int[]  $idNiveles
+     * @param  int[]  $idGrados
+     * @param  int[]  $idDirectores
+     */
+    public function listar(?string $s, ?string $estado, int $perPage, array $idNiveles = [], array $idGrados = [], array $idDirectores = []): array
     {
         try {
             $paginator = $this->query()
                 ->when($s, fn ($q) => $q->where('nombre', 'like', "%{$s}%"))
+                ->when($idNiveles, fn ($q) => $q->whereIn('id_nivel', $idNiveles))
+                ->when($idGrados, fn ($q) => $this->enIdsOSinAsignar($q, 'id_grado', $idGrados))
+                ->when($idDirectores, fn ($q) => $this->enIdsOSinAsignar($q, 'id_director', $idDirectores))
                 ->when($estado === 'activo', fn ($q) => $q->where('activo', 1))
                 ->when($estado === 'inactivo', fn ($q) => $q->where('activo', 0))
                 ->orderByRaw('id_nivel IS NULL, id_nivel') // sin nivel (p. ej. "Egresado") al final
@@ -226,7 +253,7 @@ class CursosServices
                 'id_log' => $idLog,
             ]);
 
-            return ['error' => false, 'message' => 'Curso creado correctamente' . $this->avisoReasignado($deCurso), 'data' => $curso];
+            return ['error' => false, 'message' => 'Curso creado correctamente'.$this->avisoReasignado($deCurso), 'data' => $curso];
         } catch (Throwable $e) {
             return ['error' => true, 'message' => $e->getMessage()];
         }
@@ -254,7 +281,7 @@ class CursosServices
                 'id_log' => $idLog,
             ]);
 
-            return ['error' => false, 'message' => 'Curso actualizado correctamente' . $this->avisoReasignado($deCurso), 'data' => $curso];
+            return ['error' => false, 'message' => 'Curso actualizado correctamente'.$this->avisoReasignado($deCurso), 'data' => $curso];
         } catch (Throwable $e) {
             return ['error' => true, 'message' => $e->getMessage()];
         }

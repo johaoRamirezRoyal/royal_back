@@ -25,7 +25,8 @@ Comunes.
 Un proveedor es un `Usuario` con `perfil=17`; `proveedor_detalle`, `proveedor_documento`,
 `proveedor_contactos` y `proveedor_banco` usan `id_proveedor = id_user`.
 
-- Sin gate: `GET /proveedores`, `/select` (solo activos) y `/tipos-documento`.
+- `GET /proveedores` (con teléfonos y correos) y `/tipos-documento` piden la 61; `/select` (id y nombre de los activos),
+  61, 104 o 105. El select de responsable (`GET /usuarios/all/activos`: id y nombre), 104 o 105.
 - Opción 61: el detalle, el CRUD (crea el usuario con perfil 17 más su detalle), el
   estado, los documentos (`FileStorageService`, en `proveedores/documentos`; en producción es
   el disco `cloudinary` y la carpeta es privada), los contactos y los bancos.
@@ -68,8 +69,8 @@ inicial 0 ─ aprobar (coordinador/admin) → 1 + crea `solicitudes` en 0
 - Una solicitud cerrada, en devolución o en stock (2, 3, 4) conserva su estado al editarla.
 
 `verificar-entrega`: la `decision` (`cerrar`/`devolucion`) la elige el usuario, no se
-deduce. `VerificarEntregaRequest::after()` rechaza `cerrar` si algún rubro es `No` y
-`devolucion` sin ninguna observación (test en `tests/Unit/ProcesoCompra`).
+deduce. Se puede cerrar aunque algún rubro no cumpla (desde 2026-12-15);
+`VerificarEntregaRequest::after()` rechaza `devolucion` sin ninguna observación (test en `tests/Unit/ProcesoCompra`).
 
 Correos (fuera de la transacción, no bloqueantes): al crear → coordinadores del nivel; al
 verificar la entrega → solicitante + coordinadores. Los dos llevan además el grupo
@@ -86,7 +87,7 @@ crea la fila final; `asignar-proveedor` la crea si falta
 | Sesión | `POST /solicitudes`, `GET /mias`, `POST /{id}/cancelar` |
 | Perfil (bandeja) | `GET /solicitudes`, `POST /{id}/aprobar`, `POST /{id}/rechazar-inicial` |
 | 60 | `GET /{id}`, `POST /{id}/verificar`, `PUT /{id}/aplazar`, `PUT /{id}/rechazar`, `POST /{id}/agregar-inventario` |
-| 104 | `GET /seguimiento` (filtros de nivel y perfil solo para 1/2), `POST /{id}/asignar-proveedor` (multipart con `cotizacion_doc`), `POST /{id}/disponible-stock`, `POST /{id}/anular`, `POST /{id}/enviar-orden` (multipart: `asunto`, `mensaje` HTML del editor Tiptap del frontend, `destinatarios[]`, `cc[]` (máx. 5, libres), `incluir[]` (`productos`, `justificacion`, `datos_generales`), `adjuntar_pdf` y `orden_pdf` (el PDF lo genera el frontend; obligatorio si `adjuntar_pdf`). Se envía con `OrdenCompraMail` sin guardar registro. Los destinatarios tienen que ser `correo`/`correo_comercial` del proveedor en BD (si no, 422); el `mensaje` se sanea con `App\Support\HtmlCorreoSanitizer` (lista blanca de formato básico) y los bloques de datos se arman en el service desde la BD, nunca del body (el cálculo de productos replica `OrdenCompraPDF.ts`). Solo en estado 1 o 3, con todos los productos con cantidad y precio > 0; si no, 422. El grupo `COMPRAS_VENTAS` va como contacto en el cuerpo y como responder-a), `POST /{id}/vista-previa-orden` (mismo body sin PDF; devuelve `data.html`, el render del mismo `OrdenCompraMail`) |
+| 104 | `GET /seguimiento` (filtros de nivel y perfil solo para 1/2), `POST /{id}/asignar-proveedor` (multipart con `cotizacion_doc`), `POST /{id}/disponible-stock`, `POST /{id}/anular`, `POST /{id}/enviar-orden` (multipart: `asunto`, `mensaje` HTML del editor Tiptap del frontend, `destinatarios[]`, `cc[]` (máx. 5, libres), `incluir[]` (`productos`, `justificacion`, `datos_generales`), `adjuntar_pdf` y `orden_pdf` (el PDF lo genera el frontend; obligatorio si `adjuntar_pdf`). Se envía con `OrdenCompraMail` sin guardar registro. Los destinatarios tienen que ser `correo`/`correo_comercial` del proveedor en BD (si no, 422); el `mensaje` se sanea con `App\Support\HtmlCorreoSanitizer` (lista blanca de formato básico) y los bloques de datos se arman en el service desde la BD, nunca del body (el cálculo de productos replica `OrdenCompraPDF.ts`). Solo en estado 1 o 3, con todos los productos con cantidad > 0 (el precio puede ser 0); si no, 422. El grupo `COMPRAS_VENTAS` va como contacto en el cuerpo y como responder-a), `POST /{id}/vista-previa-orden` (mismo body sin PDF; devuelve `data.html`, el render del mismo `OrdenCompraMail`) |
 | 105 | `POST /{id}/verificar-entrega` (multipart con `factura_doc`) |
 
 - Las cotizaciones y facturas van a la **raíz** del disco de uploads

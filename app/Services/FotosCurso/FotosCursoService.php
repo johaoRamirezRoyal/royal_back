@@ -5,12 +5,12 @@ namespace App\Services\FotosCurso;
 use App\Models\FotosCurso\FotoCurso;
 use App\Models\FotosCurso\PublicacionFotosCurso;
 use App\Services\AnioEscolar\AnioEscolarServices;
+use App\Services\Cloudinary\CloudinaryUploadsAdapter;
 use App\Services\FileStorageService;
 use App\Services\GestionAcademica\CargaAcademicaService;
 use App\Services\Service;
 use Carbon\Carbon;
 use Exception;
-use App\Services\Cloudinary\CloudinaryUploadsAdapter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -28,23 +28,20 @@ use Illuminate\Support\Facades\Storage;
 class FotosCursoService extends Service
 {
     public const CARPETA = 'fotos-curso';
-    public const MAX_FOTOS = 10;
+
+    /** Tope de fotos de una publicación. */
+    public const MAX_FOTOS = 20;
+
+    /** Cuántas se suben al publicar; las demás, hasta MAX_FOTOS, se agregan después de a una (agregarFoto). */
+    public const MAX_AL_PUBLICAR = 10;
+
     /** Publicaciones por página en la vista del docente. */
     public const POR_PAGINA = 10;
+
     public const LIMITE_BUSQUEDA = 30;
 
     /** Lo que trae cada publicación al listarla. */
     private const RELACIONES = ['fotos', 'cursos:id,nombre', 'asignatura:id,nombre', 'docente:id_user,nombre,apellido'];
-
-    /**
-     * Transformaciones de Cloudinary por uso: miniatura cuadrada (listas, calendario y novedad),
-     * media (carrusel, 232px al doble) y grande (visor). f_auto/q_auto: WebP/AVIF y peso justo.
-     */
-    private const TAMANOS = [
-        'miniatura' => 'w_256,h_256,c_fill,f_auto,q_auto',
-        'media' => 'w_512,c_limit,f_auto,q_auto',
-        'grande' => 'w_1600,c_limit,f_auto,q_auto',
-    ];
 
     private const MESES = [
         'enero' => 1, 'febrero' => 2, 'marzo' => 3, 'abril' => 4, 'mayo' => 5, 'junio' => 6, 'julio' => 7,
@@ -55,8 +52,7 @@ class FotosCursoService extends Service
         private FileStorageService $archivos,
         private CargaAcademicaService $carga,
         private AnioEscolarServices $anios,
-    ) {
-    }
+    ) {}
 
     /**
      * Cursos donde puede publicar: los de su carga y el que dirige. Con la opción 174, todos los
@@ -143,9 +139,9 @@ class FotosCursoService extends Service
 
     /**
      * Publicaciones del año activo de un curso, la más reciente primero (vista del docente), de a
-     * POR_PAGINA: con muchas fotos al año, la página no las carga todas («Cargar más»).
+     * POR_PAGINA: con muchas fotos al año, la página no las carga todas («Cargar más»). `$texto` filtra como `coincide`.
      */
-    public function listar(int $idCurso, int $idUsuario, bool $moderador, int $pagina = 1): array
+    public function listar(int $idCurso, int $idUsuario, bool $moderador, int $pagina = 1, string $texto = ''): array
     {
         try {
             $anio = $this->anioActivo();
@@ -155,6 +151,7 @@ class FotosCursoService extends Service
 
             // Una de más para saber si hay otra página sin contar todas.
             $filas = $this->consulta($idCurso, $anio->id)
+                ->where($this->coincide($texto))
                 ->skip((max($pagina, 1) - 1) * self::POR_PAGINA)
                 ->take(self::POR_PAGINA + 1)
                 ->get();
@@ -163,13 +160,21 @@ class FotosCursoService extends Service
                 ...$this->paraVista($p),
                 // El autor siempre; el moderador, cualquiera.
                 'puede_borrar' => $moderador || $p->id_docente === $idUsuario,
+                // Agregar fotos después (de a una): solo el autor.
+                'puede_agregar' => $p->id_docente === $idUsuario,
             ])->values();
+
+            // Totales de lo que se está viendo: con búsqueda, solo las que coinciden.
+            $ids = PublicacionFotosCurso::where('id_anio_escolar', $anio->id)
+                ->whereIn('id', $this->delCurso($idCurso))
+                ->where($this->coincide($texto))
+                ->pluck('id');
 
             return ['error' => false, 'message' => 'Publicaciones obtenidas correctamente', 'data' => [
                 'publicaciones' => $data,
                 'hay_mas' => $filas->count() > self::POR_PAGINA,
-                'total_publicaciones' => PublicacionFotosCurso::where('id_anio_escolar', $anio->id)->whereIn('id', $this->delCurso($idCurso))->count(),
-                'total_fotos' => $this->totalFotos($idCurso, $anio->id),
+                'total_publicaciones' => $ids->count(),
+                'total_fotos' => FotoCurso::whereIn('id_publicacion', $ids)->count(),
             ]];
         } catch (Exception $e) {
             return $this->sendError($e, 'Error al obtener las publicaciones');
@@ -207,18 +212,8 @@ class FotosCursoService extends Service
             return collect();
         }
 
-        $like = '%' . addcslashes($texto, '%_\\') . '%';
-        $mes = self::MESES[mb_strtolower($texto)] ?? null;
-
         return $this->consulta($idCurso, $anio->id)
-            ->where(function ($q) use ($like, $mes) {
-                $q->where('descripcion', 'like', $like)
-                    ->orWhereHas('asignatura', fn ($a) => $a->where('nombre', 'like', $like))
-                    ->orWhereHas('docente', fn ($d) => $d->whereRaw("CONCAT(nombre, ' ', apellido) LIKE ?", [$like]));
-                if ($mes) {
-                    $q->orWhereMonth('fecha', $mes);
-                }
-            })
+            ->where($this->coincide($texto))
             ->take(self::LIMITE_BUSQUEDA)
             ->get()
             ->map(fn ($p) => $this->paraVista($p));
@@ -256,7 +251,7 @@ class FotosCursoService extends Service
             'dias' => $dias->map(fn ($d) => [
                 'fecha' => (string) $d->fecha,
                 'total' => (int) $d->total,
-                'portada' => ($r = $portadas->get($d->ultima)?->ruta) ? ['ruta' => $r, 'urls' => $this->urls($r, ['miniatura'])] : null,
+                'portada' => ($r = $portadas->get($d->ultima)?->ruta) ? ['ruta' => $r] : null,
             ])->values(),
             'total' => (int) $dias->sum('total'),
         ];
@@ -310,12 +305,109 @@ class FotosCursoService extends Service
             return [
                 'error' => false,
                 'message' => count($rutas) === 1 ? 'Foto publicada' : 'Fotos publicadas',
-                'data' => [...$this->paraVista($publicacion->load(self::RELACIONES)), 'puede_borrar' => true],
+                'data' => [...$this->paraVista($publicacion->load(self::RELACIONES)), 'puede_borrar' => true, 'puede_agregar' => true],
             ];
         } catch (Exception $e) {
             $this->borrarArchivos($rutas);
 
             return $this->sendError($e, 'Error al publicar las fotos');
+        }
+    }
+
+    /**
+     * Agrega una foto a una publicación ya hecha (solo el autor), hasta MAX_FOTOS. El conteo se
+     * hace con la publicación bloqueada: dos subidas al mismo tiempo no pasan del tope.
+     */
+    public function agregarFoto(int $id, UploadedFile $foto, int $idUsuario): array
+    {
+        $publicacion = PublicacionFotosCurso::withCount('fotos')->find($id);
+        if (! $publicacion) {
+            return ['error' => true, 'message' => 'La publicación no existe', 'data' => null, 'status' => 404];
+        }
+        if ($publicacion->id_docente !== $idUsuario) {
+            return ['error' => true, 'message' => 'Solo quien la publicó puede agregarle fotos', 'data' => null, 'status' => 403];
+        }
+        $lleno = ['error' => true, 'message' => 'La publicación ya tiene '.self::MAX_FOTOS.' fotos, el máximo', 'data' => null, 'status' => 422];
+        if ($publicacion->fotos_count >= self::MAX_FOTOS) {
+            return $lleno; // sin subir el archivo
+        }
+
+        $ruta = null;
+        try {
+            $ruta = $this->archivos->uploadFile($foto, self::CARPETA)['ruta'];
+
+            $agregada = DB::transaction(function () use ($id, $ruta) {
+                PublicacionFotosCurso::whereKey($id)->lockForUpdate()->first();
+                $fotos = FotoCurso::where('id_publicacion', $id);
+                if ($fotos->count() >= self::MAX_FOTOS) {
+                    return false;
+                }
+                FotoCurso::create(['id_publicacion' => $id, 'ruta' => $ruta, 'orden' => (int) $fotos->max('orden') + 1]);
+
+                return true;
+            });
+
+            if (! $agregada) {
+                $this->borrarArchivos([$ruta]);
+
+                return $lleno;
+            }
+
+            return [
+                'error' => false,
+                'message' => 'Foto agregada',
+                'data' => [...$this->paraVista($publicacion->load(self::RELACIONES)), 'puede_borrar' => true, 'puede_agregar' => true],
+            ];
+        } catch (Exception $e) {
+            if ($ruta) {
+                $this->borrarArchivos([$ruta]);
+            }
+
+            return $this->sendError($e, 'Error al agregar la foto');
+        }
+    }
+
+    /**
+     * Borra una foto de una publicación (el autor o la 174). La última no: para eso se borra la
+     * publicación. Devuelve la publicación actualizada.
+     */
+    public function eliminarFoto(int $id, int $idFoto, int $idUsuario, bool $moderador): array
+    {
+        try {
+            $publicacion = PublicacionFotosCurso::find($id);
+            $foto = $publicacion ? FotoCurso::where('id_publicacion', $id)->find($idFoto) : null;
+            if (! $foto) {
+                return ['error' => true, 'message' => 'La foto no existe', 'data' => null, 'status' => 404];
+            }
+            if (! $moderador && $publicacion->id_docente !== $idUsuario) {
+                return ['error' => true, 'message' => 'Solo quien la publicó puede borrar sus fotos', 'data' => null, 'status' => 403];
+            }
+
+            $borrada = DB::transaction(function () use ($id, $foto) {
+                PublicacionFotosCurso::whereKey($id)->lockForUpdate()->first();
+                if (FotoCurso::where('id_publicacion', $id)->count() <= 1) {
+                    return false;
+                }
+                $foto->delete();
+
+                return true;
+            });
+            if (! $borrada) {
+                return ['error' => true, 'message' => 'Es la única foto: para quitarla, borra la publicación', 'data' => null, 'status' => 422];
+            }
+            $this->borrarArchivos([$foto->ruta]);
+
+            return [
+                'error' => false,
+                'message' => 'Foto borrada',
+                'data' => [
+                    ...$this->paraVista($publicacion->load(self::RELACIONES)),
+                    'puede_borrar' => true,
+                    'puede_agregar' => $publicacion->id_docente === $idUsuario,
+                ],
+            ];
+        } catch (Exception $e) {
+            return $this->sendError($e, 'Error al borrar la foto');
         }
     }
 
@@ -341,6 +433,26 @@ class FotosCursoService extends Service
         }
     }
 
+    /** Condición de búsqueda: descripción, asignatura, docente o nombre del mes ("octubre"). Sin texto no filtra. */
+    private function coincide(string $texto): \Closure
+    {
+        $texto = trim($texto);
+        $like = '%'.addcslashes($texto, '%_\\').'%';
+        $mes = self::MESES[mb_strtolower($texto)] ?? null;
+
+        return function ($q) use ($texto, $like, $mes) {
+            if ($texto === '') {
+                return;
+            }
+            $q->where('descripcion', 'like', $like)
+                ->orWhereHas('asignatura', fn ($a) => $a->where('nombre', 'like', $like))
+                ->orWhereHas('docente', fn ($d) => $d->whereRaw("CONCAT(nombre, ' ', apellido) LIKE ?", [$like]));
+            if ($mes) {
+                $q->orWhereMonth('fecha', $mes);
+            }
+        };
+    }
+
     private function anioActivo(): ?object
     {
         return $this->anios->obtenerUltimoAnioEscolar()['data'] ?? null;
@@ -362,11 +474,6 @@ class FotosCursoService extends Service
         return fn ($q) => $q->select('id_publicacion')->from('fotos_curso_publicacion_curso')->where('id_curso', $idCurso);
     }
 
-    private function totalFotos(int $idCurso, int $idAnio): int
-    {
-        return FotoCurso::whereHas('publicacion', fn ($q) => $q->whereIn('id', $this->delCurso($idCurso))->where('id_anio_escolar', $idAnio))->count();
-    }
-
     private function paraVista(PublicacionFotosCurso $p): array
     {
         return [
@@ -379,38 +486,24 @@ class FotosCursoService extends Service
             'cursos' => $p->cursos->sortBy('nombre')->map(fn ($c) => ['id' => (int) $c->id, 'nombre' => $c->nombre])->values(),
             // Separados: el frontend los formatea con nombrePersona (mayúsculas, apellido ".").
             'docente' => $p->docente ? ['nombre' => $p->docente->nombre, 'apellido' => $p->docente->apellido] : null,
-            'fotos' => $p->fotos->map(fn (FotoCurso $f) => ['id' => $f->id, 'ruta' => $f->ruta, 'urls' => $this->urls($f->ruta)])->values(),
+            'fotos' => $p->fotos->map(fn (FotoCurso $f) => ['id' => $f->id, 'ruta' => $f->ruta])->values(),
         ];
     }
 
     /**
-     * URLs firmadas del CDN para cada tamaño (TAMANOS), si el disco es Cloudinary: el navegador
-     * las pide directo a Cloudinary y las guarda en caché, sin pasar por Laravel (con
-     * /api/public/{ruta} cada miniatura era una petición a PHP con 302 y sin caché). Son fotos
-     * (ArchivosPrivados::esFoto), que ya van firmadas en las listas. null en un disco local: el
-     * frontend usa /api/public/{ruta}?w= (publicFileUrl).
-     *
-     * @param  string[]|null  $solo  tamaños a firmar (todos si es null)
+     * Fuera de la transacción: si el disco falla, solo se registra (la BD ya quedó bien). También
+     * borra sus miniaturas de la caché del servidor (CacheFotosCurso), con la misma clave con que
+     * se guardaron; sin la fila la autorización ya las negaba, esto libera el disco.
      */
-    private function urls(string $ruta, ?array $solo = null): ?array
-    {
-        $adapter = Storage::disk(config('filesystems.uploads_disk', 'public'))->getAdapter();
-        if (! $adapter instanceof CloudinaryUploadsAdapter) {
-            return null;
-        }
-
-        $urls = [];
-        foreach ($solo ? array_intersect_key(self::TAMANOS, array_flip($solo)) : self::TAMANOS as $tamano => $transformacion) {
-            $urls[$tamano] = $adapter->recurso($ruta, $transformacion)[2];
-        }
-
-        return $urls;
-    }
-
-    /** Fuera de la transacción: si el disco falla, solo se registra (la BD ya quedó bien). */
     private function borrarArchivos(array $rutas): void
     {
+        $adapter = Storage::disk(config('filesystems.uploads_disk', 'public'))->getAdapter();
+
         foreach ($rutas as $ruta) {
+            if ($adapter instanceof CloudinaryUploadsAdapter) {
+                CacheFotosCurso::olvidar($adapter->recurso($ruta)[0]);
+            }
+
             try {
                 $this->archivos->eliminar($ruta);
             } catch (Exception $e) {

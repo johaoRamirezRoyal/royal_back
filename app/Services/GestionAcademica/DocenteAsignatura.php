@@ -60,13 +60,6 @@ class DocenteAsignatura extends Service
                 ->orderBy('nombre')
                 ->paginate($perpage);
 
-            if ($docentes->isEmpty()) {
-                return [
-                    'error' => true,
-                    'message' => 'No se encontraron docentes asignados.',
-                    'data' => []
-                ];
-            }
             return [
                 'error' => false,
                 'message' => "Se han obtenido las asignaturas de los docentes.",

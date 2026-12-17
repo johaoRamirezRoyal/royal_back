@@ -51,6 +51,8 @@ Route::delete('/opciones/{idOpcion}', [EvaluacionesController::class, 'eliminarO
 
 // ─── Respuestas ───────────────────────────────────────────
 Route::post('/{idEvaluacion}/responder', [EvaluacionesController::class, 'enviarRespuesta'])->middleware(Permiso::ruta([Permiso::EVALUACIONES_ADMIN, Permiso::EVALUACIONES_REALIZAR]));
+Route::put('/{idEvaluacion}/responder/borrador', [EvaluacionesController::class, 'guardarBorrador'])->middleware(Permiso::ruta([Permiso::EVALUACIONES_ADMIN, Permiso::EVALUACIONES_REALIZAR]));
+Route::get('/{idEvaluacion}/responder/borrador', [EvaluacionesController::class, 'obtenerBorrador'])->middleware(Permiso::ruta([Permiso::EVALUACIONES_ADMIN, Permiso::EVALUACIONES_REALIZAR]));
 Route::get('/{idEvaluacion}/respuestas', [EvaluacionesController::class, 'listarRespuestas'])->middleware(Permiso::ruta([Permiso::EVALUACIONES_ADMIN, Permiso::EVALUACIONES_RESULTADOS, Permiso::EVALUACIONES_REALIZAR]));
 Route::get('/respuestas/{idRespuesta}', [EvaluacionesController::class, 'obtenerRespuesta']);
 Route::put('/respuestas/{idRespuesta}', [EvaluacionesController::class, 'actualizarRespuesta'])->middleware(Permiso::ruta([Permiso::EVALUACIONES_ADMIN, Permiso::EVALUACIONES_REALIZAR]));

@@ -109,7 +109,10 @@ class DocenteHorarioService extends Service
                     'nombre' => $curso->nombre,
                     'nivel' => $curso->nivel ? ['id' => $curso->nivel->id, 'nombre' => $curso->nivel->nombre] : null,
                     'esquema' => $esquema ? ['id' => $esquema->id, 'nombre' => $esquema->nombre] : null,
-                    'asignaturas' => $asignaturasDocente->map(function ($da) use ($curso, $cargasExistentes, $horariosPorCarga) {
+                    // Sin las desactivadas en ese curso: reservar() las rechaza.
+                    'asignaturas' => $asignaturasDocente->reject(
+                        fn ($da) => ! ($cargasExistentes->get("{$curso->id}-{$da->id}")->activo ?? true)
+                    )->map(function ($da) use ($curso, $cargasExistentes, $horariosPorCarga) {
                         $carga = $cargasExistentes->get("{$curso->id}-{$da->id}");
                         $horario = $carga ? $horariosPorCarga->get($carga->id) : null;
 
@@ -130,7 +133,7 @@ class DocenteHorarioService extends Service
                         ];
                     })->values(),
                 ];
-            })->values();
+            })->filter(fn ($curso) => $curso['asignaturas']->isNotEmpty())->values();
 
             return [
                 'error' => false,
@@ -218,7 +221,10 @@ class DocenteHorarioService extends Service
 
             $carga = CargaAcademica::with('docenteAsignatura')->find($resultadoCarga['data']['id']);
 
-            $errorDisponibilidad = $this->horarioClaseService->franjaDisponibleParaCarga($franja, $carga);
+            // Reservar sobre una carga desactivada guardaría un bloque que nadie ve.
+            $errorDisponibilidad = $carga->activo
+                ? $this->horarioClaseService->franjaDisponibleParaCarga($franja, $carga)
+                : 'Este curso está desactivado para esa asignatura. Pide que lo activen en Carga académica.';
 
             if ($errorDisponibilidad) {
                 return [
@@ -228,7 +234,7 @@ class DocenteHorarioService extends Service
                 ];
             }
 
-            $horario = HorarioClase::create([
+            $horario = HorarioClase::ubicar([
                 'id_carga_academica' => $carga->id,
                 'id_franja_horaria' => $id_franja_horaria,
                 'tipo' => 'CLASE',
@@ -254,12 +260,37 @@ class DocenteHorarioService extends Service
         }
     }
 
-    public function misHorarios(int $id_docente): array
+    /**
+     * @param  bool  $historial  Agrega las clases que ya no están en su horario (bloque retirado, o
+     *                           carga o asignatura desactivada), con retirado=true: las necesita
+     *                           para ver la asistencia que tomó en ellas.
+     */
+    public function misHorarios(int $id_docente, bool $historial = false): array
     {
+        if ($historial) {
+            return $this->misHorariosConRetirados($id_docente);
+        }
+
         // incluirNoAsignables=true: el docente también ve los recesos/almuerzos globales
         // del esquema junto a sus clases, sin que un admin tenga que recrearlos a mano
         // como HorarioClase (ver HorarioClaseService::mezclarFranjasNoAsignables).
         return $this->horarioClaseService->verHorario($id_docente, null, null, null, true);
+    }
+
+    private function misHorariosConRetirados(int $idDocente): array
+    {
+        $vigentes = $this->misHorarios($idDocente);
+        $todos = $this->horarioClaseService->verHorario($idDocente, null, null, null, incluirInactivos: true, incluirRetirados: true);
+
+        if ($vigentes['error'] || $todos['error']) {
+            return $vigentes['error'] ? $vigentes : $todos;
+        }
+
+        $retirados = collect($todos['data'])
+            ->whereNotIn('id', collect($vigentes['data'])->pluck('id'))
+            ->each(fn (HorarioClase $bloque) => $bloque->setAttribute('retirado', true));
+
+        return [...$vigentes, 'data' => collect($vigentes['data'])->concat($retirados)->values()];
     }
 
     public function actualizarDescripcion(int $id_docente, int $id, ?string $descripcion): array
@@ -327,7 +358,7 @@ class DocenteHorarioService extends Service
                 ];
             }
 
-            $eliminados = HorarioClase::whereIn('id', $ids)->delete();
+            $eliminados = HorarioClase::quitar($ids);
 
             return [
                 'error' => false,

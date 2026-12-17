@@ -165,7 +165,9 @@ class AdmissionsController extends Controller
         }
 
         if ($attempts > 5) {
-            Cache::forget("verify_{$request->token}");
+            // Se anula el código: borraba otra clave ("verify_") y se podía seguir probando.
+            Cache::forget($key);
+            Cache::forget("email_token_{$data['email']}");
             Cache::forget($attemptsKey);
 
             return $this->error('Demasiados intentos', 429);
@@ -972,20 +974,23 @@ class AdmissionsController extends Controller
 
     public function visualizarDocumentosInscripcion(Request $request)
     {
-        $publicId = $request->input('public_id');
-        $format = $request->input('format');
+        // El documento sale del registro de este colegio, nunca de lo que manda el cliente: antes
+        // armaba la URL con cualquier public_id (de otro módulo u otro colegio) y
+        // FirmarArchivosPrivados la volvía un enlace válido, también para un acudiente.
+        $documento = is_string($request->input('public_id'))
+            ? \App\Models\Admisiones\Documento::where('public_id', $request->input('public_id'))->first()
+            : null;
 
-        if (! $publicId || ! $format) {
-            return response()->json([
-                'error' => true,
-                'message' => 'Debe proporcionar un ID de inscripción válido.',
-                'data' => [],
-            ]);
+        if (! $documento || ! \App\Services\Documentos\AutorizacionDocumentos::puedeVerDocumentoAdmision($request, $documento)) {
+            return response()->json(['error' => true, 'message' => 'Documento no encontrado.', 'data' => []], 404);
         }
 
-        $response = $this->cloudinary_service->getFileUrl($publicId, $format);
-
-        return $this->apiResponse($response);
+        return $this->apiResponse([
+            'error' => false,
+            'message' => 'URL generada correctamente.',
+            // url_archivo: la entrega FirmarArchivosPrivados como /api/privado.
+            'data' => ['url' => $documento->url_archivo, 'public_id' => $documento->public_id, 'format' => $documento->formato],
+        ]);
     }
 
     public function subirReferenciasFamiliaresAspirante(ReferenciaFamiliarRequest $request)
@@ -1035,7 +1040,6 @@ class AdmissionsController extends Controller
         $data = $request->validate([
             'estado' => 'required|integer|exists:admisiones_estados,id',
             'id_inscripcion' => 'required|integer|exists:admisiones_inscripciones,id',
-            'updated_by' => 'required|integer|exists:usuarios,id_user',
             'email' => 'nullable|email',
         ]);
 
@@ -1043,7 +1047,7 @@ class AdmissionsController extends Controller
             $data['id_inscripcion'],
             $data['estado'],
             $data['email'] ?? null,
-            $data['updated_by']
+            $request->user()->id_user
         );
 
         return $this->apiResponse($response);

@@ -17,6 +17,7 @@ use App\Services\JwtService;
 use App\Services\MailService;
 use App\Services\Sami\SamiSsoService;
 use App\Services\Usuarios\UsuariosServices;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -95,21 +96,51 @@ class AuthController extends Controller
     }
 
     // ===== GOOGLE OAUTH CONFIG (BEGIN) =====
+    /**
+     * Socialite va `stateless()` (no hay sesión de Laravel), así que el `state` anti-CSRF lo
+     * guardamos nosotros en una cookie cifrada y corta, y el callback lo compara. Sin esto,
+     * un enlace al callback con el código de otra cuenta dejaba a la víctima dentro de ella.
+     */
+    private const GOOGLE_STATE_COOKIE = 'google_oauth_state';
+
     public function redirectToGoogle()
     {
         /** @var GoogleProvider $provider */
         $provider = Socialite::driver('google');
+        $state = Str::random(40);
 
-        return $provider->stateless()->redirect();
+        return $provider->stateless()->with(['state' => $state])->redirect()->withCookie(cookie(
+            name: self::GOOGLE_STATE_COOKIE,
+            value: $state,
+            minutes: 10,
+            path: '/', // no '/auth/google': falla si la API se sirve bajo una subruta
+            secure: config('session.secure'),
+            httpOnly: true,
+            // Lax: el navegador la manda en la vuelta desde Google (navegación GET de primer nivel).
+            sameSite: 'lax',
+        ));
     }
 
-    public function callbackGoogle()
+    public function callbackGoogle(Request $request)
+    {
+        $frontendUrl = config('app.frontend_url');
+        $sinState = cookie()->forget(self::GOOGLE_STATE_COOKIE);
+
+        $esperado = $request->cookie(self::GOOGLE_STATE_COOKIE);
+        $recibido = $request->query('state');
+        if (! is_string($esperado) || ! is_string($recibido) || ! hash_equals($esperado, $recibido)) {
+            return redirect("{$frontendUrl}/?error=google_auth_failed")->withCookie($sinState);
+        }
+
+        return $this->completarLoginGoogle($frontendUrl)->withCookie($sinState);
+    }
+
+    private function completarLoginGoogle(string $frontendUrl): RedirectResponse
     {
         try {
             /** @var GoogleProvider $provider */
             $provider = Socialite::driver('google');
             $googleUser = $provider->stateless()->user();
-            $frontendUrl = config('app.frontend_url');
 
             // El dominio institucional decide el colegio: su base es donde se busca.
             $connection = BasesDatosService::connectionDeCorreo($googleUser->getEmail());
@@ -136,61 +167,8 @@ class AuthController extends Controller
             return redirect("{$frontendUrl}/home")->withCookie('token', $this->jwt->generateToken($userModel, $connection));
 
         } catch (\Exception $e) {
-            $frontendUrl = config('app.frontend_url');
-
             return redirect("{$frontendUrl}/?error=google_auth_failed");
         }
-    }
-
-    public function register(Request $request)
-    {
-        $validator = Validator::make($request->all(), [
-            'documento' => 'required|numeric|unique:usuarios,documento',
-            'nombre' => 'required|string',
-            'apellido' => 'nullable|string',
-            'correo' => 'required|email|ends_with:' . BasesDatosService::arrobasDeLaSesion() . '|unique:usuarios,correo',
-            'user' => 'required|string|unique:usuarios,user',
-            'pass' => 'required|string|min:6',
-            'perfil' => 'required|integer',
-            'id_nivel' => 'required|integer',
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json([
-                'error' => true,
-                'message' => $validator->errors(),
-            ], 422);
-        }
-
-        $data_usuario = [
-            'documento' => $request->documento,
-            'nombre' => $request->nombre,
-            'apellido' => $request->apellido,
-            'correo' => $request->correo,
-            'telefono' => $request->telefono ?? null,
-            'asignatura' => $request->asignatura ?? null,
-            'user' => $request->user,
-            'pass' => $request->pass, // Usuario::setPassAttribute la hashea
-            'perfil' => $request->perfil,
-            'id_nivel' => $request->id_nivel,
-            'fechareg' => now(),
-            'estado' => 'activo',
-        ];
-
-        $response = $this->service_auth->registrarUsuario($data_usuario);
-
-        if (! $response) {
-            return response()->json([
-                'error' => true,
-                'message' => 'No se pudo registrar el usuario',
-            ], 500);
-        }
-
-        return response()->json([
-            'error' => false,
-            'message' => 'Usuario creado correctamente',
-            'data' => $response,
-        ], 201);
     }
 
     public function login(Request $request)
@@ -542,7 +520,7 @@ class AuthController extends Controller
                     return response()->json(['active' => false], 401);
                 }
 
-                $user = JWTAuth::setToken($token)->authenticate();
+                $user = $this->usuarioDeAdmisiones($token);
                 $user->load('perfilRelacion', 'nivelRelacion');
 
                 return response()->json([
@@ -572,7 +550,7 @@ class AuthController extends Controller
 
             if ($admissionsToken) {
                 try {
-                    $user = JWTAuth::setToken($admissionsToken)->authenticate();
+                    $user = $this->usuarioDeAdmisiones($admissionsToken);
                     $user->load('perfilRelacion', 'nivelRelacion');
 
                     return response()->json([
@@ -606,6 +584,20 @@ class AuthController extends Controller
                 'message' => 'Token expirado o inválido: '.$e->getMessage(),
             ], 401);
         }
+    }
+
+    /**
+     * Usuario de la cookie de Admisiones, en la base de su colegio. `/auth/check` no pasa esa cookie
+     * por JwtFromCookie (usa la general): sin esto se buscaba su id en la base por defecto.
+     */
+    private function usuarioDeAdmisiones(string $token)
+    {
+        $connection = JWTAuth::setToken($token)->getPayload()->get('db_connection') ?? 'mysql';
+        if (BasesDatosService::esConnectionValida($connection)) {
+            config(['database.default' => $connection]);
+        }
+
+        return JWTAuth::setToken($token)->authenticate();
     }
 
     /**

@@ -72,6 +72,14 @@ Historial, verificación y pendientes del cambio a middleware:
   si el colegio quiere otro tipo, lo cambia en `/permisos`. Recepción (27) contaba como operativa
   solo porque el código viejo usaba los números del Royal.
 
+### Solo un Super Admin asigna Super Admin
+
+La opción Usuarios (2) no basta para dar el perfil 1 ni para modificar una cuenta que lo tiene
+(datos, contraseña o estado): responde 403. Lo comprueba `UsuariosController::soloSuperAdmin()` en
+crear, editar, cambiar estado e importar; en el Excel, la fila de un Super Admin sale como error y el
+resto se aplica. Una vía nueva que escriba `usuarios.perfil` o la contraseña debe comprobarlo también.
+Prueba: `tests/Feature/Permisos/SoloSuperAdminTest.php`.
+
 ### Dónde actúa el tipo
 
 El tipo no abre ni cierra pantallas (eso son las opciones): dice en qué listas sale una persona
@@ -131,7 +139,7 @@ con `--aplicar`.
   `ObservacionEstudianteController::acceso()`. La ruta solo responde "¿puede entrar?".
 - **Sin middleware a propósito**: autoservicio (`/info-perfil`, `/documentos-varios`),
   catálogos de lectura (`/cursos`, lecturas de `/usuarios` y `/areas`) y
-  `/compartido/historia-clinica`.
+  `/compartido` (lo protege `inscripcion.acudiente`, ver autenticacion.md).
 
 ## Reglas
 
@@ -179,3 +187,15 @@ con `--aplicar`.
 - CRUD de módulos y opciones (`/permisos/modulos`, `/permisos/opciones`): solo perfil 1
   literal (`soloSuperAdmin()`). Crear una opción ahí no protege nada hasta que el código
   use su id. `eliminarOpcion` borra en cascada sus `cron_permisos`.
+
+## Datos de otras personas: middleware `personal`
+
+`system:general` **no** significa «personal del colegio»: los acudientes (portal para padres) y los estudiantes también
+tienen esa sesión. Una ruta que entregue datos de otros usuarios y no exija una opción lleva al menos el middleware
+`personal` (`SoloPersonal`, desde 2026-12-17): responde 403 a acudientes y estudiantes, salvo en su propia ficha
+(`/usuarios/{id}`). `SoloPersonalTest` falla si una ruta GET nueva de `/usuarios` no lo lleva. 
+`/usuarios/paginados` solo trae los acudientes de cada estudiante (teléfono y correo) a quien tiene la 57 (Enfermería).
+Y esa lista pide una de `Permiso::LISTAR_USUARIOS`: un módulo nuevo que busque personas ahí se agrega a esa constante.
+`/usuarios/{id}` es la ficha propia, o cualquiera con la 2. `/usuarios/select` (elegir
+responsable) pide una de `Permiso::ELEGIR_RESPONSABLE` y `/usuarios/inscripcionesUsuarios`, una de
+`Permiso::ADMISIONES_PERSONAL`.

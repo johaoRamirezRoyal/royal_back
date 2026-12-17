@@ -7,6 +7,7 @@ use App\Services\Hikvisionattendance\hikvisionattendanceService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class AsistenciaGestion extends Model
 {
@@ -18,7 +19,10 @@ class AsistenciaGestion extends Model
 
     // Cache en memoria por request: los horarios/bandas activos se piden una sola vez
     // sin importar cuántas filas de AsistenciaGestion se serialicen en la misma respuesta.
-    private static ?Collection $horariosCache = null;
+    // Por colegio: los comandos programados recorren todas las bases en un mismo proceso
+    // (EnCadaColegio) y sin la clave aplicaban los horarios del primer colegio a los demás.
+    /** @var array<string, Collection>|null */
+    private static ?array $horariosCache = null;
 
     protected $table = 'asistencia_gestion';
     protected $primaryKey = 'id';
@@ -111,15 +115,14 @@ class AsistenciaGestion extends Model
      */
     public static function horarioAplicable(?int $grupoId, ?\Carbon\CarbonInterface $fecha = null): ?AsistenciaHorario
     {
-        if (self::$horariosCache === null) {
-            self::$horariosCache = AsistenciaHorario::with('bandas')->where('activo', true)->get();
-        }
+        $horarios = self::$horariosCache[DB::getDefaultConnection()]
+            ??= AsistenciaHorario::with('bandas')->where('activo', true)->get();
 
         // `$fecha` = día del registro que se evalúa; sin él (marcar salida, cierre automático)
         // el horario que aplica es el de hoy.
         $diaHoy = (int) ($fecha ?? now())->isoWeekday();
 
-        $horariosDeHoy = self::$horariosCache->filter(
+        $horariosDeHoy = $horarios->filter(
             fn (AsistenciaHorario $horario) => in_array($diaHoy, $horario->dias_habiles ?? [], true)
         );
 

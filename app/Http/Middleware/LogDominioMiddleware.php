@@ -32,7 +32,7 @@ class LogDominioMiddleware
                 'ip' => $request->ip(),
                 'id_user' => auth()->id(),
                 'metodo' => $request->method(),
-                'ruta' => $request->path(),
+                'ruta' => \App\Support\RutaParaLog::de($request),
                 'status_code' => $response->getStatusCode(),
                 'duracion_ms' => (int) ((microtime(true) - $inicio) * 1000),
                 'fechareg' => now(),

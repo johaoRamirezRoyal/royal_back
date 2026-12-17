@@ -40,6 +40,13 @@ class EvaluacionRespuestaEvaluacion extends Model
         'anonima' => 0,
     ];
 
+    // Los borradores (guardado parcial por sección, completada_en NULL) no cuentan como respuestas:
+    // se ocultan en toda consulta salvo que se use withoutGlobalScopes() explícitamente.
+    protected static function booted(): void
+    {
+        static::addGlobalScope('completadas', fn ($q) => $q->whereNotNull('evaluaciones_respuestas_evaluacion.completada_en'));
+    }
+
     public function evaluacion()
     {
         return $this->belongsTo(Evaluacion::class, 'id_evaluacion');

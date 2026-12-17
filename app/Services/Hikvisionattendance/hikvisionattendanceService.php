@@ -2,6 +2,7 @@
 
 namespace App\Services\Hikvisionattendance;
 
+use App\Support\LogTerminales;
 use App\Enums\TipoPerfil;
 use App\Models\Hikvision\HikvisionDispositivo;
 use App\Models\Usuarios\Perfil;
@@ -226,7 +227,7 @@ class hikvisionattendanceService
         ));
 
         if (count($coinciden) > 1) {
-            Log::warning('[hikvision-notification] La IP es de terminales de varias instituciones; configúralas para avisar a /pushNotification/{colegio}', [
+            LogTerminales::sinColegio()->warning('[hikvision-notification] La IP es de terminales de varias instituciones; configúralas para avisar a /pushNotification/{colegio}', [
                 'ip' => $ip,
                 'instituciones' => $coinciden,
             ]);

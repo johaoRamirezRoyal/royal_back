@@ -4,11 +4,14 @@
 `/gestion-academica/acudientes`. Reemplaza `AcudientesAdminController` (`/acudientes-admin`, 112,
 eliminado) y, en el menú, «Vinculación Estudiante - Padre» (131).
 
-- `GET /` — `UsuariosServices::mostrarAcudientesPaginados` (tipo ACUDIENTE, con `hijos_count` de
-  `estudiantes_padres` activos). `solo_autoregistrados=1` filtra `origen_registro='admisiones'`;
+- `GET /` — `UsuariosServices::mostrarAcudientesPaginados` (tipo ACUDIENTE; con `conHijos`, los
+  `hijos` activos —estudiante y vínculo— de cada fila; `hijos_count` se quitó el 2026-12-01).
+  `solo_autoregistrados=1` filtra `origen_registro='admisiones'`;
   `acceso=enviado|sin_enviar` filtra por `usuarios.acceso_portal_enviado_at` (cuándo se le envió el
   correo de acceso; también ordenable); `conexion=conectados|nunca` filtra por `ultima_conexion`
-  (si ya entró alguna vez al sistema general o a Admisiones).
+  (si ya entró alguna vez al sistema general o a Admisiones). La búsqueda `s` también trae a los
+  acudientes de un hijo (vínculo activo) cuyo nombre o documento coincide (`buscarPorHijo`, solo desde
+  este módulo; Vinculación no la usa. Test: `BuscarAcudientesPorHijoTest`).
 - `POST /`, `PUT /{id}` — documento, nombre, apellido, correo (únicos documento y correo en
   `usuarios`), teléfono. Perfil `Perfil::idParaCrear(TipoPerfil::ACUDIENTE)`. **Contraseña inicial = número de
   documento sin puntos ni espacios** (`AcudientesService::nuevo`, bcrypt de 10 rondas: lo que la
@@ -45,3 +48,22 @@ eliminado) y, en el menú, «Vinculación Estudiante - Padre» (131).
 - Hijos: `/vinculacion-acudientes` (ver `gestion-academica.md`) acepta la 131 **o** la 175.
 - Migración `2026_11_18_120000_seed_opcion_acudientes`: crea la 175 y la otorga a los perfiles con
   la 112 o la 131.
+
+## Filtro por curso e hijos en la lista (2026-12-01)
+
+- `id_curso` en `GET /api/acudientes`: acudientes con un hijo activo (estudiante y vínculo) en ese
+  curso (`usuarios.id_curso` del hijo). Un retirado conserva su curso: por eso se mira su estado.
+- `hijos` en cada fila (`conHijos`, solo desde `AcudientesController`): `[{id_user, nombre, curso}]`
+  de los hijos con vínculo activo, en una consulta para toda la página.
+- Test: `BuscarAcudientesPorHijoTest`.
+
+## Índices (2026-12-01)
+
+`estudiantes_padres` solo tenía la clave primaria y `usuarios` no tenía índice por perfil/estado
+ni por curso: el conteo de hijos de cada acudiente, los hijos de la página, el filtro por curso,
+la búsqueda por hijo y la Hoja de vida recorrían las tablas completas. Migración
+`2026_12_01_120000_add_indices_vinculos_acudientes_y_usuarios`: `(id_acudiente, activo)` y
+`(id_estudiante, activo)` en `estudiantes_padres`; `(perfil, estado)` e `id_curso` en `usuarios`.
+Medido en local (972 estudiantes, 1904 vínculos, caché caliente): lista de 50 acudientes 69 → 10 ms,
+búsqueda por hijo 50 → 17 ms, exportar la Hoja de vida de todos 145 → 80 ms. La Hoja de vida lee
+estudiantes y acudientes con `toBase()` (filas planas, sin hidratar modelos).

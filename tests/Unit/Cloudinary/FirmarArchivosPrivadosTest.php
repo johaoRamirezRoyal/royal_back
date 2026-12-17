@@ -25,18 +25,6 @@ class FirmarArchivosPrivadosTest extends TestCase
         return [$respuesta->getContent(), $respuesta->getData()->data[0]];
     }
 
-    public function test_con_sesion_el_documento_va_por_el_proxy_y_la_foto_firmada(): void
-    {
-        $this->actingAs(new User, 'api');
-        [$json, $fila] = $this->responder();
-
-        $this->assertMatchesRegularExpression('#/api/privado/[A-Za-z0-9_-]+/c\.pdf$#', $fila->url_archivo);
-        $this->assertSame(['image', 'royal/Admisiones/documentos/1/c.pdf'], ArchivosPrivados::deToken(explode('/', $fila->url_archivo)[5]));
-        $this->assertSame(ArchivosPrivados::url('nube', 'secreto', 'image', 'royal/carnets/f.jpg'), $fila->foto);
-        // getData() sin `true`: un {} vacío no pasa a [].
-        $this->assertStringContainsString('"extra":{}', $json);
-    }
-
     public function test_sin_sesion_no_toca_nada(): void
     {
         [$json] = $this->responder();

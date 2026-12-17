@@ -201,23 +201,35 @@ class AsistenciaGestionController extends Controller
         return $this->apiResponse($resultado);
     }
 
+    /**
+     * Filtros de las gráficas: sin el permiso de ver todas, solo los datos propios (lo mismo
+     * que ya pide Métricas en autoservicio). Antes cualquier sesión veía el top de tardanzas
+     * con nombres.
+     */
+    private function filtrosGrafica(Request $request, array $filtros): array
+    {
+        $filtros['id_usuario'] = $this->idUsuarioPermitido($request, $filtros['id_usuario'] ?? null);
+
+        return $filtros;
+    }
+
     public function obtenerDatosGrafica(FiltroAsistenciaGestionRequest $request): JsonResponse
     {
-        $resultado = $this->asistenciaService->obtenerDatosGrafica($request->validated());
+        $resultado = $this->asistenciaService->obtenerDatosGrafica($this->filtrosGrafica($request, $request->validated()));
 
         return $this->apiResponse($resultado);
     }
 
     public function topUsuariosLlegadasTarde(GraficaAsistenciaRequest $request): JsonResponse
     {
-        $resultado = $this->asistenciaService->topUsuariosLlegadasTarde($request->validated());
+        $resultado = $this->asistenciaService->topUsuariosLlegadasTarde($this->filtrosGrafica($request, $request->validated()));
 
         return $this->apiResponse($resultado);
     }
 
     public function distribucionHorasLlegada(GraficaAsistenciaRequest $request): JsonResponse
     {
-        $resultado = $this->asistenciaService->distribucionHorasLlegada($request->validated());
+        $resultado = $this->asistenciaService->distribucionHorasLlegada($this->filtrosGrafica($request, $request->validated()));
 
         return $this->apiResponse($resultado);
     }

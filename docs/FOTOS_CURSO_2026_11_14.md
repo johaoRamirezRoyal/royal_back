@@ -1,4 +1,4 @@
-# Fotos del curso y mejoras del portal para padres (2026-11-14)
+# Fotos del curso y mejoras del portal para padres (2026-11-14 al 30)
 
 Cambio en `royal_back` y en el frontend, sobre la rama `feat/portal-padres` (sigue a
 [`PORTAL_PADRES_Y_MARCAS_2026_11_13.md`](PORTAL_PADRES_Y_MARCAS_2026_11_13.md)). Las reglas
@@ -68,6 +68,42 @@ de sus hijos. Las decisiones (2026-11-14):
 
 k6 + Grafana sobre los endpoints del portal y de «Fotos del curso»: resultados, hallazgos y
 pendientes en [`PRUEBAS_CARGA_2026_11_16.md`](PRUEBAS_CARGA_2026_11_16.md).
+
+### Página del docente: fotos sueltas y carpetas, 2026-11-30
+
+Backend `cc9e8b9` (en `produccion`: `2fcc0a8`), frontend `acbb888`. Sin migraciones.
+
+**Fotos por publicación**
+
+- **Hasta 10 al publicar, 20 en total.** `store` acepta hasta `MAX_AL_PUBLICAR` (10) fotos; el tope
+  por publicación sigue en `MAX_FOTOS` (20). Antes se podían elegir las 20 de una vez, en una sola
+  petición que quedaba justa con `post_max_size = 20M`.
+- **Agregar después, de a una**: `POST /api/fotos-curso/{id}/fotos` (`agregarFoto`, campo `foto`).
+  Solo el autor (el moderador borra, no publica). El tope se revisa antes de subir el archivo y otra
+  vez con la publicación bloqueada (`lockForUpdate`): dos subidas a la vez no pasan de 20, y si
+  sobra, el archivo subido se borra. La foto nueva va al final. La lista trae `puede_agregar`.
+- **Borrar una foto**: `DELETE /api/fotos-curso/{id}/fotos/{idFoto}` (`eliminarFoto`), el autor o
+  la 174. La última no (422: para eso se borra la publicación). En la página: papelera sobre la
+  miniatura al pasar el puntero (siempre visible en pantallas táctiles), con confirmación, y
+  «Borrar foto» en la barra del visor (`VisorFotos` ganó una prop `acciones`; el portal no la usa).
+- Test: `tests/Feature/FotosCurso/FotosDePublicacionTest.php` (agregar hasta el tope y borrar).
+
+**Cómo se ve la página** (`src/pages/academic/FotosCurso/`, diseñado con impeccable)
+
+- **Por día**: un título por fecha («Hoy» / «Ayer» cuando aplica) con cuántas publicaciones y fotos.
+- **Cada publicación es una carpeta de computador** (`styles/carpeta.css`): cerrada en reposo; al
+  pasar el puntero, con el foco o abierta, el frente se inclina y salen hasta 3 miniaturas. El
+  nombre (asignatura y número de fotos) va debajo y se resalta en el color del colegio al abrirla.
+- **Dos columnas desde lg**: las fotos de la carpeta abierta a la izquierda (con agregar y borrar) y
+  las carpetas a la derecha. Cada columna tiene su propio scroll, que solo aparece si el contenido
+  no cabe; «Cargar más» va al final de la columna de carpetas. En el celular, apiladas.
+- El skeleton de carga repite esa estructura (siluetas de carpeta).
+
+**Arreglos de paso**
+
+- `PersonaCard` muestra el ícono de persona si la foto no carga.
+- Probado en el navegador en claro, oscuro, 1024–1920px y 360px, con publicaciones de prueba
+  (borradas al terminar).
 
 ## Despliegue
 

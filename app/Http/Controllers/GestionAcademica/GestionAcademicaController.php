@@ -15,6 +15,7 @@ use App\Http\Requests\GestionAcademica\AsistenciaClaseRequest;
 use App\Http\Requests\GestionAcademica\AsistenciaClaseLoteRequest;
 use App\Http\Requests\GestionAcademica\AsistenciaEstudianteRequest;
 use App\Http\Requests\GestionAcademica\HorarioClaseRequest;
+use App\Models\GestionAcademica\AsistenciaEstudiante;
 use App\Services\AnioEscolar\AnioEscolarServices;
 use App\Services\GestionAcademica\GestionAcademicaService;
 use App\Services\Usuarios\PermisosPerfil;
@@ -37,7 +38,7 @@ class GestionAcademicaController extends Controller implements HasMiddleware
     // académica ni Llegadas tarde. verFranjasHorarias es de lectura y lo necesita "apartar
     // horario". Un método nuevo de autoservicio va aquí Y en su ruta (perfil:3,perfil:14).
     private const METODOS_DOCENTE = [
-        'verAsistenciasClase', 'crearAsistenciaClase', 'actualizarAsistenciaClase', 'guardarAsistenciaClaseLote',
+        'verAsistenciasClase', 'verEstudiantesClase', 'crearAsistenciaClase', 'actualizarAsistenciaClase', 'guardarAsistenciaClaseLote',
         'verAsistenciasEstudiantes', 'crearAsistenciaEstudiantes', 'eliminarAsistenciaEstudiante',
         'verMiMenuHorario', 'verMiHorario', 'reservarMiHorario', 'actualizarDescripcionMiHorario', 'eliminarMiHorario', 'exportarMiHorario',
         'verMetricasAsistencia', 'obtenerMisCursos', 'verFranjasHorarias',
@@ -204,7 +205,9 @@ class GestionAcademicaController extends Controller implements HasMiddleware
         $ids = $request->input('ids');
         $estado = $request->input('estado', 0);
 
-        $response = $this->service->cargaAcademica()->cambiarEstadoCargaAcademica($ids, $estado);
+        $response = $estado
+            ? $this->service->horarioClase()->activarCargas($ids)
+            : $this->service->cargaAcademica()->cambiarEstadoCargaAcademica($ids, $estado);
 
         return $this->apiResponse($response);
     }
@@ -258,7 +261,7 @@ class GestionAcademicaController extends Controller implements HasMiddleware
 
     public function verMiHorario(Request $request)
     {
-        return $this->apiResponse($this->service->docenteHorario()->misHorarios($request->user()->id_user));
+        return $this->apiResponse($this->service->docenteHorario()->misHorarios($request->user()->id_user, $request->boolean('historial')));
     }
 
     public function reservarMiHorario(MiHorarioRequest $request)
@@ -418,6 +421,11 @@ class GestionAcademicaController extends Controller implements HasMiddleware
         $fecha_inicio = $request->input('fecha_inicio');
         $fecha_fin = $request->input('fecha_fin');
 
+        // Se filtra en vez de rechazar: el historial pide todo su horario, con recesos y reuniones.
+        if (! PermisosPerfil::tiene($request, self::OPCION_GESTION_ACADEMICA)) {
+            $id_horario_clase = $this->service->asistenciaClase()->bloquesPropios($request->user()->id_user, (array) $id_horario_clase);
+        }
+
         return $this->apiResponse($this->service->asistenciaClase()->verAsistenciaClase(
             $id_horario_clase,
             $fecha,
@@ -426,21 +434,36 @@ class GestionAcademicaController extends Controller implements HasMiddleware
         ));
     }
 
+    public function verEstudiantesClase(Request $request)
+    {
+        $id = (int) $request->validate(['id_horario_clase' => ['required', 'integer']])['id_horario_clase'];
+
+        return $this->apiResponse($this->rechazoAsistenciaAjena($request, [$id]) ?? $this->service->asistenciaClase()->estudiantesDeClase($id));
+    }
+
+    /** Sin Gestión Académica, un docente solo ve y escribe la asistencia de sus clases. */
+    private function rechazoAsistenciaAjena(Request $request, array $idsHorarioClase = [], array $idsSesion = []): ?array
+    {
+        return PermisosPerfil::tiene($request, self::OPCION_GESTION_ACADEMICA)
+            ? null
+            : $this->service->asistenciaClase()->rechazoSiEsAjena($request->user()->id_user, $idsHorarioClase, $idsSesion);
+    }
+
     public function crearAsistenciaClase(AsistenciaClaseRequest $request)
     {
-        return $this->apiResponse($this->service->asistenciaClase()->agregarAsistenciaClase($request->all()));
+        return $this->apiResponse($this->rechazoAsistenciaAjena($request, [$request->input('id_horario_clase')]) ?? $this->service->asistenciaClase()->agregarAsistenciaClase($request->all()));
     }
 
     public function actualizarAsistenciaClase(AsistenciaClaseRequest $request)
     {
-        return $this->apiResponse($this->service->asistenciaClase()->actualizarAsistenciaClase($request->all()));
+        return $this->apiResponse($this->rechazoAsistenciaAjena($request, idsSesion: [$request->input('id')]) ?? $this->service->asistenciaClase()->actualizarAsistenciaClase($request->all()));
     }
 
     public function guardarAsistenciaClaseLote(AsistenciaClaseLoteRequest $request)
     {
         $validated = $request->validated();
 
-        return $this->apiResponse($this->service->asistenciaClase()->guardarLote(
+        return $this->apiResponse($this->rechazoAsistenciaAjena($request, $validated['ids_horario_clase']) ?? $this->service->asistenciaClase()->guardarLote(
             $validated['ids_horario_clase'],
             $validated['fecha'],
             $validated['estado'],
@@ -451,7 +474,14 @@ class GestionAcademicaController extends Controller implements HasMiddleware
 
     public function verAsistenciasEstudiantes(Request $request)
     {
-        return $this->apiResponse($this->service->asistenciaEstudiante()->verAsistenciaEstudiantesFiltrada(
+        // Un docente tiene que decir de qué clase suya: sin ella, las de un estudiante o curso entero no son solo suyas.
+        $rechazo = $this->rechazoAsistenciaAjena(
+            $request,
+            array_filter([$request->input('id_horario_clase')]),
+            array_filter([$request->input('id_clase')]),
+        );
+
+        return $this->apiResponse($rechazo ?? $this->service->asistenciaEstudiante()->verAsistenciaEstudiantesFiltrada(
             id_estudiante:    $request->input('id_estudiante'),
             id_curso:         $request->input('id_curso'),
             fecha:            $request->input('fecha'),
@@ -464,7 +494,7 @@ class GestionAcademicaController extends Controller implements HasMiddleware
     {
         $validated = $request->validated();
 
-        return $this->apiResponse($this->service->asistenciaEstudiante()->agregarAsistenciaEstudiantes(
+        return $this->apiResponse($this->rechazoAsistenciaAjena($request, idsSesion: [$validated['id_asistencia_clase']]) ?? $this->service->asistenciaEstudiante()->agregarAsistenciaEstudiantes(
             $validated['estudiantes'],
             $validated['id_asistencia_clase'],
         ));
@@ -501,9 +531,11 @@ class GestionAcademicaController extends Controller implements HasMiddleware
 
     public function eliminarAsistenciaEstudiante(Request $request)
     {
-        return $this->apiResponse($this->service->asistenciaEstudiante()->eliminarAsistenciaEstudiante(
-            $request->input('ids', []),
-        ));
+        $ids = (array) $request->input('ids', []);
+        $idsSesion = AsistenciaEstudiante::whereIn('id', $ids)->pluck('id_asistencia_clase')->all();
+
+        return $this->apiResponse($this->rechazoAsistenciaAjena($request, idsSesion: $idsSesion)
+            ?? $this->service->asistenciaEstudiante()->eliminarAsistenciaEstudiante($ids));
     }
 
     public function obtenerConfiguracionCalendario()

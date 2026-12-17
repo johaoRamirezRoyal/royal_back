@@ -9,6 +9,9 @@
    (`encryptCookies(except: [...])` en `bootstrap/app.php`).
 3. `JwtFromCookie` (agregado al inicio del grupo `api`) lee la cookie y pone
    `Authorization: Bearer`.
+   También fija `database.default` con el claim `db_connection` del token que queda en ese header,
+   venga de la cookie o del cliente (desde 2026-12-16; antes solo de la cookie, y un token de otro
+   colegio mandado por header se resolvía en la base de Royal, con el usuario de su mismo id).
 4. `auth` (`Authenticate`) responde 401 en JSON; `system` (`ValidateSystem`) responde 403
    si el claim `system` no coincide.
 
@@ -57,9 +60,16 @@
     el token lleva esa base. Un dominio fuera del mapa → `?error=dominio_invalido`. **Solo entra
     quien ya existe** → si no, `?error=usuario_no_registrado` (desde 2026-11-20; antes se creaba
     solo con perfil Operativo y un estudiante con correo del colegio entraba como personal).
-  - Crear/editar usuarios (`RegistrarUsuarioRequest`, `ActualizarUsuarioRequest`,
-    `AuthController::register`) y recuperar contraseña sin slug: `ends_with` con los dominios del
-    colegio de la sesión (`arrobasDeLaSesion`).
+    Socialite va `stateless()`, así que el `state` anti-CSRF lo pone `redirectToGoogle` en la
+    cookie cifrada `google_oauth_state` (10 min, `SameSite=Lax`) y `callbackGoogle` lo compara
+    con `hash_equals`; si no coincide → `?error=google_auth_failed` (desde 2026-12-02). Prueba:
+    `tests/Feature/Auth/GoogleStateTest.php`. El frontend abre todo esto en una ventana emergente.
+  - Crear/editar usuarios (`RegistrarUsuarioRequest`, `ActualizarUsuarioRequest`) y recuperar
+    contraseña sin slug: `ends_with` con los dominios del colegio de la sesión
+    (`arrobasDeLaSesion`).
+  - **No hay registro público.** `POST /api/auth/register` se quitó el 2026-12-15: creaba sin
+    sesión un usuario activo con cualquier `perfil`. Los usuarios se crean con
+    `POST /api/usuarios` (opción Usuarios). Prueba: `tests/Feature/Auth/SinRegistroPublicoTest.php`.
   - Colegio o dominio nuevo = su línea en el mapa (y su connection en `CONNECTIONS`).
 - Portal para padres (`PortalPadresController`, solo tipo ACUDIENTE; un id de estudiante se
   valida contra `estudiantes_padres` activo y responde 404 si no es su hijo):
@@ -103,6 +113,20 @@ Solo aplica al login del sistema general; admisiones e instituciones tienen su p
 - En local se puede apagar con `APP_ENV=local` **y** `AUTH_DEVICE_OTP=false`. Con
   `MAIL_MAILER=log`, el código queda en `storage/logs/mail/`.
 
+## Super Admin en la base de otro colegio (`SwitchActiveConnection`)
+
+- El `id_user` de la sesión es de su base de origen. Con otra base elegida en "Bases de datos", la
+  petición sigue como la cuenta de Super Admin **activa con el mismo correo** en esa base
+  (`BasesDatosService::superAdminPorCorreo`): así `$request->user()->id_user` existe allí y es suyo.
+  Antes fallaba la FK al guardar o, si el id era de otra persona, quedaba ella como autora.
+- Sin esa cuenta solo se consulta: cualquier método que no sea de lectura responde 403.
+- **Lista de administradores** (`ADMIN_MANAGEMENT_EMAILS`, `RestrictToAdminEmails::autorizado`): además del
+  correo, la sesión tiene que haberse iniciado en la base del dominio de ese correo (claim
+  `db_connection` del token). Sin eso, un Super Admin de otro colegio se ponía un correo de la lista y
+  administraba todos. Un correo sin dominio institucional en la lista no sirve.
+- `admin-management`, `branding` y `auth` (menos `auth/check`) conservan el id de origen: con él se
+  guarda la base elegida, y sin eso no se podría volver a la propia.
+
 ## Llave maestra (`llaves_maestras`, connection `admin_management`)
 
 Un Super Admin genera una llave de un solo uso para entrar como otro usuario sin su
@@ -119,6 +143,11 @@ contraseña (para soporte).
   `via_llave_maestra: true` y `generado_por`, que `AuthController::check()` devuelve para
   que el frontend muestre su aviso.
 - `revocar()` no borra la fila: pone `expira_en = now()` para conservar la auditoría.
+- **Una sola llave vigente por cuenta**: `generar()` devuelve `LLAVE_VIGENTE` (el
+  controller responde 409) si la cuenta destino ya tiene una llave sin usar y sin vencer;
+  hay que usarla, esperar los 10 minutos o revocarla. El chequeo y el insert van dentro de
+  `Cache::lock("llave_maestra_generar:{connection}:{id_user}")` para que dos peticiones
+  simultáneas no generen dos.
 - **Una sola sesión por llave a la vez por cuenta**: `redimir()` marca en caché
   `llave_maestra_sesion:{connection}:{id_user}` (`Cache::add`, dura `jwt.ttl`). Si ya existe,
   devuelve `SESION_ABIERTA`, no consume la llave y el canje responde 409. `logout` la libera
@@ -185,8 +214,11 @@ textos están en `AVISOS` del middleware.
 - Test: `tests/Unit/AdmisionesAcudienteSesionTest.php`.
 - **Un acudiente solo toca sus propias inscripciones**: middleware
   `inscripcion.acudiente` (`App\Http\Middleware\InscripcionDelAcudiente`) sobre `/admisiones`
-  y `/compartido`. Solo restringe tokens de acudiente (system=admissions sin
-  token_exchange); el personal del sistema general y el modo admin pasan igual.
+  y `/compartido`. El modo admin (token_exchange) pasa: su permiso lo revisó el puente.
+  - **Una sesión del sistema general necesita una opción de `Permiso::ADMISIONES_PERSONAL`**
+    (22, 167–170) en todo `/compartido`, menos `anio-academico/*`, que usan otros módulos.
+    Hasta 2026-12-17 bastaba la sesión: un docente, un acudiente del portal o un estudiante
+    leía cualquier inscripción con su historia clínica y las citas de psicología.
   - Cada ruta declara en `REGLAS` qué campos traen ids y de qué tabla (también listas como
     `familiares.*.id_inscripcion` y el `codigo`/`public_id`); todos deben llevar a
     inscripciones con `id_usuario_registro` = el acudiente. Historia clínica se resuelve por
@@ -194,7 +226,11 @@ textos están en `AVISOS` del middleware.
   - Una ruta que no esté en `REGLAS` queda **prohibida** para el acudiente (citas,
     listados de psicología, correo informativo...). Una ruta nueva que use la página del
     acudiente debe agregarse ahí, o le responderá 403.
-  - El estado solo puede pasar a PENDIENTE (enviar la admisión).
+  - Historia clínica repite la regla en `HistoriaClinicaController::middleware()`, también
+    para el modo admin. `PermisosPerfil::esAcudiente()` distingue al acudiente de
+    admisiones del personal que entró por el puente (`source = token_exchange`).
+  - El estado solo puede pasar a PENDIENTE (enviar la admisión). Quién lo cambió
+    (`updated_by`) sale de la sesión, no del cuerpo.
   - Las escrituras (POST/PUT/DELETE) dependen del **estado actual** de la inscripción
     (`estadosDe`): datos generales solo en BORRADOR o PENDIENTE; historia clínica
     (`compartido/historia-clinica/*`) solo en EN REVISION (PSICOLOGIA). Si no, 409 con

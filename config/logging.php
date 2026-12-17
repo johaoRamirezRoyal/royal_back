@@ -73,6 +73,40 @@ return [
             'replace_placeholders' => true,
         ],
 
+        // Tareas programadas (RegistrarTareaProgramada): una línea al empezar y otra al terminar
+        // (o fallar) cada tarea de routes/console.php. storage/logs/cron-AAAA-MM-DD.log; si un día
+        // no tiene líneas, el cron de schedule:run no está corriendo.
+        'cron' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/cron.log'),
+            'level' => 'info',
+            'days' => env('LOG_CRON_DAYS', 30),
+            'replace_placeholders' => true,
+        ],
+
+        // Envíos de correo (App\Support\LogCorreos): una línea por correo enviado o fallido.
+        // storage/logs/correos-AAAA-MM-DD.log. No es el canal `mail` de abajo, que guarda el HTML
+        // completo cuando MAIL_MAILER=log.
+        'correos' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/correos.log'),
+            'level' => 'info',
+            'days' => env('LOG_CORREOS_DAYS', 30),
+            'replace_placeholders' => true,
+        ],
+
+        // Eventos de las terminales Hikvision (App\Support\LogTerminales): una carpeta por
+        // colegio, storage/logs/terminales/<colegio>/terminales-AAAA-MM-DD.log. Este `path` solo
+        // da el nombre del archivo, que logs-laravel:limpiar usa para la retención; la carpeta
+        // real la pone LogTerminales.
+        'terminales' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/terminales/terminales.log'),
+            'level' => 'info',
+            'days' => env('LOG_TERMINALES_DAYS', 30),
+            'replace_placeholders' => true,
+        ],
+
         'slack' => [
             'driver' => 'slack',
             'url' => env('LOG_SLACK_WEBHOOK_URL'),

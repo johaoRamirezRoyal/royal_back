@@ -6,6 +6,7 @@ use App\Services\branding\MarcaDominioService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use App\Services\AdminManagement\BasesDatosService;
+use App\Support\Permiso;
 
 class UsuarioResource extends JsonResource
 {
@@ -48,6 +49,13 @@ class UsuarioResource extends JsonResource
             // Carpeta raíz del colegio en Cloudinary ("Bases de datos"): el frontend arma con
             // ella las URLs de los archivos (src/utils/fileUrl.ts).
             'carpeta_archivos' => BasesDatosService::carpeta(config('database.default')),
+            // Solo Super Admin: en qué base está operando (indicador flotante del frontend) y si
+            // no es la de su institución (eligió otra en "Bases de datos", SwitchActiveConnection).
+            'base_datos' => $this->when($this->perfil === Permiso::PERFIL_SUPER_ADMIN, fn () => [
+                'connection' => config('database.default'),
+                'nombre' => BasesDatosService::nombre(config('database.default')),
+                'cambiada' => (bool) $request->attributes->get('base_datos_cambiada', false),
+            ]),
         ];
     }
 }

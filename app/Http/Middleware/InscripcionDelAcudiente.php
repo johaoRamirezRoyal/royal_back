@@ -18,6 +18,8 @@ use App\Models\HistoriaClinica\HceHistoriaEscolar;
 use App\Models\HistoriaClinica\HceObservacionesFirmas;
 use App\Models\HistoriaClinica\HcePsicoafectiva;
 use App\Models\HistoriaClinica\HceRemision;
+use App\Services\Usuarios\PermisosPerfil;
+use App\Support\Permiso;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -30,8 +32,10 @@ use Tymon\JWTAuth\Facades\JWTAuth;
  * aspirante, de un familiar, de un documento...) y antes no verificaban de quién eran:
  * un acudiente que probara ids podía ver, editar o borrar aspirantes de otro.
  *
- * Solo restringe tokens de acudiente (system=admissions sin source=token_exchange). El
- * personal del sistema general y el modo admin pasan igual que antes. Para un acudiente:
+ * El modo admin (source=token_exchange) ya pasó su permiso en TokenExchangeController. Una
+ * sesión del sistema general (personal, pero también acudientes del portal y estudiantes)
+ * necesita una opción de Permiso::ADMISIONES_PERSONAL, salvo en los años y periodos
+ * escolares, que usan otros módulos. Para un acudiente de admisiones:
  * - cada ruta declara en REGLAS qué campos traen ids y de qué tabla; todos deben llevar a
  *   inscripciones suyas (id_usuario_registro);
  * - una ruta que no esté en REGLAS queda prohibida (citas, listados de psicología... son
@@ -105,8 +109,15 @@ class InscripcionDelAcudiente
     {
         $payload = JWTAuth::parseToken()->getPayload();
 
-        if ($payload->get('system') !== 'admissions' || $payload->get('source') === 'token_exchange') {
+        if ($payload->get('source') === 'token_exchange') {
             return $next($request);
+        }
+
+        if ($payload->get('system') !== 'admissions') {
+            return str_contains($this->ruta($request), ' compartido/anio-academico/')
+                || PermisosPerfil::tiene($request, ...Permiso::ADMISIONES_PERSONAL)
+                    ? $next($request)
+                    : $this->prohibido();
         }
 
         $acudiente = $request->user()?->id_user;

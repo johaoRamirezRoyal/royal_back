@@ -13,13 +13,34 @@ use App\Http\Requests\HistoriaClinica\HceObservacionesFirmasRequest;
 use App\Http\Requests\HistoriaClinica\HcePsicoafectivaRequest;
 use App\Http\Requests\HistoriaClinica\HceRemisionRequest;
 use App\Services\HistoriaClinica\HistoriaClinicaService;
+use App\Services\Usuarios\PermisosPerfil;
+use App\Support\Permiso;
+use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Controllers\HasMiddleware;
+use Illuminate\Routing\Controllers\Middleware;
 
-class HistoriaClinicaController extends Controller
+class HistoriaClinicaController extends Controller implements HasMiddleware
 {
     public function __construct(
         private HistoriaClinicaService $service
     ) {}
+
+    /**
+     * /compartido sirve a los dos sistemas. El acudiente queda limitado a sus inscripciones
+     * (InscripcionDelAcudiente); el personal necesita una opción de Admisiones: antes cualquier
+     * sesión del personal leía y editaba cualquier historia con solo cambiar id_inscripcion.
+     */
+    public static function middleware(): array
+    {
+        return [new Middleware(function (Request $request, Closure $next) {
+            if (! PermisosPerfil::esAcudiente() && ! PermisosPerfil::tiene($request, ...Permiso::ADMISIONES_PERSONAL)) {
+                return response()->json(['error' => true, 'error_code' => 403, 'message' => 'No tienes permiso para acceder a este recurso.'], 403);
+            }
+
+            return $next($request);
+        })];
+    }
 
     // ── Cognitivo Lenguaje ──────────────────────────────────────
 

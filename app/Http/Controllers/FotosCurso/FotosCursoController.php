@@ -18,9 +18,7 @@ use Illuminate\Http\Request;
  */
 class FotosCursoController extends Controller
 {
-    public function __construct(private FotosCursoService $service)
-    {
-    }
+    public function __construct(private FotosCursoService $service) {}
 
     /** GET /api/fotos-curso/cursos */
     public function cursos(Request $request): JsonResponse
@@ -32,16 +30,20 @@ class FotosCursoController extends Controller
         return $this->apiResponse($this->service->cursos($request->user()->id_user, $this->esModerador($request)));
     }
 
-    /** GET /api/fotos-curso?id_curso=&pagina= (de a FotosCursoService::POR_PAGINA) */
+    /** GET /api/fotos-curso?id_curso=&pagina=&q= (de a FotosCursoService::POR_PAGINA) */
     public function index(Request $request): JsonResponse
     {
-        $data = $request->validate(['id_curso' => ['required', 'integer'], 'pagina' => ['nullable', 'integer', 'min:1']], ['id_curso.required' => 'Elige un curso']);
+        $data = $request->validate([
+            'id_curso' => ['required', 'integer'],
+            'pagina' => ['nullable', 'integer', 'min:1'],
+            'q' => ['nullable', 'string', 'max:80'],
+        ], ['id_curso.required' => 'Elige un curso']);
 
         if ($rechazo = $this->sinAcceso($request, (int) $data['id_curso'])) {
             return $rechazo;
         }
 
-        return $this->apiResponse($this->service->listar((int) $data['id_curso'], $request->user()->id_user, $this->esModerador($request), (int) ($data['pagina'] ?? 1)));
+        return $this->apiResponse($this->service->listar((int) $data['id_curso'], $request->user()->id_user, $this->esModerador($request), (int) ($data['pagina'] ?? 1), $data['q'] ?? ''));
     }
 
     /** GET /api/fotos-curso/opciones — sus asignaturas con los cursos donde las dicta, y «sin asignatura» con todos los suyos. */
@@ -63,7 +65,7 @@ class FotosCursoController extends Controller
             'id_cursos.*' => ['integer', 'distinct'],
             'fecha' => ['required', 'date_format:Y-m-d'],
             'descripcion' => ['nullable', 'string', 'max:500'],
-            'fotos' => ['required', 'array', 'min:1', 'max:' . FotosCursoService::MAX_FOTOS],
+            'fotos' => ['required', 'array', 'min:1', 'max:'.FotosCursoService::MAX_AL_PUBLICAR],
             'fotos.*' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
             'confirma_autorizacion' => ['accepted'],
         ], [
@@ -74,7 +76,7 @@ class FotosCursoController extends Controller
             'descripcion.max' => 'La descripción admite hasta 500 caracteres',
             'fotos.required' => 'Agrega al menos una foto',
             'fotos.min' => 'Agrega al menos una foto',
-            'fotos.max' => 'Puedes publicar hasta ' . FotosCursoService::MAX_FOTOS . ' fotos a la vez',
+            'fotos.max' => 'Puedes publicar hasta '.FotosCursoService::MAX_AL_PUBLICAR.' fotos a la vez; después agrégale más a la publicación, de a una, hasta '.FotosCursoService::MAX_FOTOS,
             'fotos.*.uploaded' => 'Una de las fotos no se pudo subir: puede superar el tamaño permitido por el servidor',
             'fotos.*.image' => 'Solo se pueden publicar imágenes',
             'fotos.*.mimes' => 'Las fotos deben ser JPG, PNG o WEBP',
@@ -92,6 +94,33 @@ class FotosCursoController extends Controller
         $data['id_asignatura'] = $idAsignatura;
 
         return $this->apiResponse($this->service->publicar($data, $request->file('fotos', []), $request->user()->id_user));
+    }
+
+    /** POST /api/fotos-curso/{id}/fotos (multipart) { foto } — una foto más para una publicación ya hecha, hasta MAX_FOTOS. */
+    public function agregarFoto(Request $request, int $id): JsonResponse
+    {
+        $request->validate([
+            'foto' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ], [
+            'foto.required' => 'Elige una foto',
+            'foto.uploaded' => 'La foto no se pudo subir: puede superar el tamaño permitido por el servidor',
+            'foto.image' => 'Solo se pueden publicar imágenes',
+            'foto.mimes' => 'La foto debe ser JPG, PNG o WEBP',
+            'foto.max' => 'La foto puede pesar hasta 10 MB',
+        ]);
+
+        // Solo el autor (el servicio lo valida): el moderador borra, no publica.
+        return $this->apiResponse($this->service->agregarFoto($id, $request->file('foto'), $request->user()->id_user));
+    }
+
+    /** DELETE /api/fotos-curso/{id}/fotos/{idFoto} — una foto (el autor o la 174); la última no. */
+    public function destroyFoto(Request $request, int $id, int $idFoto): JsonResponse
+    {
+        if ($rechazo = $this->sinAcceso($request)) {
+            return $rechazo;
+        }
+
+        return $this->apiResponse($this->service->eliminarFoto($id, $idFoto, $request->user()->id_user, $this->esModerador($request)));
     }
 
     /** DELETE /api/fotos-curso/{id} */

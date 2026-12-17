@@ -27,6 +27,31 @@ está en [`gestion-convivencial.md`](gestion-convivencial.md).
 - La asistencia (`academico_asistencia_estudiante`) solo guarda excepciones (AUSENTE,
   TARDE, PERMISO).
 
+## Modalidades de asistencia (por clase / diaria)
+
+- `curso.modalidad_asistencia`: `POR_CLASE` (por defecto; todo curso existente) o `DIARIA` (constantes en
+  `Cursos::MODALIDADES`). Migración `2026_12_08_090000_add_modalidad_asistencia_y_asistencia_diaria`.
+- **Diaria** = un registro por curso y fecha (`academico_asistencia_diaria`, unique `id_curso, fecha`) con sus
+  excepciones (`academico_asistencia_diaria_estudiante`: AUSENTE, TARDE, PERMISO; presente = sin fila, igual que
+  por clase). Sin FK hacia `curso` (puede ser MyISAM). `AsistenciaDiariaService` + `AsistenciaDiariaController`
+  (controller aparte: el director es un docente sin la 99).
+- **Quién puede tomarla:** el director del curso (`curso.id_director`), solo el día de hoy; quien tiene la 99
+  (superadmin), cualquier fecha pasada. Nunca fechas futuras (fecha de la app, `Carbon::today()`). Un curso diario sin
+  director solo lo toma la 99. El permiso de ruta (99 o docente) no basta: lo decide el service.
+- Un curso `DIARIA` rechaza `AsistenciaClaseService::guardarLote` y `agregarAsistenciaClase` (422); un `POR_CLASE`
+  rechaza la diaria. Cambiar de modalidad no toca el historial.
+- Rutas (`/api/gestion-academica`): `asistencia-diaria/{mis-cursos,roster,historial}` y `POST asistencia-diaria`
+  (el roster trae `documento` y `foto` de cada estudiante, como la lista por clase). `historial?fecha_inicio=&fecha_fin=`
+  (máx. 62 días, sin paginar) devuelve las tomas de los mismos cursos de `mis-cursos` con ausentes, tardes y permisos
+  contados: alimenta el «Historial» de Tomar asistencia, porque el director no tiene la consulta (132);
+  `consulta-asistencias-diaria[/{id}]` (132 o 99); `modalidad-asistencia/curso/{id}` y
+  `modalidad-asistencia/nivel/{id}[/previa]` (solo 99; el nivel aplica a sus cursos activos).
+- **Lectores que suman la diaria:** métricas (`metricasPorCurso`: cada día tomado cuenta como una «clase»), boletín
+  (`NotasService::asistenciaDe`: días con AUSENTE, sin contar dos veces un mismo día) y portal de padres (novedad
+  «Asistencia del día», id negativo y `diaria: true`). La consulta de clases (`ConsultaAsistenciaClaseService`) no la
+  incluye: la diaria tiene su propia consulta.
+- Pruebas: `tests/Feature/GestionAcademica/AsistenciaDiariaTest.php` (contra la base real; restaura `curso`).
+
 ## Horarios
 
 - Las **franjas** cuelgan de un **esquema** (`academico_esquema_horario`, único por nivel
@@ -38,10 +63,33 @@ está en [`gestion-convivencial.md`](gestion-convivencial.md).
 - La etiqueta y el color de una franja aplican a cualquier franja y no se borran al
   volverla asignable. Desmarcar "No asignable" con "aplicar a todos los días" también
   propaga el cambio (`quitarNoAsignableDeOtrosDias`).
+- **Bloque general** (planeación, reunión, etc.: `academico_horario_clase` sin `id_carga_academica`):
+  reserva su franja para todo el esquema. No se crea si la franja tiene alguna clase, y con él nadie
+  ubica clases ahí (`franjaDisponibleParaCarga` al guardar, `soloLibres` al listar). Lo ven los
+  docentes que dictan en ese esquema. La lista de franjas lo trae en `bloque_general`.
+- **Carga desactivada:** sus bloques se conservan (con su asistencia) pero no se ven ni ocupan la franja
+  (`HorarioClase::queOcupa`), así otro docente puede tomar esa hora. Al activarla de nuevo,
+  `HorarioClaseService::activarCargas` retira (con su asistencia) los bloques cuya franja ya tomó otra clase y los
+  devuelve en `data`. Al docente no se le ofrece ni puede reservar una carga desactivada, y el Excel no la incluye. Mover una franja o volverla no asignable sí cuenta esos bloques.
+- **Un docente solo ve y escribe la asistencia de sus clases** (`AsistenciaClaseService::rechazoSiEsAjena`, desde
+  2026-12-17); con la 99, la de cualquiera. Una ruta nueva de asistencia abierta al docente tiene que pasar por ahí.
+  `GET /asistencias-clase` filtra (`bloquesPropios`) en vez de rechazar: el historial pide también recesos y reuniones.
+  `GET /asistencias-estudiante` le exige `id_horario_clase` o `id_clase`. La lista para tomar asistencia sale de
+  `GET /asistencias-clase/estudiantes?id_horario_clase=` (solo ese curso y los datos mínimos), no de `/usuarios/paginados`.
+- **Quitar un bloque conserva su asistencia** (`HorarioClase::quitar`, desde 2026-12-16): sin asistencia se borra; con
+  asistencia se retira (`deleted_at`). Ubicar de nuevo la misma clase en la misma franja lo recupera
+  (`HorarioClase::ubicar`; hay un único por carga y franja).
+  - No uses `HorarioClase::...->delete()` ni `create()` directo: usa `quitar` y `ubicar`.
+  - SQL crudo sobre `academico_horario_clase`: lo que arma el horario lleva `whereNull('deleted_at')`; lo que consulta
+    asistencia **no**, o la asistencia de los bloques retirados desaparece.
+  - Una franja con bloques, vigentes o retirados, no se elimina ni se mueve de día.
+  - `GET /mi-horario?historial=1` agrega las clases fuera del horario con `retirado: true`.
 - **Horario suelto** (sin asignatura): `academico_carga_academica.id_docente_asignatura`
   pasó a nullable y se agregó `id_docente` directo. Siempre va uno de los dos, nunca ambos
   (lo asegura el código, no la BD), con `unique(id_docente, id_curso)`.
   - Usa el accessor `CargaAcademica::id_docente_efectivo` (no está en `$appends`).
+  - Para filtrar horarios por docente: `CargaAcademica::deDocente($id)->pluck('id')` y `whereIn('id_carga_academica', ...)`.
+    Un `whereHas` anidado sobre `HorarioClase` recorre toda la tabla (con 2.400 bloques: ~60 ms contra ~6 ms).
   - Una consulta que busque el docente debe cubrir ambos caminos (`orWhere`/`leftJoin`,
     no `whereHas`/`join`). Ya lo hacen `HorarioClaseService`, `FranjaHorariaService`,
     `DocenteHorarioService`, `HorarioExcelService` y `AsistenciaEstudianteService`.
@@ -197,6 +245,9 @@ No es la 73 ("Estudiantes" legacy, otorgada al Acudiente). Trabaja sobre
   (`Permiso::PERFILES_DOCENTE`). Un docente dirige un solo curso: si se le asigna a otro, se
   reasigna (`CursosServices::reasignarDirector` deja el anterior sin director y lo avisa) y
   `GET /cursos/docentes` (145) trae cada docente con el `curso_dirigido` para el select.
+  Filtros del listado (`GET /cursos`): `id_nivel[]`, `id_grado[]`, `id_director[]` y `estado`, todos
+  en el backend sobre el total. `GET /cursos/directores` (145) lista solo a quienes figuran en
+  `curso.id_director` (no usar `/docentes` para el filtro). En `id_grado[]` e `id_director[]`, el id `0` significa "sin asignar" (columna NULL). `/cursos/niveles-academicos` admite 99 o 145.
 - **"Los cursos del docente" tienen una sola fuente:** `CargaAcademicaService::obtenerCursosDocente()`
   (carga activa por asignatura o suelta, más el curso activo que dirige). La usan Observaciones,
   Actas (138) y Métricas de asistencia (`metricasPorCurso`). No vuelvas a

@@ -3,7 +3,7 @@
 API REST en Laravel 12 (PHP ^8.2) para gestión escolar, con JWT (`tymon/jwt-auth`) en
 cookie httpOnly. Aquí van las reglas generales; el contexto de cada tema está en
 `docs/contexto/` (índice abajo). El frontend tiene su propio `AGENTS.md` en
-`../frontend-New_S.A.M.I/S.A.M.I_frontend`.
+`../S.A.M.I_frontend`.
 
 **Siempre trabaja en la rama `main`.**
 
@@ -37,18 +37,15 @@ k6 run -o influxdb=http://localhost:8086/k6 tests/carga/portal-padres.js
   - No admiten FK: un `Schema::create` con FK hacia una de ellas falla con `errno: 150`.
     Antes de crear la FK, consulta `information_schema.TABLES`.
   - Valida todo antes de escribir.
-- **Toda migración nueva se registra en `migraciones_sql.sql`**: al final del archivo va
-  el SQL real de su `up()`, con un encabezado `-- ---` con el nombre del archivo y una
-  línea de qué hace y por qué. Para obtenerlo sin aplicarla:
-  ```bash
-  php artisan tinker --execute="
-  \$m = require database_path('migrations/NOMBRE.php');
-  \$q = DB::connection()->pretend(function() use (\$m) { \$m->up(); });
-  foreach (\$q as \$x) { echo \$x['query'] . ';' . PHP_EOL; }"
-  ```
-  Con `insertGetId`, reescribe esa parte con `SET @v = LAST_INSERT_ID();` y anota al final
-  los ids reales. Ese archivo es solo documentación: nunca se ejecuta y no reemplaza a
-  `migrate`.
+- **Cada institución tiene su propia base** (connections `mysql`, `sami_hebreo`,
+  `sami_play` en `config/database.php`; lista centralizada en
+  `BasesDatosService::connectionsConUsuarios()`). Una migración no se da por aplicada
+  con un solo `php artisan migrate`: corre `php artisan migrate:colegios` (o `composer
+  run migrate-colegios`), que la aplica en la base de cada colegio. En producción (FTP,
+  sin SSH) esto lo dispara el workflow de deploy contra
+  `POST /api/deploy/migrar-colegios` (`MigrarColegiosController`, token
+  `DEPLOY_MIGRACION_TOKEN`). Las migraciones de `admin_management` declaran su propia
+  `$connection` en la clase, así que ese loop no las duplica.
 - **No hardcodees correos**: los destinatarios internos salen de
   `Mails::GRUPO->recipients()` (`correos_institucionales`). Ver
   [`docs/contexto/infraestructura.md`](docs/contexto/infraestructura.md).
@@ -84,7 +81,7 @@ k6 run -o influxdb=http://localhost:8086/k6 tests/carga/portal-padres.js
   al empezar una tarea de código y `ponytail:ponytail-review` al revisar.
 - **Contexto mínimo.** Busca (`grep`/`glob`) antes de abrir archivos y lee solo los que toca
   la tarea; nada de auditorías globales para cambios chicos. Un archivo grande
-  (`storage/logs/laravel.log` pesa decenas de MB, `migraciones_sql.sql`, JSON/CSV) nunca se
+  (`storage/logs/laravel.log` pesa decenas de MB, JSON/CSV) nunca se
   lee entero: mide, busca y lee el rango; con el plugin Headroom, `headroom:headroom` (en
   Windows su script corre con `py`).
 - **Agentes** (`.claude/agents/`, todos de solo lectura): `laravel-reviewer` (revisar un
@@ -121,10 +118,11 @@ k6 run -o influxdb=http://localhost:8086/k6 tests/carga/portal-padres.js
 - `CLAUDE.md` tiene un bloque `<laravel-boost-guidelines>` que reescribe
   `boost:update`: no lo edites a mano. Si contradice una convención de este archivo, gana
   la de este archivo.
-- **Pendiente**: los comandos programados (`asistencia:cerrar-vencidas`,
-  `periodos:desactivar-vencidos`, `anio-escolar:cerrar-abrir`,
-  `periodos-administrativos:sincronizar-en-curso`) solo usan la conexión por
-  defecto y no recorren todos los colegios (`mysql`, `sami_hebreo`).
+- Los comandos programados (`asistencia:cerrar-vencidas`, `periodos:desactivar-vencidos`,
+  `anio-escolar:cerrar-abrir`, `periodos-administrativos:sincronizar-en-curso`) ya
+  recorren todos los colegios vía el trait `EnCadaColegio`
+  (`app/Console/Commands/Concerns/EnCadaColegio.php`). Un comando nuevo que deba tocar
+  cada colegio reutiliza ese trait, no un loop manual.
 
 ## Contexto por tema (`docs/contexto/`)
 
@@ -136,18 +134,19 @@ esta tabla.
 |---|---|
 | [`permisos.md`](docs/contexto/permisos.md) | `cron_opciones`/`cron_permisos`, middleware `permiso`, `Permiso`, `/permisos` |
 | [`autenticacion.md`](docs/contexto/autenticacion.md) | JWT, cookies, middlewares de sistema, OTP de dispositivo, llave maestra |
-| [`infraestructura.md`](docs/contexto/infraestructura.md) | mapa de rutas, archivos y miniaturas, Cloudinary, FileStorage, logo de PDFs, documentos pdfmake (`DocumentoPdfService`, requiere Node), correo, config, Boost |
+| [`infraestructura.md`](docs/contexto/infraestructura.md) | mapa de rutas, archivos y miniaturas, Cloudinary, FileStorage, logo de PDFs, documentos pdfmake (`DocumentoPdfService`, requiere Node), correo, config, Boost, scheduler (log de cron y limpieza de logs; tareas y verificación en `deploy/SCHEDULER.md`) |
 | [`convenciones.md`](docs/contexto/convenciones.md) | plantillas de código y cómo crear un módulo nuevo |
 | [`claude-code.md`](docs/contexto/claude-code.md) | agentes, skills, MCP de Boost y plugins de Claude Code: qué es compartido, qué es personal y qué instalar |
 | [`modulos/asistencia-hikvision.md`](docs/contexto/modulos/asistencia-hikvision.md) | terminales Hikvision, webhook de marcaciones, asistencia de trabajadores, QR de portería, escaneo de carnets |
 | [`modulos/gestion-academica.md`](docs/contexto/modulos/gestion-academica.md) | autoservicio del docente, cursos, niveles académicos (crear, renombrar y nivel de usuario ↔ nivel académico N:M) y catálogo de grados (`curso.id_grado`; el nivel del grado se copia a sus cursos), horarios, esquemas, franjas, años escolares, consulta de asistencias, vinculación de acudientes, seeders |
 | [`modulos/gestion-convivencial.md`](docs/contexto/modulos/gestion-convivencial.md) | Observaciones, Registro de actas |
 | [`modulos/noticias.md`](docs/contexto/modulos/noticias.md) | Noticias, cumpleaños, correos de distribución, rate-limit |
+| [`modulos/tramites.md`](docs/contexto/modulos/tramites.md) | trámites: finalizar con documentos, correo con adjuntos y bitácora `tramite_correos` |
 | [`modulos/compras.md`](docs/contexto/modulos/compras.md) | proveedores, solicitudes, agregar al inventario |
 | [`modulos/inventario.md`](docs/contexto/modulos/inventario.md) | reportes, visto bueno, listados, Áreas Comunes |
 | [`modulos/evaluaciones.md`](docs/contexto/modulos/evaluaciones.md) | Evaluaciones (Gestor de Calidad) y Encuestas |
 | [`modulos/instituciones.md`](docs/contexto/modulos/instituciones.md) | portal de jardines asociados y su admin |
-| [`modulos/carnets.md`](docs/contexto/modulos/carnets.md) | carnets institucionales: impresión, fotos, entregas y carnet digital |
+| [`modulos/carnets.md`](docs/contexto/modulos/carnets.md) | carnets institucionales: impresión, fotos, entregas y carnet digital; solicitudes y reportes (147/230), cobro de la reposición (valor, pagos 231/232, exención, bloqueo al imprimir), relación de pagos, carga inicial de entregas, correos (`CarnetAvisos`, grupo `Mails::CARNETS`) |
 | [`modulos/notas.md`](docs/contexto/modulos/notas.md) | notas: método por nivel, escala de desempeños, propósitos, referentes por grado y asignatura (con subreferentes), envío por asignatura y aprobación (opciones 152–154), periodos pasados y registro fuera de plazo, evaluación descriptiva (solo el director), planilla (el director califica sus asignaturas en la vista del curso), asistencia del boletín (a mano), título del propósito en el boletín, cierre y boletín (vista previa sin cerrar), registro de boletines (172–173), plazo de corrección, migraciones |
 | [`modulos/reservas.md`](docs/contexto/modulos/reservas.md) | reservas de salones: estados, salones con autorización del responsable |
 | [`modulos/acudientes.md`](docs/contexto/modulos/acudientes.md) | acudientes (opción 175): crear, editar, estado, enviar acceso al portal para padres |
@@ -163,10 +162,11 @@ pdfmake en navegador y servidor: qué se migró, deploy y pendientes), `PERMISOS
 `CAFETERIA_2026_11_22.md` (módulo de cafetería: validación del modelo relacional, decisiones,
 etapa 1 de estructura y personal, revisión, frontend, despliegue y pendientes),
 `PRUEBAS_CARGA_2026_11_16.md` (prueba de estrés del portal con k6 y Grafana: resultados,
-hallazgos y pendientes), `FOTOS_CURSO_2026_11_14.md` (fotos del curso, carrusel y calendario del portal: qué se cambió,
-deploy y pendientes), `ACUDIENTES_Y_LOGIN_2026_11_20.md` (módulo Acudientes, creación masiva, contraseña inicial con el documento,
+hallazgos y pendientes), `FOTOS_CURSO_2026_11_14.md` (fotos del curso, carrusel y calendario del portal, y las carpetas y fotos sueltas de la página del docente: qué se cambió,
+deploy y pendientes), `ACUDIENTES_Y_LOGIN_2026_11_20.md` (módulo Acudientes, búsqueda de acudientes por estudiante y bandeja, creación masiva, contraseña inicial con el documento,
 límite de correos, dominios institucionales por colegio y arreglos del login: qué se cambió,
-deploy y pendientes) y `whatsapp-llegadas-tarde.md`.
+deploy y pendientes), `HORARIO_GRILLA_2026_12_16.md` (pestaña Horario en grilla, bloques que reservan la franja de todo un
+esquema y consultas por docente: qué se cambió, deploy y pendientes) y `whatsapp-llegadas-tarde.md`.
 
 Skills propias (`.claude/skills/`):
 - `sql-optimization`: medir con query log y `EXPLAIN`, índices vía migración en todas las

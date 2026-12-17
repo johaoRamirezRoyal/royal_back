@@ -560,6 +560,53 @@ class EvaluacionesController extends Controller
         );
     }
 
+    public function guardarBorrador(Request $request, int $idEvaluacion): JsonResponse
+    {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_RESPONDER, self::OPCION_ADMIN)) {
+            return $rechazo;
+        }
+
+        $validator = Validator::make($request->all(), [
+            'anonima' => 'sometimes|integer',
+            'id_evaluado' => 'nullable|integer|exists:usuarios,id_user',
+            'id_nivel' => 'nullable|integer|exists:nivel,id',
+            'id_periodo' => 'required|integer|exists:periodos,id',
+            'id_anio_escolar' => 'nullable|integer|exists:anio_escolar,id',
+            'id_seccion' => 'required|integer|exists:evaluaciones_secciones,id',
+            'respuestas' => 'required|array|min:1',
+            'respuestas.*.id_pregunta' => 'required|integer|exists:evaluaciones_preguntas,id',
+            'respuestas.*.id_opcion' => 'nullable|integer|exists:evaluaciones_opciones_pregunta,id',
+            'respuestas.*.valor_texto' => 'nullable|string',
+            'respuestas.*.comentario' => 'nullable|string',
+            'respuestas.*.no_aplica' => 'sometimes|boolean',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['error' => true, 'message' => $validator->errors()->first()], 422);
+        }
+
+        return $this->apiResponse(
+            $this->evaluacionesServices->guardarBorradorSeccion($idEvaluacion, $request->user(), $validator->validated())
+        );
+    }
+
+    public function obtenerBorrador(Request $request, int $idEvaluacion): JsonResponse
+    {
+        if ($rechazo = $this->sinAcceso($request, self::OPCION_RESPONDER, self::OPCION_ADMIN)) {
+            return $rechazo;
+        }
+
+        $idPeriodo = (int) $request->query('id_periodo');
+        if (!$idPeriodo) {
+            return response()->json(['error' => true, 'message' => 'id_periodo es requerido'], 422);
+        }
+        $idEvaluado = $request->query('id_evaluado') !== null ? (int) $request->query('id_evaluado') : null;
+
+        return $this->apiResponse(
+            $this->evaluacionesServices->obtenerBorrador($idEvaluacion, $request->user(), $idEvaluado, $idPeriodo)
+        );
+    }
+
     public function actualizarRespuesta(Request $request, int $idRespuesta): JsonResponse
     {
         if ($rechazo = $this->sinAcceso($request, self::OPCION_RESPONDER, self::OPCION_ADMIN)) {

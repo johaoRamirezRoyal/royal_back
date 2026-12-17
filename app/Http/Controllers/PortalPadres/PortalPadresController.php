@@ -89,6 +89,16 @@ class PortalPadresController extends Controller
             ->orderBy('f.hora_inicio')
             ->get(['ae.id', 'ac.fecha', 'ae.estado', 'a.nombre as asignatura', 'f.hora_inicio as hora']);
 
+        // Asistencia diaria del director (cursos DIARIA): una novedad por día, antes de las clases (hora 00:00).
+        // id negativo para no chocar con los de las clases; `diaria` lo distingue en la pantalla.
+        $diarias = DB::table('academico_asistencia_diaria_estudiante as de')
+            ->join('academico_asistencia_diaria as d', 'd.id', '=', 'de.id_asistencia_diaria')
+            ->where('de.id_alumno', $idEstudiante)
+            ->get(['de.id', 'd.fecha', 'de.estado'])
+            ->map(fn ($r) => (object) ['id' => -$r->id, 'fecha' => $r->fecha, 'estado' => $r->estado, 'asignatura' => null, 'hora' => '00:00:00', 'diaria' => true]);
+
+        $asistencias = $asistencias->concat($diarias)->sortBy([['fecha', 'desc'], ['hora', 'asc']])->values();
+
         // Las fotos del curso no van aquí: se piden por mes (fotos) para no traer el año entero.
         return $this->success('Semana obtenida correctamente', [
             'llegadas' => $llegadas,

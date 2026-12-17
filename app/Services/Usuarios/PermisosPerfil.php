@@ -53,6 +53,21 @@ final class PermisosPerfil
         return array_keys(self::de($request));
     }
 
+    /**
+     * Sesión de acudiente (sistema de admisiones, no el puente del personal): sus límites los
+     * pone InscripcionDelAcudiente, no las opciones del perfil.
+     */
+    public static function esAcudiente(): bool
+    {
+        try {
+            $payload = auth('api')->payload();
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $payload->get('system') === 'admissions' && $payload->get('source') !== 'token_exchange';
+    }
+
     public static function tiene(Request $request, int ...$opciones): bool
     {
         $otorgadas = self::de($request);

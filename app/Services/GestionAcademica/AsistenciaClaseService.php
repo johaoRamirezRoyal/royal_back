@@ -2,8 +2,11 @@
 
 namespace App\Services\GestionAcademica;
 
+use App\Models\Areas\Cursos;
 use App\Models\GestionAcademica\AsistenciaClase;
 use App\Models\GestionAcademica\AsistenciaEstudiante;
+use App\Models\GestionAcademica\CargaAcademica;
+use App\Models\GestionAcademica\HorarioClase;
 use App\Services\Service;
 use Carbon\Carbon;
 use Exception;
@@ -11,8 +14,62 @@ use Illuminate\Support\Facades\DB;
 
 class AsistenciaClaseService extends Service
 {
+    /** Mensaje de rechazo si alguno de los horarios es de un curso con asistencia diaria; null si todos son por clase. */
+    private function rechazoPorModalidadDiaria(array $idsHorarioClase): ?string
+    {
+        $diarios = Cursos::where('modalidad_asistencia', Cursos::MODALIDAD_DIARIA)
+            ->whereIn('id', DB::table('academico_horario_clase as hc')
+                ->join('academico_carga_academica as ca', 'ca.id', '=', 'hc.id_carga_academica')
+                ->whereIn('hc.id', $idsHorarioClase)
+                ->select('ca.id_curso'))
+            ->pluck('nombre');
+
+        return $diarios->isEmpty() ? null : 'El curso '.$diarios->first().' toma la asistencia diaria con su director de grupo; no se registra por clase';
+    }
+
+    /** De esos bloques, los del docente; también los que ya no están en su horario: conservan su asistencia. */
+    public function bloquesPropios(int $idDocente, array $idsHorarioClase): array
+    {
+        return HorarioClase::withTrashed()
+            ->whereIn('id', $idsHorarioClase)
+            ->whereIn('id_carga_academica', CargaAcademica::deDocente($idDocente)->pluck('id'))
+            ->pluck('id')->all();
+    }
+
+    /**
+     * Rechazo si alguna clase no es del docente, o null si todas lo son (ver bloquesPropios). Las clases van por bloque o por sesión tomada.
+     */
+    public function rechazoSiEsAjena(int $idDocente, array $idsHorarioClase = [], array $idsSesion = []): ?array
+    {
+        $ids = AsistenciaClase::whereIn('id', $idsSesion)->pluck('id_horario_clase')
+            ->concat($idsHorarioClase)->map(fn ($id) => (int) $id)->unique();
+
+        return $ids->isNotEmpty() && count($this->bloquesPropios($idDocente, $ids->all())) === $ids->count()
+            ? null
+            : ['error' => true, 'message' => 'Solo puedes ver y registrar la asistencia de tus propias clases.', 'data' => [], 'status' => 403];
+    }
+
+    /** Estudiantes activos del curso de una clase, con lo justo para tomar su asistencia. */
+    public function estudiantesDeClase(int $idHorarioClase): array
+    {
+        $idCurso = HorarioClase::withTrashed()->with('cargaAcademica')->find($idHorarioClase)?->cargaAcademica?->id_curso;
+
+        if (! $idCurso) {
+            return ['error' => true, 'message' => 'La clase no existe o no es de un curso.', 'data' => [], 'status' => 404];
+        }
+
+        return ['error' => false, 'message' => 'Estudiantes obtenidos correctamente', 'data' => AsistenciaDiariaService::estudiantesDelCurso($idCurso)
+            ->orderBy('nombre')->orderBy('apellido')
+            // `foto` como en la asistencia diaria: el front usa una sola lista para las dos modalidades.
+            ->get(['id_user', 'nombre', 'apellido', 'documento', 'foto_carnet as foto'])];
+    }
+
     public function agregarAsistenciaClase(array $data): array
     {
+        if ($rechazo = $this->rechazoPorModalidadDiaria([$data['id_horario_clase'] ?? 0])) {
+            return ['error' => true, 'message' => $rechazo, 'data' => [], 'status' => 422];
+        }
+
         try {
             $asistencia_clase = AsistenciaClase::create($data);
             if (!$asistencia_clase) {
@@ -90,14 +147,8 @@ class AsistenciaClaseService extends Service
                 })
                 ->get();
 
-            if ($asistencias->isEmpty()) {
-                return [
-                    'error' => true,
-                    'message' => 'No se encontraron asistencias',
-                    'data' => []
-                ];
-            }
-
+            // Sin registros no es un error: es una clase sin tomar. Va como lista vacía para que quien
+            // llama la distinga de una consulta que falló.
             return [
                 'error' => false,
                 'message' => 'Asistencias obtenidas.',
@@ -172,6 +223,10 @@ class AsistenciaClaseService extends Service
         ?string $observacion,
         array $estudiantes = []
     ): array {
+        if ($rechazo = $this->rechazoPorModalidadDiaria($idsHorarioClase)) {
+            return ['error' => true, 'message' => $rechazo, 'data' => [], 'status' => 422];
+        }
+
         DB::beginTransaction();
 
         try {

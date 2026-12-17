@@ -14,7 +14,7 @@ Route::get('/grados', [CursosController::class, 'grados'])->middleware(Permiso::
 Route::post('/grados', [CursosController::class, 'guardarGrado'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA]));
 Route::put('/grados/{id}', [CursosController::class, 'guardarGrado'])->whereNumber('id')->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA]));
 // Catálogo de niveles académicos (Configuración académica, 99): crear y renombrar; no se borran.
-Route::get('/niveles-academicos', [CursosController::class, 'nivelesAcademicos'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA]));
+Route::get('/niveles-academicos', [CursosController::class, 'nivelesAcademicos'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA, Permiso::CURSOS]));
 Route::post('/niveles-academicos', [CursosController::class, 'guardarNivelAcademico'])->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA]));
 Route::put('/niveles-academicos/{id}', [CursosController::class, 'guardarNivelAcademico'])->whereNumber('id')->middleware(Permiso::ruta([Permiso::GESTION_ACADEMICA]));
 
@@ -35,6 +35,7 @@ Route::middleware(Permiso::ruta([Permiso::CURSOS]))->group(function () {
     Route::post('/', [CursosController::class, 'crear']);
     Route::get('/estudiantes-buscar', [CursosController::class, 'estudiantes']);
     Route::get('/docentes', [CursosController::class, 'docentes']);
+    Route::get('/directores', [CursosController::class, 'directores']);
     Route::get('/promocion', [CursosController::class, 'previaPromocion']);
     Route::post('/promocion', [CursosController::class, 'promover']);
     Route::get('/promocion/estudiantes', [CursosController::class, 'estudiantesParaPromocion']);

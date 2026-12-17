@@ -49,10 +49,7 @@ class UsuariosServices
 
     public function mostrarTodosUsuariosActivos()
     {
-        return DB::select("SELECT id_user, documento, CONCAT(nombre, ' ', apellido) AS nom_user, 
-                            correo, telefono, asignatura, user, perfil, estado, id_nivel, 
-                            id_curso, id_grupo, fechareg
-                            FROM usuarios WHERE estado = 'activo';");
+        return DB::select("SELECT id_user, CONCAT(nombre, ' ', apellido) AS nom_user FROM usuarios WHERE estado = 'activo';");
     }
 
     /**
@@ -255,7 +252,7 @@ class UsuariosServices
         }
     }
 
-    public function mostrarUsuariosPaginados(int $perPage, ?array $perfil_filtro, ?array $nivel_filtro, ?string $busqueda, ?string $estado = null, string $sort = 'nombre', string $dir = 'asc', ?array $curso_filtro = null, ?int $primeroId = null)
+    public function mostrarUsuariosPaginados(int $perPage, ?array $perfil_filtro, ?array $nivel_filtro, ?string $busqueda, ?string $estado = null, string $sort = 'nombre', string $dir = 'asc', ?array $curso_filtro = null, ?int $primeroId = null, bool $conAcudientes = false)
     {
         $sortable = ['nombre', 'apellido', 'documento', 'correo', 'perfil', 'estado'];
         $sort = in_array($sort, $sortable, true) ? $sort : 'nombre';
@@ -314,7 +311,10 @@ class UsuariosServices
                 ->whereNotIn('perfil', Perfil::idsDeTipo(TipoPerfil::PROVEEDOR, TipoPerfil::ACUDIENTE))
                 ->paginate((int) $perPage);
 
-            $this->adjuntarFotoYAcudientes($usuarios->getCollection());
+            $usuarios->each(fn ($usuario) => $usuario->foto = $usuario->foto_carnet);
+            if ($conAcudientes) {
+                $this->adjuntarAcudientes($usuarios->getCollection());
+            }
 
             return [
                 'error' => false,
@@ -338,7 +338,7 @@ class UsuariosServices
      * perfil — no se puede simplemente quitar la exclusión de aquel método porque el
      * resto de sus consumidores (el módulo /users) sigue necesitando que se excluya.
      */
-    public function mostrarAcudientesPaginados(int $perPage, ?string $busqueda, ?string $estado, string $sort = 'nombre', string $dir = 'asc', bool $soloAutoregistrados = false, ?string $acceso = null, ?string $conexion = null)
+    public function mostrarAcudientesPaginados(int $perPage, ?string $busqueda, ?string $estado, string $sort = 'nombre', string $dir = 'asc', bool $soloAutoregistrados = false, ?string $acceso = null, ?string $conexion = null, bool $buscarPorHijo = false, ?int $idCurso = null, bool $conHijos = false)
     {
         $sortable = ['nombre', 'apellido', 'documento', 'correo', 'estado', 'fechareg', 'ultima_conexion', 'acceso_portal_enviado_at'];
         $sort = in_array($sort, $sortable, true) ? $sort : 'nombre';
@@ -370,16 +370,33 @@ class UsuariosServices
                 ->when($soloAutoregistrados, function ($query) {
                     $query->where('origen_registro', 'admisiones');
                 })
-                ->when($busqueda, function ($query, $search) {
+                ->when($busqueda, function ($query, $search) use ($buscarPorHijo) {
                     $palabras = preg_split('/\s+/', trim($search));
-                    $query->where(function ($q) use ($palabras) {
-                        foreach ($palabras as $palabra) {
-                            $q->where(function ($sub) use ($palabra) {
-                                $sub->where('nombre', 'LIKE', "%$palabra%")
-                                    ->orWhere('apellido', 'LIKE', "%$palabra%")
-                                    ->orWhere('documento', 'LIKE', "%$palabra%")
-                                    ->orWhere('correo', 'LIKE', "%$palabra%");
-                            });
+                    $query->where(function ($q) use ($palabras, $buscarPorHijo) {
+                        $q->where(function ($acudiente) use ($palabras) {
+                            foreach ($palabras as $palabra) {
+                                $acudiente->where(function ($sub) use ($palabra) {
+                                    $sub->where('nombre', 'LIKE', "%$palabra%")
+                                        ->orWhere('apellido', 'LIKE', "%$palabra%")
+                                        ->orWhere('documento', 'LIKE', "%$palabra%")
+                                        ->orWhere('correo', 'LIKE', "%$palabra%");
+                                });
+                            }
+                        });
+                        // O los acudientes de un hijo (vínculo activo) cuyo nombre o documento coincide:
+                        // buscar a un estudiante trae a todos sus acudientes.
+                        if ($buscarPorHijo) {
+                            $hijos = EstudiantesPadre::select('estudiantes_padres.id_acudiente')
+                                ->join('usuarios as hijo', 'hijo.id_user', '=', 'estudiantes_padres.id_estudiante')
+                                ->where('estudiantes_padres.activo', 1);
+                            foreach ($palabras as $palabra) {
+                                $hijos->where(function ($sub) use ($palabra) {
+                                    $sub->where('hijo.nombre', 'LIKE', "%$palabra%")
+                                        ->orWhere('hijo.apellido', 'LIKE', "%$palabra%")
+                                        ->orWhere('hijo.documento', 'LIKE', "%$palabra%");
+                                });
+                            }
+                            $q->orWhereIn('id_user', $hijos);
                         }
                     });
                 })
@@ -390,10 +407,47 @@ class UsuariosServices
                 ->when($acceso === 'sin_enviar', fn ($query) => $query->whereNull('acceso_portal_enviado_at'))
                 ->when($conexion === 'conectados', fn ($query) => $query->whereNotNull('ultima_conexion'))
                 ->when($conexion === 'nunca', fn ($query) => $query->whereNull('ultima_conexion'))
-                // Hijos vinculados (activos): el módulo Acudientes los muestra en la lista.
-                ->addSelect(['hijos_count' => EstudiantesPadre::selectRaw('COUNT(*)')->whereColumn('id_acudiente', 'usuarios.id_user')->where('activo', 1)])
+                // Acudientes con un hijo activo (estudiante y vínculo) en ese curso: un retirado o
+                // egresado conserva su id_curso y su vínculo, y traería a sus padres al filtro.
+                ->when($idCurso, fn ($query, $idCurso) => $query->whereIn(
+                    'id_user',
+                    EstudiantesPadre::select('estudiantes_padres.id_acudiente')
+                        ->join('usuarios as hijo', 'hijo.id_user', '=', 'estudiantes_padres.id_estudiante')
+                        ->where('estudiantes_padres.activo', 1)
+                        ->where('hijo.estado', 'activo')
+                        ->where('hijo.id_curso', $idCurso)
+                ))
                 ->orderBy($sort, $dir)
                 ->paginate($perPage);
+
+            // Nombre y curso de los hijos activos (estudiante y vínculo) de la página: la lista de
+            // Acudientes muestra de quién es acudiente cada uno. Una consulta para toda la página.
+            if ($conHijos) {
+                $hijos = EstudiantesPadre::select([
+                    'estudiantes_padres.id_acudiente',
+                    'hijo.id_user',
+                    'hijo.nombre',
+                    'hijo.apellido',
+                    'c.nombre as curso',
+                ])
+                    ->join('usuarios as hijo', 'hijo.id_user', '=', 'estudiantes_padres.id_estudiante')
+                    ->leftJoin('curso as c', 'c.id', '=', 'hijo.id_curso')
+                    ->where('estudiantes_padres.activo', 1)
+                    ->where('hijo.estado', 'activo')
+                    ->whereIn('estudiantes_padres.id_acudiente', $acudientes->getCollection()->pluck('id_user'))
+                    // Con filtro de curso, primero el hijo de ese curso: la lista muestra 2 y «y N más».
+                    ->when($idCurso, fn ($q, $idCurso) => $q->orderByRaw('hijo.id_curso = ? desc', [$idCurso]))
+                    ->orderBy('hijo.nombre')
+                    ->get()
+                    ->groupBy('id_acudiente');
+
+                $acudientes->getCollection()->each(fn ($a) => $a->setAttribute(
+                    'hijos',
+                    ($hijos[$a->id_user] ?? collect())
+                        ->map(fn ($h) => ['id_user' => $h->id_user, 'nombre' => trim("$h->nombre $h->apellido"), 'curso' => $h->curso])
+                        ->values()
+                ));
+            }
 
             return [
                 'error' => false,
@@ -410,10 +464,10 @@ class UsuariosServices
     }
 
     /**
-     * Agrega foto y acudientes a cada usuario con perfil estudiante (16) de la colección.
+     * Agrega los acudientes a cada usuario con perfil estudiante (16) de la colección.
      * No hay columna de parentesco en estudiantes_padres, por lo que ese dato siempre viaja null.
      */
-    private function adjuntarFotoYAcudientes($usuarios): void
+    private function adjuntarAcudientes($usuarios): void
     {
         $perfilesEstudiante = Perfil::idsDeTipo(TipoPerfil::ESTUDIANTE);
         $idsEstudiantes = $usuarios->whereIn('perfil', $perfilesEstudiante)->pluck('id_user');
@@ -426,8 +480,6 @@ class UsuariosServices
             ->groupBy('id_estudiante');
 
         foreach ($usuarios as $usuario) {
-            $usuario->foto = $usuario->foto_carnet;
-
             if (! in_array((int) $usuario->perfil, $perfilesEstudiante, true)) {
                 $usuario->acudientes = null;
 
@@ -752,9 +804,9 @@ class UsuariosServices
      * archivo (se elige antes de subir, no es columna). Documento ya existente => actualiza
      * en vez de crear (sin tocar la contraseña ni el username). Contraseña y usuario de un
      * usuario nuevo = su documento. Cada fila se reporta por separado; las válidas se
-     * aplican aunque otras fallen.
+     * aplican aunque otras fallen. Solo un Super Admin puede actualizar la fila de otro.
      */
-    public function importarExcel(string $ruta, int $perfil, int $userLog): array
+    public function importarExcel(string $ruta, int $perfil, int $userLog, bool $esSuperAdmin = false): array
     {
         try {
             $hoja = IOFactory::load($ruta)->getActiveSheet()->toArray(null, true, false, false);
@@ -793,7 +845,7 @@ class UsuariosServices
         $cursosPorNombre = Cursos::pluck('id', 'nombre')
             ->mapWithKeys(fn ($id, $nombre) => [mb_strtolower(trim((string) $nombre)) => $id]);
         $usuariosExistentes = Usuario::whereIn('documento', array_column($filas, 'documento'))
-            ->get(['id_user', 'documento'])
+            ->get(['id_user', 'documento', 'perfil'])
             ->keyBy('documento');
 
         $resumen = ['creados' => 0, 'actualizados' => 0, 'errores' => []];
@@ -840,6 +892,12 @@ class UsuariosServices
                 'id_curso' => $idCurso,
                 'telefono' => $fila['telefono'],
             ];
+
+            if ($existente && ! $esSuperAdmin && (int) $existente->perfil === Permiso::PERFIL_SUPER_ADMIN) {
+                $error('Solo un Super Admin puede modificar a otro Super Admin.');
+
+                continue;
+            }
 
             if ($existente) {
                 $reglas = (new RegistrarUsuarioRequest)->rules();

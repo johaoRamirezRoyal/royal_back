@@ -46,9 +46,13 @@ class CarnetController extends Controller implements HasMiddleware
         $data = $request->validate([
             'ids' => 'required|array|min:1|max:500',
             'ids.*' => 'integer',
+            // Reportes (ids de solicitud) que se marcan como atendidos al imprimir; sin el campo, todos.
+            'atender' => 'nullable|array',
+            'atender.*' => 'integer',
+            'respuesta' => 'nullable|string|max:255',
         ]);
 
-        $response = $this->service->emitir($data['ids'], $request->user()->id_user);
+        $response = $this->service->emitir($data['ids'], $request->user()->id_user, $request->has('atender') ? ($data['atender'] ?? []) : null, $data['respuesta'] ?? null);
 
         return $response['error']
             ? $this->error($response['message'], 422)

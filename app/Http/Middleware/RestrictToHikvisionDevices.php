@@ -2,12 +2,12 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\LogTerminales;
 use App\Services\AdminManagement\BasesDatosService;
 use App\Services\Hikvisionattendance\hikvisionattendanceService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Config;
-use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 class RestrictToHikvisionDevices
@@ -42,7 +42,7 @@ class RestrictToHikvisionDevices
             : hikvisionattendanceService::resolverTenantPorIp($request->ip());
 
         if ($tenant === null) {
-            Log::warning('[hikvision-notification] Petición rechazada: origen no registrado', [
+            LogTerminales::sinColegio()->warning('[hikvision-notification] Petición rechazada: origen no registrado', [
                 'ip' => $request->ip(),
                 'tenant_url' => $tenantUrl,
             ]);

@@ -4,7 +4,9 @@ namespace App\Services\AdminManagement;
 
 use App\Models\BaseDatosNombre;
 use App\Models\ConexionActiva;
+use App\Models\Usuarios\Usuario;
 use App\Services\Service;
+use App\Support\Permiso;
 use Exception;
 use Illuminate\Support\Facades\DB;
 
@@ -216,6 +218,21 @@ class BasesDatosService extends Service
         }
 
         return $connection && self::esConnectionValida($connection) ? $connection : 'mysql';
+    }
+
+    /** Cuenta de Super Admin activa con ese correo en esa base, o null (ver SwitchActiveConnection). */
+    public function superAdminPorCorreo(string $correo, string $connection): ?Usuario
+    {
+        if (! in_array($connection, self::connectionsConUsuarios(), true)) {
+            return null;
+        }
+
+        return Usuario::on($connection)
+            ->where('correo', trim($correo))
+            ->where('perfil', Permiso::PERFIL_SUPER_ADMIN)
+            ->where('estado', 'activo')
+            ->orderBy('id_user')
+            ->first();
     }
 
     public function establecerConexionActiva(int $idUser, string $connection): array

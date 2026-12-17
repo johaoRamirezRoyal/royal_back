@@ -40,6 +40,7 @@ final class Permiso
     public const PERMISOS_LICENCIAS_APROBAR = 83;       // "Permisos - Aprobar/Rechazar"
     public const CAPACITACIONES = 85;                   // "Capacitacion"
     public const CAPACITACIONES_CONFIGURAR = 86;        // "Configurar Capacitacion"
+    public const PERFILES_USUARIOS = 87;                // "Listado Personal HV" (/gestion-humana/perfiles-usuarios)
     public const PERMISOS_LICENCIAS_DETALLE = 90;       // "Ver Detalle Permiso"
     public const PERMISOS_LICENCIAS_OPERATIVOS = 92;    // "Permisos Operativos"
     public const CAPACITACIONES_REALIZADAS = 93;        // "Listado de certificados Capacitaciones"
@@ -47,8 +48,7 @@ final class Permiso
     public const INDICADORES_AIRES = 95;                // "Indicadores de gestion Aires"
     public const GESTION_ACADEMICA = 99;                // "Gestión Académica"
     public const CONFIGURACION_ASISTENCIA = 100;        // "Configuración de asistencia"
-    // 101 "Llegadas Tarde Academicas" no tiene constante: el backend no la consulta (sin la 99
-    // el acceso a Llegadas tarde ya es el restringido); solo la usa el frontend para gatear.
+    public const LLEGADAS_TARDE = 101;                  // "Llegadas Tarde Academicas" (sin la 99, acceso restringido)
     public const METRICAS_ASISTENCIA_ACADEMICA = 102;   // "Asistencia Docentes"
     public const COMPRAS_GESTION = 104;                 // "Compras — Gestión de compras"
     public const COMPRAS_VENTAS = 105;                  // "Compras — Ventas"
@@ -65,6 +65,7 @@ final class Permiso
     public const EVALUACIONES_ADMIN = 122;              // "Evaluaciones — Configuración y administración"
     public const EVALUACIONES_RESULTADOS = 123;         // "Evaluaciones — Ver resultados"
     public const EVALUACIONES_REALIZAR = 124;           // "Evaluaciones — Realizar evaluaciones"
+    public const METRICAS_ASISTENCIA_TRABAJADORES = 127; // "Metricas Asistencias"
     public const NOTICIAS_CORREOS_DISTRIBUCION = 128;   // "Noticias — Correos de distribución"
     public const ENCUESTAS_ADMIN = 129;                 // "Encuestas — Administrar encuestas y salones"
     public const ENCUESTAS_RESULTADOS = 130;            // "Encuestas — Ver resultados"
@@ -112,13 +113,41 @@ final class Permiso
     public const ADMISIONES_PSICOLOGA_PRIMARIA = 168;   // "Admisiones — Psicóloga de primaria" (antes 24)
     public const ADMISIONES_PSICOLOGA_BACHILLERATO = 169; // "Admisiones — Psicóloga de bachillerato" (antes 25)
     public const ADMISIONES_GESTION_PERSONAL = 170;     // "Admisiones — Gestionar inscripciones como personal" (antes nombres "administrador"/"admisiones")
+    public const ADMISIONES = 22;                       // "Admisiones" (Reportes, Citas y Registro de admisiones)
+
+    /** El personal que trabaja inscripciones: historias clínicas y documentos de Admisiones. */
+    public const ADMISIONES_PERSONAL = [self::ADMISIONES, self::ADMISIONES_PSICOLOGA_PREESCOLAR, self::ADMISIONES_PSICOLOGA_PRIMARIA, self::ADMISIONES_PSICOLOGA_BACHILLERATO, self::ADMISIONES_GESTION_PERSONAL];
     public const HIKVISION_GRUPO_PROFESORES = 171;      // "Asistencia — Grupo Profesores en las terminales" (antes perfiles 3, 13, 14 y 20 en GROUP_ID_POR_PERFIL)
     public const FOTOS_CURSO_GESTIONAR = 174;           // "Fotos del curso — Ver y borrar las de todos los cursos" (publicar es autoservicio del docente)
     public const ACUDIENTES = 175;                      // "Acudientes — Crear y gestionar" (crear, editar, vincular hijos, acceso al portal; reemplaza la 112 y la 131)
+    public const CATALOGOS_USUARIOS = 224;               // "Catálogos de usuarios — Perfiles y Niveles" (CRUD de perfiles y nivel; otorgada manualmente, sin grants automáticos)
+    public const HOJA_DE_VIDA_CONSULTAR = 225;          // "Hoja de vida — Consultar estudiantes" (ver la hoja de vida de cualquier estudiante y sus docentes; solo lectura)
+    public const HOJA_DE_VIDA_ACUDIENTES = 226;         // "Hoja de vida — Consultar acudientes" (sola o con la 225: lista de estudiantes y sus acudientes con todos sus datos; los docentes, solo con la 225)
+    public const HOJA_DE_VIDA_EXPORTAR = 227;           // "Hoja de vida — Exportar a Excel" (con la 225; la hoja de acudientes pide también la 226)
+    public const HOJA_DE_VIDA_OBSERVACIONES = 228;      // "Hoja de vida — Consultar observaciones" (lista de estudiantes y todas las observaciones de uno, solo lectura; no abre Observaciones)
+    public const HOJA_DE_VIDA_ACTAS = 229;              // "Hoja de vida — Consultar actas" (lista de estudiantes y todas las actas de uno, solo lectura; no abre Registro de actas)
+    public const CARNETS_REPORTAR = 230;                // "Carnets — Reportar carnets de estudiantes" (solicitar el carnet de cualquier estudiante y seguir las que pidió)
+    public const CARNETS_PAGOS_NIVEL = 231;             // "Carnets — Confirmar pago de reposiciones (su nivel)" (asistente de nivel: confirma el pago o exenta las de estudiantes de su nivel)
+    public const CARNETS_PAGOS_TODOS = 232;             // "Carnets — Confirmar pago de reposiciones (todos los niveles)"
     public const CAFETERIA_ESTRUCTURA = 176;            // "Cafetería — Estructura" (cafeterías, puntos de venta, terminales, horarios, almacenes y funciones del personal)
     public const CAFETERIA_PERSONAL = 177;              // "Cafetería — Personal" (asignar personal a las cafeterías)
     public const CAFETERIA_CATALOGO = 178;              // "Cafetería — Catálogo" (categorías, unidades, conversiones, productos y precios)
     public const CAFETERIA_PROVEEDORES = 179;           // "Cafetería — Proveedores y productos" (qué productos ofrece cada proveedor de Compras)
+
+    /** Cualquiera de estas abre la lista de estudiantes de la hoja de vida y su ficha. */
+    public const HOJA_DE_VIDA_ENTRADA = [self::HOJA_DE_VIDA_CONSULTAR, self::HOJA_DE_VIDA_ACUDIENTES, self::HOJA_DE_VIDA_OBSERVACIONES, self::HOJA_DE_VIDA_ACTAS];
+
+    /** Módulos que buscan personas en GET /usuarios/paginados. Uno nuevo que la use se agrega aquí. */
+    public const LISTAR_USUARIOS = [
+        self::USUARIOS, self::INVENTARIO, self::PRESTAMOS_INVENTARIO, self::BIBLIOTECA, self::ENFERMERIA_ATENCIONES,
+        self::ASISTENCIA_TRABAJADORES, self::METRICAS_ASISTENCIA_TRABAJADORES, self::PERFILES_USUARIOS,
+        self::GESTION_ACADEMICA, self::LLEGADAS_TARDE,
+    ];
+
+    /** Módulos que eligen un responsable en GET /usuarios/select (Inventario, Salones y Áreas comunes). */
+    public const ELEGIR_RESPONSABLE = [
+        self::INVENTARIO, self::SALONES, self::AREAS_COMUNES_ADMIN, self::AREAS_COMUNES_USO,
+    ];
 
     /**
      * Opciones que QUITAN capacidades en vez de darlas. Super Admin tiene todas las demás

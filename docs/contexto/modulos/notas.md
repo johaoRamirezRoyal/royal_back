@@ -135,8 +135,9 @@ desempeños: academico_escala_valoracion ──< academico_escala_valoracion_niv
   observacion }]`, opcional; vacía la borra; el referente tiene que ser de esa asignatura) y sale en
   `GET /planilla` (`estudiantes[].observaciones`) y en la vista del curso
   (`estudiantes[].observaciones_referente`, solo lectura).
-- **Estudiantes** (`estudiantesDe`): activos que hoy están en el curso, más los que ya tienen nota u
-  observación en él en ese periodo aunque se hayan movido (`en_curso: false`).
+- **Estudiantes** (`estudiantesDe`): activos que hoy están en el curso, más los activos que ya tienen
+  nota u observación en él en ese periodo aunque se hayan movido (`en_curso: false`). Un estudiante
+  inactivo nunca aparece, aunque ya tenga notas cargadas en el periodo.
 - **Ajuste del coordinador** (`ajustar`, 154 del nivel del curso): cambia el final de un
   **referente** (no de un subreferente); guarda quién y cuándo, y el valor del docente queda en
   `id_escala_docente`. `id_escala: null` quita el ajuste. Con el plan aprobado y hasta el cierre, **sin
@@ -160,7 +161,9 @@ desempeños: academico_escala_valoracion ──< academico_escala_valoracion_niv
   `{ nombre, abreviatura }`), `estudiante.usuario` (`usuarios.user`), `numero_lista` (posición en
   la lista del curso por apellido), `inasistencias` (días distintos con alguna clase marcada
   `AUSENTE` en `academico_asistencia_estudiante` dentro de las fechas del periodo) y
-  `llegadas_tarde` (`llegadas_tardes` no revocadas dentro de las fechas del periodo). Las fotos
+  `llegadas_tarde` (desde el 2026-12-16, días distintos con alguna marca `TARDE` en la asistencia por
+  clase o diaria; las de portería, `llegadas_tardes`, van aparte y no se suman). De las
+  clases solo cuentan las `DICTADA`, igual que en las métricas de asistencia. Las fotos
   anteriores no los traen.
 - **Asistencia a mano** (2026-11-18, `asistenciaDe`, tabla `academico_asistencia_manual`): cada dato
   del boletín es el escrito a mano si lo hay, **aunque haya registros**, y si no, el conteo de los
@@ -288,7 +291,7 @@ Opciones (módulo 14, no otorgadas a ningún perfil; se asignan en `/permisos`):
 **152** "Gestión Académica — Consultar notas", **153** "Gestionar referentes", **154** "Aprobar
 referentes". En producción el 149 y el 150 ya son de otros módulos: por eso no se usan.
 
-## Migraciones (en `migraciones_sql.sql`)
+## Migraciones
 
 1. `2026_11_05_110000_create_academico_grado_table`: catálogo de grados y `curso.id_grado` (ver
    gestion-academica.md). Corre **antes** que las tablas de notas (FK a `academico_grado`).

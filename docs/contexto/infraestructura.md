@@ -93,6 +93,12 @@ aquí, porque se desactualiza (la tabla anterior no tenía la mitad).
     `config:cache`.
   - Sube hasta 20 archivos de 10 MB a `royal/<directorio>` y sobrescribe por nombre.
   - Lo usa el script externo `script_liberacion`, que **no** actualiza la BD.
+- **`POST /api/deploy/migrar-colegios`** (`MigrarColegiosController`) mismo patrón: sin
+  JWT, header `X-Deploy-Token` contra `DEPLOY_MIGRACION_TOKEN` (vacía = 404). Corre
+  `php artisan migrate:colegios --force`, que migra la base de cada colegio
+  (`BasesDatosService::connectionsConUsuarios()`). Lo dispara el workflow de deploy
+  (`.github/workflows/deploy.yml`) después de subir por FTP, porque ese hosting no tiene
+  SSH.
 
 ## Archivos privados en Cloudinary
 
@@ -114,11 +120,12 @@ Cloudinary responde 401. La regla está en `App\Services\Cloudinary\ArchivosPriv
 
 Quién pone la firma (nunca el frontend). **Una URL firmada no vence**: quien la tenga la abre,
 con sesión o sin ella. Por eso al navegador solo llegan firmadas las **fotos**
-(`ArchivosPrivados::esFoto`: `carnets/<archivo>` y `fotos-curso/<archivo>`; en `/api/public`,
-también las imágenes de la raíz, que son fotos de perfil y carnets de SAMI), que se ven de a
-decenas en listas. Las fotos del curso además llegan en el JSON ya firmadas por tamaño (con la
-transformación de Cloudinary): el navegador no pasa por Laravel ni por el 302 de `/api/public`
-(ver `modulos/fotos-curso.md`, «Rendimiento»). Los
+(`ArchivosPrivados::esFoto`: `carnets/<archivo>`; en `/api/public`, también las imágenes de la
+raíz, que son fotos de perfil y carnets de SAMI), que se ven de a decenas en listas. **Las fotos
+del curso ya no** (2026-12-01): son de menores y `/api/public` las autoriza en cada petición
+(`AutorizacionDocumentos`) y las entrega por Laravel con la miniatura de Cloudinary y
+`Cache-Control: private, max-age=300` (`ArchivosPrivados::esFotoCurso`); el JSON ya no trae `urls`
+firmadas (ver `modulos/fotos-curso.md`, «Rendimiento»). Los
 **documentos** (todo lo demás privado: Admisiones, firmas, certificados, cotizaciones…) pasan
 por Laravel con sesión, sin caché: al cerrar sesión dejan de abrir.
 
@@ -129,10 +136,39 @@ por Laravel con sesión, sin caché: al cerrar sesión dejan de abrir.
   reemplaza las URLs de Cloudinary de archivos privados (`ArchivosPrivados::paraCliente`): una
   foto por la firmada, un documento por **`GET /api/privado/{token}/{nombre}`** (token cifrado
   con `APP_KEY`, así no se puede armar a mano; el nombre con su extensión va al final porque
-  el frontend decide imagen o PDF por cómo termina la URL). La BD sigue guardando la URL sin
-  firma (con `/upload/` si es de antes). Así el permiso para ver el archivo es el del endpoint
-  que lo lista. Sin sesión no toca nada (fail-closed). Solo reconoce strings que son
+  el frontend decide imagen o PDF por cómo termina la URL). **El token es una referencia, no un
+  permiso**: lleva el archivo, el usuario, el sistema, la sesión (`sid`, o el `jti` en admisiones),
+  el colegio y el vencimiento del JWT. `ArchivosPrivados::canjear` exige esa misma sesión (otra
+  sesión, aun del mismo usuario, no lo canjea; `JwtFromCookie` usa la cookie del sistema del
+  token) y `DocumentoController::privado` vuelve a autorizar con `AutorizacionDocumentos` en cada
+  canje: perder el permiso, cerrar sesión o revocarla lo corta. Todo rechazo es 404 (o 401 sin
+  sesión) sin consultar a Cloudinary. El token es largo (~400 caracteres): `logs_dominio` y
+  `logs_actividad` guardan la ruta como `api/privado/{token}/<nombre>` (`App\Support\RutaParaLog`,
+  que además recorta a 255; con la ruta entera el insert fallaba y el error copiaba el token en
+  `laravel.log`). También es privado lo `authenticated` fuera de PATRON (la
+  raíz del colegio: cotizaciones, facturas, fotos de perfil que `FileStorageService::url()`
+  entrega firmadas). Una foto se firma solo si es de la carpeta del colegio de la sesión. La BD
+  guarda la URL sin firma (`ArchivosPrivados::sinFirma` al subir); filas viejas pueden tenerla y
+  `recursoDe` la acepta. Sin sesión no toca nada (fail-closed). Solo reconoce strings que son
   exactamente la URL, sin transformaciones.
+- **`AutorizacionDocumentos`** (`app/Services/Documentos`): la regla de cada carpeta privada busca
+  el registro dueño en la base del colegio y aplica el permiso del endpoint que lo lista (tabla
+  en `docs/ARCHIVOS_PRIVADOS_CLOUDINARY_2026_11_03.md`, «Autorización por registro»). Sin regla o
+  sin registro, no. La usan `/api/privado` al canjear y `rutaPermitida` en todo endpoint que
+  recibe una ruta (`/api/public`, `/api/documentos`, `/api/biblioteca/imagen`,
+  `/api/noticias/imagen`): **un endpoint nuevo que lea del disco de uploads por ruta tiene que
+  llamarla**. Una carpeta privada nueva lleva su regla, o nadie la abre.
+  `DOCUMENTOS_AUTORIZACION=registrar` deja pasar lo que negaría y lo anota en el log
+  («Documento privado denegado»), para el primer despliegue.
+  **La raíz del colegio** (archivo sin carpeta) es donde está la mayoría de los documentos de
+  antes de las carpetas (SAMI): la BD los guarda sin carpeta. No se sabe el módulo por la ruta,
+  así que `raiz()` prueba cada regla de `REGLAS_RAIZ` con el nombre tal cual (fotos primero) y
+  basta que una lo permita. **Un módulo nuevo que guarde archivos en la raíz tiene que sumar su
+  regla a `REGLAS_RAIZ`**, o sus archivos darán 404.
+- **Carpetas que solo abren con token** (`ArchivosPrivados::soloConToken`: `Admisiones/`,
+  `Instituciones/CartasRecomendacion/`, `historia-clinica/`, `usuarios/firmas/`, las que sube
+  `CloudinaryService` y guarda como URL completa): por ruta responden 404. Por ruta, cualquier
+  sesión del personal las abría y los nombres se adivinaban (`carta-recomendacion-{id}.pdf`).
 - **`GET /api/public/{ruta}?w=&descargar=`** (disco `cloudinary`): un documento lo transmite
   (`DocumentoController::transmitir`, con la miniatura de Cloudinary si es imagen); una foto,
   redirige (302) a la URL firmada con la miniatura y `fl_attachment` hechos por Cloudinary.
@@ -269,6 +305,8 @@ Qué se cambió, el deploy y los pendientes:
 
 ## Correo
 
+- **Adjuntos reales**: `MailService::sendGeneric(..., $adjuntos)` recibe `[['ruta' => ruta en el disco de uploads, 'nombre' => nombre original]]` y `GenericMail` los adjunta con `FileStorageService::rutaLocal()` (en Cloudinary los descarga). Un archivo que no se puede leer se omite y queda en el log (`Adjunto de correo no disponible`). Lo usa el cambio de estado de trámites, que además registra cada intento en `tramite_correos` (`pendiente`/`enviado`/`error` + causa; `enviado` = aceptado por el SMTP, no entrega). Para reenviar los fallidos: `select * from tramite_correos where estado = 'error'`.
+
 - `MailService`: `sendView`, `sendGeneric` (con BCC a `COPIA_GESTOR`) y `send($to,
   Mailable, copiaGestor?)`. Filtra correos inválidos antes de enviar. Si detecta el límite
   por hora del hosting (`452` + "too many recipients"), lanza `MailRateLimitException`.
@@ -333,11 +371,40 @@ Qué se cambió, el deploy y los pendientes:
   producción la base se llama `admin_managements` (con «s»), que es el valor por defecto de
   `DB_ADMIN_DATABASE`. La connection sigue siendo `admin_management`: es la clave que usan los
   modelos (`$connection`) y no se cambia. En local, `.env` puede apuntar a otra base. En los
-  scripts SQL para producción (`migraciones_sql.sql`) usa `admin_managements`.
+  scripts SQL para producción usa `admin_managements`.
 - **`MANTENIMIENTO`** (`.env`): bloquea la API con un 503.
 - **Scheduler**: en local no lo corre `composer run dev`; usa `php artisan
   schedule:work`. `schedule:run` solo dispara las tareas del minuto exacto en que se
-  invoca; para probar un comando, córrelo directo.
+  invoca; para probar un comando, córrelo directo. En producción lo llama cada minuto el
+  timer de systemd (o el cron del hosting); instalación, lista de tareas y verificación en
+  [`deploy/SCHEDULER.md`](../../deploy/SCHEDULER.md).
+- **Log de cron** (`storage/logs/cron-AAAA-MM-DD.log` el de hoy; los anteriores en
+  `storage/logs/historial/`; canal `cron`, 30 días con
+  `LOG_CRON_DAYS`): `App\Listeners\RegistrarTareaProgramada` escucha los eventos de
+  `schedule:run` y deja una línea por tarea: `Empieza <comando>`, `Termina <comando> en N s
+  (código 0)`, `Termina CON ERROR …` (código distinto de 0), `FALLA …` (excepción: clase y
+  comienzo del mensaje) y `Se omite …`. Para revisar que el cron del servidor corre: con él
+  andando hay líneas al menos cada 15 minutos (`asistencia:cerrar-vencidas`); un hueco mayor
+  es que nada está llamando a `php artisan schedule:run` (el timer de `deploy/SCHEDULER.md` o
+  el cron del hosting). Las tareas con
+  `withoutOverlapping()` que siguen corriendo de antes no se registran en ese minuto (Laravel
+  no las dispara). No toca `routes/console.php`: una tarea nueva queda registrada sola.
+- **Log de correos** (`storage/logs/correos-AAAA-MM-DD.log` el de hoy; los anteriores en
+  `storage/logs/historial/`; canal `correos`, 30 días con `LOG_CORREOS_DAYS`): `MailService` y el
+  correo de verificación de Admisiones dejan con `App\Support\LogCorreos` una línea por envío:
+  `INFO` enviado, `WARNING` sin destinatarios o con correos inválidos, `ERROR` fallido con su causa.
+  Lleva colegio, destinatarios y asunto, nunca el cuerpo (trae códigos y enlaces de acceso).
+  Enviado = aceptado por el SMTP, no entregado. Un correo nuevo sale por `MailService`; si no, no
+  queda registrado. No confundir con `logs/mail/`, el HTML que escribe `MAIL_MAILER=log`.
+- **Limpieza de logs** (`logs-laravel:limpiar`, diario a las 23:55): con `LOG_STACK=single`,
+  `laravel.log` es un único archivo que crece para siempre. El comando lo **rota** (lo mueve a
+  `historial/laravel-AAAA-MM-DD.log`; Laravel crea otro al escribir; uno vacío no se rota),
+  **archiva** en `storage/logs/historial/` los logs con fecha de días anteriores (cron, mail en
+  `historial/mail/`; el de hoy de cada canal sigue en uso y no se mueve) y **borra** los
+  `<nombre>-AAAA-MM-DD.log` de `storage/logs` (historial incluido) más viejos que su retención: la `days` de su canal
+  `daily` (cron: 30 con `LOG_CRON_DAYS`, mail: 14) o, sin canal, `LOG_DAILY_DAYS` (14). Qué rotar
+  y cuánto guardar sale de `config/logging.php`. Nunca toca un log en uso (sin fecha en el nombre),
+  otro archivo ni nada fuera de `storage/logs`. El log de hoy sigue siendo `laravel.log`.
 
 ## Laravel Boost (solo desarrollo)
 

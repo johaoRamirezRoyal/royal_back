@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Services\AdminManagement\BasesDatosService;
 use App\Services\AdminManagement\LlaveMaestraService;
+use App\Services\Cloudinary\ArchivosPrivados;
 use App\Services\Auth\SesionesActivasService;
 use Closure;
 use Illuminate\Http\Request;
@@ -18,12 +19,20 @@ class JwtFromCookie
     {
         $token = null;
 
-        // api/privado: el token cifrado de la URL solo lo entrega el backend en un JSON que esa
-        // sesión ya podía ver (ArchivosPrivados::paraCliente), así que sirve la de cualquiera
-        // de los dos sistemas: sin esto, el acudiente no abría sus propios documentos.
-        // api/public NO: recibe una ruta cualquiera, y con la sesión de un acudiente leería
-        // archivos privados ajenos.
-        if ($request->is('api/compartido/*') || $request->is('api/auth/logout') || $request->is('api/privado/*')) {
+        // api/privado: el token de la URL dice para qué sistema se emitió y se usa la cookie de
+        // ese sistema (con las dos abiertas, X-Sistema no llega en un <a href>). La otra cookie
+        // nunca lo canjea: ArchivosPrivados::canjear exige el mismo usuario y sesión.
+        // api/public NO acepta la del acudiente: recibe una ruta cualquiera.
+        if ($request->is('api/privado/*')) {
+
+            $sistema = ArchivosPrivados::leerToken((string) $request->route('token'))['sistema'] ?? null;
+            $token = match ($sistema) {
+                'general' => $request->cookie('token'),
+                'admissions' => $request->cookie('admissions_token'),
+                default => null,
+            };
+
+        } elseif ($request->is('api/compartido/*') || $request->is('api/auth/logout')) {
 
             // /api/auth/logout es compartido entre ambos sistemas (ver
             // AuthController::logout, que ya elige la cookie a invalidar según
@@ -49,27 +58,6 @@ class JwtFromCookie
 
                 Log::debug('JwtFromCookie: token válido, system=' . ($payload->get('system') ?? 'sin system'));
 
-                // Multi-tenant: switchea `database.default` a la base del tenant ANTES de que
-                // cualquier modelo (empezando por la resolución de $request->user() vía el
-                // guard JWT) toque la DB — Usuario/LogActividad ya resuelven su connection
-                // dinámicamente contra `database.default` (ver Usuario::__construct). Aplica a
-                // ambos sistemas: el general (elegido al login por email, ver
-                // AuthServices::resolverUsuarioMultiTenant) y admisiones (elegido por el slug
-                // de colegio en la URL al momento del login del acudiente, ver
-                // ResolveColegioAdmision + JwtService::generateAdmissionsToken). Un token de
-                // admisiones sin el claim (emitido antes de este cambio, o por
-                // TokenExchangeController en el puente admin->admisiones) cae a 'mysql'.
-                if (in_array($payload->get('system'), ['general', 'admissions'], true)) {
-                    // Payload::get() no soporta un segundo argumento de default (ver
-                    // vendor/tymon/jwt-auth/src/Payload.php) — devuelve null si el claim no
-                    // existe (tokens emitidos antes de este cambio).
-                    $connection = $payload->get('db_connection') ?? 'mysql';
-
-                    if (BasesDatosService::esConnectionValida($connection)) {
-                        Config::set('database.default', $connection);
-                    }
-                }
-
                 $request->headers->set(
                     'Authorization',
                     'Bearer '.$token
@@ -88,19 +76,21 @@ class JwtFromCookie
             ]);
         }
 
-        $this->cortarSesionCerrada($request);
+        $this->aplicarSesion($request);
 
         return $next($request);
     }
 
     /**
+     * Fija la base del colegio de la sesión y corta las cerradas.
+     *
      * Una sesión cerrada deja de autenticar aunque su JWT no haya vencido: por llave maestra
      * (logout o cierre desde administración, ver LlaveMaestraService::sesionVigente) o por
      * entrar en más dispositivos de los permitidos (ver SesionesActivasService). Se invalida y
      * se quita el header, y auth:api responde 401. Lee el token con el mismo parser que el
      * guard (solo el header, ver AppServiceProvider), así no se salta mandándolo por otro lado.
      */
-    private function cortarSesionCerrada(Request $request): void
+    private function aplicarSesion(Request $request): void
     {
         $token = JWTAuth::parser()->setRequest($request)->parseToken();
 
@@ -116,6 +106,17 @@ class JwtFromCookie
         }
 
         $connection = (string) ($payload->get('db_connection') ?? 'mysql');
+
+        // Multi-tenant: la base del colegio de la sesión, ANTES de que cualquier modelo (empezando por
+        // $request->user() del guard JWT) toque la BD — Usuario/LogActividad resuelven su connection
+        // contra `database.default` (ver Usuario::__construct). Sale del token con el que autentica el
+        // guard, venga de la cookie o del header: cuando solo se miraba la cookie, un token de otro
+        // colegio mandado por header se buscaba en la base por defecto y entraba como el usuario de
+        // Royal con su mismo id. Un token sin el claim cae a 'mysql'.
+        if (BasesDatosService::esConnectionValida($connection)) {
+            Config::set('database.default', $connection);
+        }
+
         $idUser = (int) $payload->get('user_id');
 
         if ($payload->get('via_llave_maestra')) {

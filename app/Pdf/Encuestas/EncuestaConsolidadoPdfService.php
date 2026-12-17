@@ -10,7 +10,7 @@ use TCPDF;
  * EncuestasServices::generarPdfResultados): ficha con los filtros aplicados, totales por
  * pregunta, respuestas de texto libre con el `#id · fecha` de su envío y un anexo con
  * todos los envíos incluidos. Basado en HTML (writeHTML), igual que
- * `EvaluacionRespuestaPdfService`. Solo dibuja: los datos y el logo los resuelve el service.
+ * `MantenimientoChecklistPdfService`. Solo dibuja: los datos y el logo los resuelve el service.
  */
 class EncuestaConsolidadoPdfService
 {

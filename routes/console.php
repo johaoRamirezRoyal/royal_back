@@ -14,8 +14,17 @@ use Illuminate\Support\Facades\Schedule;
 // programadas cuando algo invoca `php artisan schedule:run` cada minuto. Ese disparo lo da
 // deploy/royal-back-scheduler.timer + deploy/royal-back-scheduler.service (instalar y
 // habilitar en el servidor), igual que ya existe deploy/royal-back-queue.service para el
-// queue worker.
-Schedule::command('asistencia:cerrar-vencidas')->everyFifteenMinutes();
+// queue worker. Sin dos corridas a la vez (con el correo lento una puede durar más de 15 min);
+// el bloqueo vence a los 30 min por si el proceso muere.
+Schedule::command('asistencia:cerrar-vencidas')->everyFifteenMinutes()->withoutOverlapping(30);
+
+// Avisos de llegada tarde de trabajadores: se envían pasados unos minutos de la entrada
+// (AsistenciaGestionService::MINUTOS_ESPERA_AVISO_LLEGADA_TARDE), por si una terminal sin
+// red manda después una marcación anterior que deja la entrada a tiempo. Sin el scheduler
+// corriendo, los avisos se quedan en 'pendiente' y no sale ninguno; pasadas 2 h se marcan
+// 'atrasado' sin enviarse. El bloqueo vence a los 10 min (por defecto son 24 h): si el
+// proceso muere a mitad de una corrida, los avisos no quedan detenidos un día.
+Schedule::command('asistencia:avisar-llegadas-tarde')->everyMinute()->withoutOverlapping(10);
 
 // Desactiva los periodos académicos cuya fecha_fin ya pasó (ver
 // PeriodoAcademicoServices::desactivarPeriodosVencidos). A diferencia del cierre de
@@ -68,6 +77,17 @@ Schedule::command('noticias:enviar-diarias')->hourly()->withoutOverlapping();
 // servidor si se desfasan más de 10 s (ver hikvisionattendanceService::sincronizarRelojes):
 // la hora de cada marcación es la que manda la terminal. Misma nota operativa que arriba.
 Schedule::command('hikvision:sincronizar-reloj')->hourly()->withoutOverlapping();
+
+// Borra de storage/app/cache-fotos-curso las miniaturas de fotos del curso guardadas hace más de
+// 30 días (cloudinary.cache_fotos_curso.dias; ver CacheFotosCurso): así una foto borrada directo
+// en Cloudinary no queda para siempre. Solo archivos de esa caché; no frena las peticiones.
+Schedule::command('fotos-curso:limpiar-cache')->dailyAt('03:30')->withoutOverlapping();
+
+// Rota laravel.log (canal single: sin esto crece para siempre) a laravel-AAAA-MM-DD.log y borra los
+// logs rotados más viejos que su retención: LOG_DAILY_DAYS (14) en general, la `days` de su canal
+// para los diarios (cron: 30). A las 23:55, así cada archivo rotado tiene el día de su fecha.
+// Solo storage/logs y solo archivos con fecha en el nombre (ver LogsLaravelLimpiarCommand).
+Schedule::command('logs-laravel:limpiar')->dailyAt('23:55')->withoutOverlapping();
 
 // A las 5 pm envía a cada responsable de una reserva de hoy el PDF consolidado de las
 // encuestas respondidas en ella (ver EncuestasServices::enviarConsolidadosDelDia). Las

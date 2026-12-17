@@ -31,9 +31,9 @@ class VerificarEntregaRequestTest extends TestCase
         $this->assertSame([], $this->errores([...$this->rubros(), 'decision' => 'cerrar']));
     }
 
-    public function test_no_se_puede_cerrar_si_un_rubro_no_cumple(): void
+    public function test_se_puede_cerrar_aunque_un_rubro_no_cumpla(): void
     {
-        $this->assertNotEmpty($this->errores([...$this->rubros('No', 'Llegó tarde'), 'decision' => 'cerrar']));
+        $this->assertSame([], $this->errores([...$this->rubros('No', 'Llegó tarde'), 'decision' => 'cerrar']));
     }
 
     public function test_devolucion_exige_motivo(): void

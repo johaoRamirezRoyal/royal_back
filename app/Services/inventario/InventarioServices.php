@@ -253,7 +253,13 @@ class InventarioServices
                     // Sin tipo_categoria explícito: nunca mezclar Área Común (3) en los
                     // listados generales de Inventario — ese inventario solo se ve en el
                     // módulo de Áreas Comunes (que sí manda tipo_categoria=3 a propósito).
-                    fn ($query) => $query->where('c.tipo_categoria', '!=', 3)
+                    // Excepción: filtrando por usuario ("Mis inventarios") se ve todo lo que
+                    // tiene asignado; si no, un ítem reclasificado a Área Común (ej. sillas
+                    // de salón) desaparecía de su inventario y solo salía en "Mis áreas".
+                    fn ($query) => $query->when(
+                        ! ($datos['id_usuario'] ?? null),
+                        fn ($q) => $q->where('c.tipo_categoria', '!=', 3)
+                    )
                 )->when($datos['estado'] ?? null, function ($query) use ($datos) {
                     $query->whereIn('inventario.estado', $datos['estado']);
                 })->when($datos['estado_not_in'] ?? null, function ($query) use ($datos) {

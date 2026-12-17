@@ -119,16 +119,15 @@ class CloudinaryService
                 $options
             );
 
-            Log::alert('Cloudinary Upload Response',
-                [
-                    'response' => $response,
-                    'options' => $options,
-                ]
-            );
-
             if (! $response) {
                 throw new \Exception('Cloudinary devolvió una respuesta vacía.');
             }
+
+            // Sin la URL: la de un `authenticated` viene firmada y no vence.
+            Log::info('Cloudinary: archivo subido', ['public_id' => $response['public_id'] ?? null, 'type' => $options['type']]);
+
+            // La BD nunca guarda la firma; ArchivosPrivados la pone al entregarla.
+            $secureUrl = ArchivosPrivados::sinFirma((string) $response['secure_url']);
 
             // Obtener el public_id real de Cloudinary (puede tener .tmp)
             $returnedPublicId = $response['public_id'] ?? '';
@@ -142,11 +141,11 @@ class CloudinaryService
                 'data' => [
                     'public_id' => $cleanPublicId,
                     'public_id_with_extension' => $cleanPublicId.'.'.$extension,
-                    'url' => $response['secure_url'],
+                    'url' => $secureUrl,
                     'url_with_extension' => str_replace(
                         '/'.$returnedPublicId,
                         '/'.$cleanPublicId.'.'.$extension,
-                        $response['secure_url']
+                        $secureUrl
                     ),
                     'format' => $extension,
                     'size' => $response['bytes'] ?? null,

@@ -1,4 +1,4 @@
-# Módulo Acudientes, contraseña inicial, correos institucionales y arreglos del login (2026-11-18 al 20)
+# Módulo Acudientes, contraseña inicial, correos institucionales y arreglos del login (2026-11-18 al 30)
 
 Cambio en `royal_back` y en el frontend (`S.A.M.I_frontend`). Las reglas vigentes están en
 [`contexto/modulos/acudientes.md`](contexto/modulos/acudientes.md) y
@@ -127,9 +127,63 @@ qué y qué falta hacer en el despliegue.
   peticiones a internet (lista de dominios vacía en PhpSpreadsheet), el correo escapa los datos y
   todo cambio queda en el registro de actividad.
 
+### Última conexión y filtro de conexión (2026-11-23)
+
+- **«Última conexión» siempre decía «Nunca»** (`3a3eab6`): `usuarios.ultima_conexion` y
+  `ultima_ip` solo se guardaban al entrar por Admisiones; el login del sistema general (el del
+  portal para padres y el del personal) nunca los actualizaba. Ahora se guardan en
+  `JwtService::generateToken`, por donde pasan todos esos logins (contraseña, código de equipo
+  nuevo, Google), salvo con llave maestra (es soporte, no el usuario). Test: `LoginSinSamiTest`.
+  Los que entraron antes siguen en «Nunca» hasta su próximo ingreso: ese dato no se guardó.
+- **Filtro de conexión** (`d1ade9e`, frontend `0d19753`): «Se han conectado» / «Nunca se han
+  conectado» en la lista de Acudientes (`conexion=conectados|nunca` en `GET /acudientes`).
+- Con este filtro y el de acceso se ve el embudo completo: a quién no se le ha enviado el acceso,
+  a quién se le envió y quién ya entró.
+
+### Filtro por curso (2026-12-01)
+
+- `id_curso` en `GET /acudientes`: los acudientes con un hijo (vínculo activo) en ese curso
+  (`usuarios.id_curso` del hijo). Backend: `idCurso` en
+  `UsuariosServices::mostrarAcudientesPaginados`, desde `AcudientesController`. Test:
+  `BuscarAcudientesPorHijoTest::test_filtrar_por_curso_…`. En el frontend, junto con la ficha del
+  estudiante al buscar por nombre (ver `docs/contexto/modulos/acudientes.md` del frontend).
+- `hijos` en cada fila (`conHijos`, solo desde `AcudientesController`): `[{id_user, nombre, curso}]`
+  de los hijos con vínculo activo, en una consulta para toda la página. La lista los muestra en la
+  columna «Acudiente de». Probado en el mismo test.
+
+
+### Buscar acudientes por estudiante y bandeja (2026-11-30)
+
+- **Buscar por estudiante en el buscador de siempre**: la búsqueda de Acudientes encuentra al
+  acudiente por sus datos o por el nombre o documento de un hijo con vínculo activo; buscar a un
+  estudiante trae a todos sus acudientes. Backend: `buscarPorHijo` en
+  `UsuariosServices::mostrarAcudientesPaginados`, solo desde `AcudientesController` (Vinculación
+  sigue buscando solo en los datos del acudiente). Test: `BuscarAcudientesPorHijoTest`.
+- Primero se hizo con un buscador aparte (`2637b48`, frontend `b744df0`); se reemplazó por el de
+  la barra, que ya existía. El parámetro `estudiante` y `FiltroEstudiante.parts.tsx` se borraron.
+- La tabla ahora lleva `filterApiBase`: sin él, `DataTable` volvía a filtrar por el texto en el
+  navegador y descartaba a los acudientes que salen por su hijo.
+- **Bandeja**: la selección de la tabla se conserva al cambiar de búsqueda o filtro. Se buscan
+  varios estudiantes, se marcan sus acudientes y la barra de acciones (enviar acceso, activar,
+  desactivar) actúa sobre todos. El envío de acceso sigue limitado a 50 por lote.
+- **Confirmación al activar o desactivar en lote**: como la selección puede incluir acudientes que
+  ya no se ven, ahora se pide confirmar con el número de acudientes. Por fila sigue siendo directo.
+- **Datos del estudiante**: si lo buscado es el documento de un estudiante activo, sale su ficha
+  (foto, documento, curso, nivel y correo) encima de la tabla, con sus acudientes debajo.
+- **Arreglos de la auditoría con Playwright** (frontend):
+  - «Limpiar filtros» en el celular: Acudientes no le pasaba `hasFilters` a la barra, así que el
+    enlace y la marca del botón «Filtros» nunca aparecían.
+  - `SearchSelect` (compartido): las flechas recorren los resultados y Enter elige el marcado;
+    antes con el teclado no se podía elegir entre varios resultados.
+  - Modo oscuro: el texto de los botones `link` y del contador de la barra de acciones en lote no
+    llegaba al contraste mínimo (≈4,1:1 con texto de 10px); ahora ≈7:1 y ≈8:1. El cambio en `link`
+    aplica a toda la app.
+  - `PersonaCard` (compartido): si la foto no carga, muestra el ícono de persona en vez de la
+    imagen rota.
+
 ## Despliegue
 
-1. En el servidor: `git pull` de `produccion` (último: `28da89f`). Si `git` avisa
+1. En el servidor: `git pull` de `produccion` (último: `40dec89`; sin migraciones nuevas desde el 23). Si `git` avisa
    `dubious ownership`, `git config --global --add safe.directory /home/omnia/app`.
 2. Migración `2026_11_18_120000_seed_opcion_acudientes` en **cada base de colegio**. Falla si el
    id 175 ya está ocupado. SQL puro al final de `migraciones_sql.sql`.
@@ -140,7 +194,7 @@ qué y qué falta hacer en el despliegue.
 5. Google: la app de OAuth (`GOOGLE_CLIENT_ID`) debe aceptar cuentas de `playandlearn.edu.co` y
    `colegiohebreounion.edu.co`; si está limitada al dominio de Royal, Google las rechaza antes de
    llegar a OMNIA.
-6. Frontend: se despliega con el push a `main` (último: `2d49e77`).
+6. Frontend: se despliega con el push a `main` (último: `e2d7a1e`).
 
 ## Pendientes
 
